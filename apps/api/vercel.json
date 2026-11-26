@@ -1,6 +1,7 @@
 {
   "version": 2,
-  "buildCommand": "cd ../.. && npm run build:api",
+  "buildCommand": "cd ../.. && npm run build:api && mkdir -p apps/api/public",
+  "outputDirectory": "public",
   "rewrites": [
     {
       "source": "/(.*)",
