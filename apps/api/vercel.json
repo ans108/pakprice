@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "buildCommand": "cd ../.. && npm run build:api && mkdir -p apps/api/public",
+  "buildCommand": "cd ../.. && npm run build:api && mkdir -p apps/api/public && echo 'User-agent: *' > apps/api/public/robots.txt",
   "outputDirectory": "public",
   "rewrites": [
     {
