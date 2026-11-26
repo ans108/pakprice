@@ -3,10 +3,12 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
-# Copy package manifests
+# Copy ALL workspace package manifests so npm ci lockfile hash matches
 COPY package*.json ./
 COPY packages/shared/package*.json ./packages/shared/
 COPY apps/api/package*.json ./apps/api/
+COPY apps/web/package*.json ./apps/web/
+COPY apps/scraper/package*.json ./apps/scraper/
 
 # Install build dependencies
 RUN npm ci
@@ -26,9 +28,12 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=4000
 
+# Copy ALL workspace package manifests for production install
 COPY package*.json ./
 COPY packages/shared/package*.json ./packages/shared/
 COPY apps/api/package*.json ./apps/api/
+COPY apps/web/package*.json ./apps/web/
+COPY apps/scraper/package*.json ./apps/scraper/
 
 RUN npm ci --omit=dev
 
@@ -38,4 +43,3 @@ COPY --from=builder /app/apps/api/dist ./apps/api/dist
 EXPOSE 4000
 
 CMD ["node", "apps/api/dist/index.js"]
-

@@ -3,9 +3,11 @@ FROM mcr.microsoft.com/playwright:v1.46.0-jammy
 
 WORKDIR /app
 
-# Copy package manifests
+# Copy ALL workspace package manifests so npm ci lockfile hash matches
 COPY package*.json ./
 COPY packages/shared/package*.json ./packages/shared/
+COPY apps/api/package*.json ./apps/api/
+COPY apps/web/package*.json ./apps/web/
 COPY apps/scraper/package*.json ./apps/scraper/
 
 # Install dependencies
@@ -19,7 +21,8 @@ COPY apps/scraper ./apps/scraper
 RUN npm run build:shared
 
 ENV NODE_ENV=production
-ENV SCHEDULER_ACTIVATION_MODE=active
+ENV SCHEDULER_ACTIVATION_MODE=observe
+ENV ENABLE_SCHEDULER=true
+ENV SCHEDULER_TIMEZONE=Asia/Karachi
 
 CMD ["npx", "tsx", "apps/scraper/src/workers/schedulerWorker.ts"]
-

@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { TrendingDown, Twitter, Github, Linkedin } from 'lucide-react';
+import { TrendingDown, Github, Mail } from 'lucide-react';
 
 const footerLinks = {
   Platform: [
@@ -42,29 +42,24 @@ export default function Footer() {
               Pakistan&apos;s smart price comparison platform. Find the best deals across 11 top
               Pakistani stores in one place.
             </p>
-            {/* Social links (placeholder) */}
-            <div className="flex items-center gap-3 mt-6" aria-label="Social media links">
+            {/* Social & contact links */}
+            <div className="flex items-center gap-3 mt-6" aria-label="Social and contact links">
               <a
-                href="#"
-                aria-label="PakPrice on Twitter"
-                className="text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <Twitter className="w-4 h-4" aria-hidden="true" />
-              </a>
-              <a
-                href="#"
+                href="https://github.com/ans108/pakprice"
+                target="_blank"
+                rel="noopener noreferrer"
                 aria-label="PakPrice on GitHub"
                 className="text-muted-foreground hover:text-foreground transition-colors"
               >
                 <Github className="w-4 h-4" aria-hidden="true" />
               </a>
-              <a
-                href="#"
-                aria-label="PakPrice on LinkedIn"
+              <Link
+                href="/contact"
+                aria-label="Contact PakPrice"
                 className="text-muted-foreground hover:text-foreground transition-colors"
               >
-                <Linkedin className="w-4 h-4" aria-hidden="true" />
-              </a>
+                <Mail className="w-4 h-4" aria-hidden="true" />
+              </Link>
             </div>
           </div>
 
