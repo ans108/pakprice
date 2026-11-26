@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "buildCommand": "cd ../.. && npm run build:api",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api"
+    }
+  ]
+}
