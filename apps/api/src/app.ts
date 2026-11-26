@@ -7,6 +7,7 @@ import { requestLogger } from './middleware/requestLogger';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { healthController } from './controllers/healthController';
 import { requireAuth } from './middleware/auth';
+import { noStoreCache } from './middleware/cacheControl';
 import v1Routes from './routes/index';
 
 const app = express();
@@ -35,19 +36,19 @@ app.use(requestLogger);
 // ── 6. Root & Health Endpoints ───────────────────────────────
 
 // GET / — root endpoint (alive check)
-app.get('/', healthController.root);
+app.get('/', noStoreCache(), healthController.root);
 
 // GET /health — backward-compatible general health
-app.get('/health', healthController.health);
+app.get('/health', noStoreCache(), healthController.health);
 
 // GET /health/live — liveness probe (no DB I/O)
-app.get('/health/live', healthController.live);
+app.get('/health/live', noStoreCache(), healthController.live);
 
 // GET /health/ready — readiness probe (bounded DB ping)
-app.get('/health/ready', healthController.ready);
+app.get('/health/ready', noStoreCache(), healthController.ready);
 
 // GET /health/diagnostics — protected diagnostics (requires authentication)
-app.get('/health/diagnostics', requireAuth, healthController.diagnostics);
+app.get('/health/diagnostics', noStoreCache(), requireAuth, healthController.diagnostics);
 
 // ── 7. Versioned API Routes ──────────────────────────────────
 // Mounts /api/v1/*

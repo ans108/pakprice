@@ -2,26 +2,28 @@ import { Router } from 'express';
 import { productsController } from '../controllers/productsController';
 import { priceHistoryController } from '../controllers/priceHistoryController';
 import { compareRateLimitMiddleware, priceHistoryRateLimitMiddleware } from '../middleware/rateLimit';
+import { publicEdgeCache } from '../middleware/cacheControl';
 
 const router = Router();
+const catalogCache = publicEdgeCache(300, 600);
 
 // GET /api/v1/products
-router.get('/', productsController.list);
+router.get('/', catalogCache, productsController.list);
 
 // GET /api/v1/products/compare
-router.get('/compare', compareRateLimitMiddleware, productsController.compare);
+router.get('/compare', catalogCache, compareRateLimitMiddleware, productsController.compare);
 
 // GET /api/v1/products/:slug
-router.get('/:slug', productsController.detail);
+router.get('/:slug', catalogCache, productsController.detail);
 
 // GET /api/v1/products/:slug/variants
-router.get('/:slug/variants', productsController.variants);
+router.get('/:slug/variants', catalogCache, productsController.variants);
 
 // GET /api/v1/products/:slug/offers
 // Returns all price offers across all stores for a product — read-only aggregation.
-router.get('/:slug/offers', productsController.offers);
+router.get('/:slug/offers', catalogCache, productsController.offers);
 
 // GET /api/v1/products/:slug/price-history
-router.get('/:slug/price-history', priceHistoryRateLimitMiddleware, priceHistoryController.getHistory);
+router.get('/:slug/price-history', catalogCache, priceHistoryRateLimitMiddleware, priceHistoryController.getHistory);
 
 export default router;

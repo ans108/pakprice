@@ -12,6 +12,7 @@ import alertsRoutes from './alerts';
 import couponsRoutes from './coupons';
 import bankOffersRoutes from './bankOffers';
 import searchHistoryRoutes from './searchHistory';
+import contactRoutes from './contact';
 import { optionalAuth } from '../middleware/auth';
 
 const router = Router();
@@ -48,5 +49,6 @@ router.use('/alerts', alertsRoutes); // Backward compatibility alias
 router.use('/coupons', couponsRoutes);
 router.use('/bank-offers', bankOffersRoutes);
 router.use('/search-history', searchHistoryRoutes);
+router.use('/contact', contactRoutes);
 
 export default router;

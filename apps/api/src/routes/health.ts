@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { healthController } from '../controllers/healthController';
 import { requireAuth } from '../middleware/auth';
+import { noStoreCache } from '../middleware/cacheControl';
 
 const router = Router();
+router.use(noStoreCache());
 
 // GET /api/v1/health
 router.get('/', healthController.health);

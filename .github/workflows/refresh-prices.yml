@@ -1,0 +1,47 @@
+name: Refresh Active Prices & Keep-Alive
+
+on:
+  schedule:
+    # Runs every 8 hours UTC
+    - cron: '0 */8 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: pakprice-refresh-prices
+  cancel-in-progress: true
+
+jobs:
+  refresh-prices:
+    name: Refresh Bounded Active Offers & Ping API
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build shared workspace
+        run: npm run build:shared
+
+      - name: Refresh up to 60 active store offers
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          NEXT_PUBLIC_SITE_URL: https://pakprice-lime.vercel.app
+        run: npx tsx scripts/ci-refresh-active-offers.ts
+
+      - name: Keep-alive ping to Vercel API & Supabase
+        if: always()
+        run: curl -fsS https://pakprice-api.vercel.app/health/ready || true

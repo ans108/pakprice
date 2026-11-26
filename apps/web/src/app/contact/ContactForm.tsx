@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Send, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/utils/cn';
+import apiClient from '@/lib/axios';
 
 export type ContactTopic =
   | 'price_report'
@@ -26,8 +27,10 @@ export function ContactForm() {
   const [message, setMessage] = useState('');
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [ticketRef, setTicketRef] = useState<string | null>(null);
 
   const validate = () => {
     const errs: Record<string, string> = {};
@@ -47,13 +50,33 @@ export function ContactForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     if (!validate()) return;
 
     setSubmitting(true);
-    // Simulate API request latency (e.g. sending notification)
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    setSubmitting(false);
-    setSubmitted(true);
+    try {
+      const response = await apiClient.post<{
+        success: boolean;
+        data: { ticketRef: string; submittedAt: string };
+      }>('/api/v1/contact', {
+        name: name.trim(),
+        email: email.trim(),
+        topic,
+        productUrl: productUrlOrStore.trim() || undefined,
+        message: message.trim(),
+      });
+
+      setTicketRef(response.data?.data?.ticketRef || null);
+      setSubmitted(true);
+    } catch (err: any) {
+      if (err?.statusCode === 429) {
+        setSubmitError('Too many submissions from your connection. Please wait 15 minutes and try again.');
+      } else {
+        setSubmitError(err?.message || 'Unable to send your message right now. Please try again later.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleReset = () => {
@@ -63,6 +86,8 @@ export function ContactForm() {
     setProductUrlOrStore('');
     setMessage('');
     setErrors({});
+    setSubmitError(null);
+    setTicketRef(null);
     setSubmitted(false);
   };
 
@@ -74,7 +99,12 @@ export function ContactForm() {
         </div>
         <div>
           <h3 className="text-xl font-bold text-foreground">Message Received!</h3>
-          <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">
+          {ticketRef && (
+            <div className="inline-flex items-center gap-1.5 mt-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-xs font-mono font-semibold text-primary">
+              Ticket Reference: {ticketRef}
+            </div>
+          )}
+          <p className="text-sm text-muted-foreground mt-2 max-w-md mx-auto">
             Thank you, <span className="font-semibold text-foreground">{name}</span>. Our team will review your inquiry ({TOPIC_OPTIONS.find(t => t.value === topic)?.label}) and get back to you at{' '}
             <span className="font-semibold text-foreground">{email}</span> within 24 hours.
           </p>
@@ -95,6 +125,16 @@ export function ContactForm() {
       <div className="flex items-center gap-2 mb-6">
         <h2 className="text-xl font-bold text-foreground">Send a Message</h2>
       </div>
+
+      {submitError && (
+        <div
+          role="alert"
+          className="mb-5 p-3.5 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive text-xs font-medium flex items-start gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{submitError}</span>
+        </div>
+      )}
 
       <div className="space-y-4">
         {/* Name & Email Row */}

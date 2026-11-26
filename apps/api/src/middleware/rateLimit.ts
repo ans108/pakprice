@@ -61,3 +61,12 @@ export const authRateLimitMiddleware = rateLimit({
   legacyHeaders: false,
   handler: buildRateLimitResponse('Authentication attempt limit exceeded. Please try again later.'),
 });
+
+/** Strict limiter for public contact form submissions */
+export const contactRateLimitMiddleware = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5,                   // 5 requests per 15 minutes per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: buildRateLimitResponse('Too many contact submissions. Please wait 15 minutes and try again.'),
+});

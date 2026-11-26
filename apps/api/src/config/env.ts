@@ -30,6 +30,7 @@ const envSchema = z.object({
   // Email notifications (Resend)
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default('PakPrice Alerts <alerts@pakprice.pk>'),
+  CONTACT_INBOX_EMAIL: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
