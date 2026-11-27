@@ -39,7 +39,7 @@ export default function Footer() {
               </span>
             </Link>
             <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">
-              Pakistan&apos;s smart price comparison platform. Find the best deals across 11 top
+              Pakistan&apos;s smart price comparison platform. Find the best deals across 5 core
               Pakistani stores in one place.
             </p>
             {/* Social & contact links */}

@@ -2,9 +2,7 @@ import React from 'react';
 import {
   Store,
   CheckCircle2,
-  Clock,
   ExternalLink,
-  Search,
 } from 'lucide-react';
 import { StoreOfferCard } from './StoreOfferCard';
 import { cn } from '@/utils/cn';
@@ -24,7 +22,7 @@ interface StoreOfferMatrixProps {
 }
 
 /**
- * Generates direct search link for each of the 11 monitored stores
+ * Generates direct search link for each of the 5 core monitored stores
  */
 export function getStoreSearchUrl(storeSlug: string, productName: string): string {
   const cleaned = (productName || '')
@@ -36,30 +34,17 @@ export function getStoreSearchUrl(storeSlug: string, productName: string): strin
   const q = encodeURIComponent(cleaned || productName);
 
   switch (storeSlug) {
-    case 'daraz':
-      return `https://www.daraz.pk/catalog/?q=${q}`;
     case 'priceoye':
       return `https://priceoye.pk/search?q=${q}`;
     case 'telemart':
       return `https://www.telemart.pk/search?q=${q}`;
-    case 'mega-pk':
-    case 'mega':
-      return `https://www.mega.pk/search/?q=${q}`;
     case 'shophive':
       return `https://www.shophive.com/catalogsearch/result/?q=${q}`;
-    case 'paklap':
-      return `https://www.paklap.pk/catalogsearch/result/?q=${q}`;
-    case 'ishopping':
-      return `https://www.ishopping.pk/catalogsearch/result/?q=${q}`;
     case 'naheed':
       return `https://www.naheed.pk/catalogsearch/result/?q=${q}`;
     case 'al-fatah':
     case 'alfatah':
-      return `https://alfatah.com.pk/search?q=${q}`;
-    case 'metro':
-      return `https://www.metro-online.pk/search/${q}`;
-    case 'carrefour':
-      return `https://www.carrefour.pk/mafpak/en/search?keyword=${q}`;
+      return `https://www.alfatah.com.pk/?s=${q}&post_type=product`;
     default:
       return `https://www.google.com/search?q=${encodeURIComponent(`${storeSlug} ${cleaned}`)}`;
   }
@@ -68,14 +53,11 @@ export function getStoreSearchUrl(storeSlug: string, productName: string): strin
 export function StoreOfferMatrix({
   selectedVariant,
   productName = '',
-  categorySlug = '',
   lowestPrice,
 }: StoreOfferMatrixProps) {
   const prices: any[] = selectedVariant?.prices || [];
-  const normCategory = (categorySlug || '').toLowerCase();
-  const isLaptopCategory = normCategory.includes('laptop') || normCategory.includes('computer');
 
-  // Match all 12 configured stores into one of 3 honest states
+  // Match all 5 core configured stores into one of 3 honest states
   const storeStatuses = CONFIGURED_STORES.map((store) => {
     const priceRow = prices.find(
       (p) =>
@@ -100,60 +82,6 @@ export function StoreOfferMatrix({
         priceRow,
         isStale,
         searchUrl: priceRow.product_url || getStoreSearchUrl(store.slug, productName),
-      };
-    }
-
-    // State 3 — Store Has Anti-Bot / Technical Search Issue (search_restricted / unsupported)
-    if (store.slug === 'daraz') {
-      return {
-        store,
-        status: 'search_restricted' as const,
-        statusLabel: 'Anti-bot Protected',
-        subtext: 'Anti-bot CAPTCHA on auto-search — Product not auto-fetched',
-        buttonLabel: 'Search Manually ↗',
-        priceRow: null,
-        isStale: false,
-        searchUrl: getStoreSearchUrl(store.slug, productName),
-      };
-    }
-
-    if (store.slug === 'carrefour') {
-      return {
-        store,
-        status: 'search_restricted' as const,
-        statusLabel: 'WAF Protected',
-        subtext: 'WAF protected / Hypermarket catalog — Product not available',
-        buttonLabel: 'Search Manually ↗',
-        priceRow: null,
-        isStale: false,
-        searchUrl: getStoreSearchUrl(store.slug, productName),
-      };
-    }
-
-    if (store.slug === 'metro') {
-      return {
-        store,
-        status: 'search_restricted' as const,
-        statusLabel: 'WAF Protected',
-        subtext: 'HTTP 403 protected / Wholesale catalog — Product not available',
-        buttonLabel: 'Search Manually ↗',
-        priceRow: null,
-        isStale: false,
-        searchUrl: getStoreSearchUrl(store.slug, productName),
-      };
-    }
-
-    // Special category note for paklap when not a laptop
-    if (store.slug === 'paklap' && !isLaptopCategory) {
-      return {
-        store,
-        status: 'no_listing' as const,
-        statusLabel: 'Laptops Specialist',
-        subtext: 'Product not available in this store',
-        buttonLabel: 'Manual Search ↗',
-        priceRow: null,
-        isStale: false,
-        searchUrl: getStoreSearchUrl(store.slug, productName),
       };
     }
 
@@ -241,13 +169,13 @@ export function StoreOfferMatrix({
         )}
       </div>
 
-      {/* ── 11 Monitored Stores Coverage Bar ───────────────────── */}
+      {/* ── 5 Core Monitored Stores Coverage Bar ───────────────────── */}
       <div className="rounded-2xl border border-border bg-card/60 p-4">
         <div className="flex items-center justify-between pb-3 border-b border-border/60 mb-3">
           <div className="flex items-center gap-2">
             <Store className="w-4 h-4 text-primary" />
             <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground">
-              11 Monitored Stores Coverage Status
+              5 Core Stores Coverage Status
             </h3>
           </div>
           <span className="text-[11px] text-muted-foreground font-semibold">
@@ -257,10 +185,9 @@ export function StoreOfferMatrix({
 
         {/* 2-Column Spacious Grid — Zero Name Truncation */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {storeStatuses.map(({ store, status, buttonLabel, subtext, priceRow, searchUrl }) => {
+          {storeStatuses.map(({ store, status, subtext, priceRow, searchUrl }) => {
             const isVerified = status === 'verified';
             const isStale = status === 'stale';
-            const isRestricted = status === 'search_restricted';
             const hasDirectOffer = Boolean(priceRow && priceRow.price > 0);
 
             return (
@@ -276,9 +203,7 @@ export function StoreOfferMatrix({
                     ? 'border-emerald-500/30 bg-emerald-500/5 hover:border-emerald-500/60 hover:bg-emerald-500/10'
                     : isStale
                       ? 'border-amber-500/30 bg-amber-500/5 hover:border-amber-500/50 hover:bg-amber-500/10'
-                      : isRestricted
-                        ? 'border-border/70 bg-muted/10 hover:border-primary/40 hover:bg-muted/20 text-muted-foreground'
-                        : 'border-border/50 bg-background/50 hover:border-primary/40 hover:bg-muted/20 text-muted-foreground'
+                      : 'border-border/50 bg-background/50 hover:border-primary/40 hover:bg-muted/20 text-muted-foreground'
                 )}
               >
                 {/* Store Name & Logo Badge */}
@@ -326,11 +251,6 @@ export function StoreOfferMatrix({
                         <ExternalLink className="w-2.5 h-2.5 text-muted-foreground/60 group-hover:text-primary transition-colors" />
                       </span>
                     </div>
-                  ) : isRestricted ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-muted/70 group-hover:bg-primary/10 group-hover:text-primary text-[11px] font-semibold text-foreground/80 border border-border/60 group-hover:border-primary/30 transition-all shrink-0 whitespace-nowrap">
-                      <Search className="w-2.5 h-2.5 text-muted-foreground group-hover:text-primary shrink-0" />
-                      Search Manually ↗
-                    </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-muted/50 group-hover:bg-muted text-[11px] font-medium text-muted-foreground group-hover:text-foreground border border-border/40 transition-all shrink-0 whitespace-nowrap">
                       Manual Search ↗

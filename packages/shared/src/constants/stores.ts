@@ -1,6 +1,7 @@
 /**
- * Authoritative 11 active configured stores for PakPrice.
+ * Authoritative 5 core configured stores for PakPrice.
  * Aligned with the database `stores` table sort_order and slugs.
+ * Focused on zero-anti-bot, high-reliability Pakistani stores.
  */
 
 export interface ConfiguredStoreDefinition {
@@ -16,29 +17,11 @@ export interface ConfiguredStoreDefinition {
 
 export const CONFIGURED_STORES: readonly ConfiguredStoreDefinition[] = [
   {
-    name: 'Daraz',
-    slug: 'daraz',
-    tier: 2,
-    sort_order: 1,
-    base_url: 'https://www.daraz.pk',
-    logo_url: null,
-    specialization: 'all',
-  },
-  {
     name: 'PriceOye',
     slug: 'priceoye',
     tier: 1,
-    sort_order: 2,
+    sort_order: 1,
     base_url: 'https://priceoye.pk',
-    logo_url: null,
-    specialization: 'all',
-  },
-  {
-    name: 'Mega.pk',
-    slug: 'mega-pk',
-    tier: 1,
-    sort_order: 3,
-    base_url: 'https://www.mega.pk',
     logo_url: null,
     specialization: 'all',
   },
@@ -46,7 +29,7 @@ export const CONFIGURED_STORES: readonly ConfiguredStoreDefinition[] = [
     name: 'Telemart',
     slug: 'telemart',
     tier: 1,
-    sort_order: 4,
+    sort_order: 2,
     base_url: 'https://www.telemart.pk',
     logo_url: null,
     specialization: 'all',
@@ -55,52 +38,16 @@ export const CONFIGURED_STORES: readonly ConfiguredStoreDefinition[] = [
     name: 'Shophive',
     slug: 'shophive',
     tier: 1,
-    sort_order: 5,
+    sort_order: 3,
     base_url: 'https://www.shophive.com',
     logo_url: null,
     specialization: 'all',
   },
   {
-    name: 'Paklap',
-    slug: 'paklap',
-    tier: 2,
-    sort_order: 6,
-    base_url: 'https://www.paklap.pk',
-    logo_url: null,
-    specialization: 'laptops',
-  },
-  {
-    name: 'iShopping',
-    slug: 'ishopping',
-    tier: 2,
-    sort_order: 7,
-    base_url: 'https://www.ishopping.pk',
-    logo_url: null,
-    specialization: 'all',
-  },
-  {
-    name: 'Metro',
-    slug: 'metro',
-    tier: 3,
-    sort_order: 8,
-    base_url: 'https://www.metro.pk',
-    logo_url: null,
-    specialization: 'hypermarket',
-  },
-  {
-    name: 'Carrefour',
-    slug: 'carrefour',
-    tier: 3,
-    sort_order: 9,
-    base_url: 'https://www.carrefour.pk',
-    logo_url: null,
-    specialization: 'hypermarket',
-  },
-  {
     name: 'Naheed',
     slug: 'naheed',
-    tier: 3,
-    sort_order: 10,
+    tier: 1,
+    sort_order: 4,
     base_url: 'https://www.naheed.pk',
     logo_url: null,
     specialization: 'hypermarket',
@@ -108,8 +55,8 @@ export const CONFIGURED_STORES: readonly ConfiguredStoreDefinition[] = [
   {
     name: 'Al-Fatah',
     slug: 'al-fatah',
-    tier: 3,
-    sort_order: 11,
+    tier: 1,
+    sort_order: 5,
     base_url: 'https://www.alfatah.com.pk',
     logo_url: null,
     specialization: 'hypermarket',

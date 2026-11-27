@@ -1,6 +1,8 @@
 import type { MetadataRoute } from 'next';
 import { createClient } from '@supabase/supabase-js';
 
+export const revalidate = 3600;
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://pakprice.pk';
   const now = new Date();
@@ -46,24 +48,26 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
     if (supabaseUrl && supabaseKey) {
       const supabase = createClient(supabaseUrl, supabaseKey);
-      const [{ data: batch1 }, { data: batch2 }] = await Promise.all([
-        supabase
+      const products: Array<{ slug: string; updated_at: string | null }> = [];
+      const PAGE_SIZE = 1000;
+      const MAX_SITEMAP_PRODUCTS = 10000;
+      let offset = 0;
+
+      while (offset < MAX_SITEMAP_PRODUCTS) {
+        const { data: batch, error } = await supabase
           .from('products')
           .select('slug, updated_at')
           .eq('is_active', true)
-          .order('slug')
-          .range(0, 999),
-        supabase
-          .from('products')
-          .select('slug, updated_at')
-          .eq('is_active', true)
-          .order('slug')
-          .range(1000, 2499),
-      ]);
+          .order('slug', { ascending: true })
+          .range(offset, offset + PAGE_SIZE - 1);
 
-      const products = [...(batch1 || []), ...(batch2 || [])];
+        if (error || !batch || batch.length === 0) break;
+        products.push(...batch);
+        if (batch.length < PAGE_SIZE) break;
+        offset += PAGE_SIZE;
+      }
 
-      if (products && products.length > 0) {
+      if (products.length > 0) {
         const productRoutes: MetadataRoute.Sitemap = products.map((p) => ({
           url: `${siteUrl}/products/${p.slug}`,
           lastModified: p.updated_at ? new Date(p.updated_at) : now,

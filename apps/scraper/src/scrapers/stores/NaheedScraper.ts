@@ -79,7 +79,10 @@ export class NaheedScraper extends BaseScraper {
           const slug = doc.url_key || doc.sku;
           const sourceUrl = doc.url || `https://www.naheed.pk/${slug}.html`;
           const sourceIdentifier = String(doc.sku || slug || doc.id);
-          const inStock = doc.is_in_stock !== false;
+          const inStock =
+            doc.stock_status !== undefined
+              ? Boolean(doc.stock_status)
+              : doc.is_in_stock !== false;
           const brand = Array.isArray(doc.manufacturer)
             ? doc.manufacturer[0]
             : (typeof doc.manufacturer === 'string' ? doc.manufacturer : null);
@@ -95,7 +98,7 @@ export class NaheedScraper extends BaseScraper {
             sku: doc.sku || null,
             gtin: null,
             description: null,
-            imageUrl: normalizeImageUrl(doc.image || null),
+            imageUrl: normalizeImageUrl(doc.image_url || doc.small_image || doc.image || null),
             price,
             originalPrice,
             discountPercent: originalPrice && originalPrice > price ? Math.round(((originalPrice - price) / originalPrice) * 100) : null,

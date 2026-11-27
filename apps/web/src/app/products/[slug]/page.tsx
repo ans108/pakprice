@@ -34,7 +34,7 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
     const title = `${shouldPrependBrand ? `${brandName} ` : ''}${product.name} Price in Pakistan`;
     const description = product.description
       ? product.description.slice(0, 160)
-      : `Compare prices for ${product.name} across Pakistan's top online stores including Daraz, PriceOye, Telemart, and more.`;
+      : `Compare prices for ${product.name} across Pakistan's top stores including PriceOye, Telemart, Shophive, Naheed, and Al-Fatah.`;
 
     return {
       title,

@@ -13,8 +13,9 @@ import { isValidStoreDomain, STORE_BASE_DOMAINS } from '../validation/DomainVali
 import { validateStoreRedirect } from '../validation/RedirectValidator';
 import { PriceOyeScraper } from '../scrapers/stores/PriceOyeScraper';
 import { TelemartScraper } from '../scrapers/stores/TelemartScraper';
-import { MegaPkScraper } from '../scrapers/stores/MegaPkScraper';
 import { ShophiveScraper } from '../scrapers/stores/ShophiveScraper';
+import { NaheedScraper } from '../scrapers/stores/NaheedScraper';
+import { AlFatahScraper } from '../scrapers/stores/AlFatahScraper';
 import { chromium, Browser } from 'playwright';
 import axios from 'axios';
 
@@ -323,8 +324,9 @@ export class ScraperService {
 
       const telemartScraper = new TelemartScraper();
       const priceOyeScraper = new PriceOyeScraper();
-      const megaScraper = new MegaPkScraper();
       const shophiveScraper = new ShophiveScraper();
+      const naheedScraper = new NaheedScraper();
+      const alFatahScraper = new AlFatahScraper();
 
       for (const candidate of candidates) {
         try {
@@ -393,12 +395,15 @@ export class ScraperService {
               } else {
                 if (storeKey === 'priceoye') {
                   scrapedProduct = await priceOyeScraper.scrapeProductPage(page, finalUrl);
-                } else if (storeKey === 'mega-pk') {
-                  const html = await page.content();
-                  scrapedProduct = megaScraper.extractFromHtml(html, finalUrl);
                 } else if (storeKey === 'shophive') {
                   const html = await page.content();
                   scrapedProduct = shophiveScraper.extractProductFromHtml(html, finalUrl, 'refresh');
+                } else if (storeKey === 'naheed') {
+                  const html = await page.content();
+                  scrapedProduct = naheedScraper.extractProductFromHtml(html, finalUrl, 'refresh');
+                } else if (storeKey === 'al-fatah') {
+                  const html = await page.content();
+                  scrapedProduct = alFatahScraper.extractProductFromHtml(html, finalUrl, 'refresh');
                 }
               }
             } finally {

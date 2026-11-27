@@ -28,24 +28,27 @@ async function runTests() {
   assert('Scheduler is active after start', scheduler.isActive());
 
   const tasks = scheduler.getRegisteredTasks();
-  assert('Exactly 8 cron tasks registered (4 stores * 2 job types)', tasks.length === 8, `Got ${tasks.length}`);
+  assert('Exactly 10 cron tasks registered (5 core stores * 2 job types)', tasks.length === 10, `Got ${tasks.length}`);
 
-  // Test 2: Verify excluded stores (Paklap and Daraz)
+  // Test 2: Verify excluded/disabled stores (Paklap, Daraz, Mega.pk)
   const paklapTasks = tasks.filter(t => t.storeKey === 'paklap');
   const darazTasks = tasks.filter(t => t.storeKey === 'daraz');
-  assert('Paklap has 0 registered cron tasks (blocked store)', paklapTasks.length === 0);
-  assert('Daraz has 0 registered cron tasks (experimental store)', darazTasks.length === 0);
+  const megaDisabledTasks = tasks.filter(t => t.storeKey === 'mega-pk');
+  assert('Paklap has 0 registered cron tasks (disabled store)', paklapTasks.length === 0);
+  assert('Daraz has 0 registered cron tasks (disabled store)', darazTasks.length === 0);
+  assert('Mega.pk has 0 registered cron tasks (disabled store)', megaDisabledTasks.length === 0);
 
   // Test 3: Timezone check
   const allKarachi = tasks.every(t => t.timezone === 'Asia/Karachi');
   assert('All tasks registered with timezone Asia/Karachi', allKarachi);
 
-  // Test 4: Verify expected cron expressions for production stores
+  // Test 4: Verify expected cron expressions for the 5 core production stores
   const expectedSchedules: Record<string, { discovery: string; refresh: string }> = {
     priceoye: { discovery: '0 3 * * *', refresh: '10 */4 * * *' },
     telemart: { discovery: '30 3 * * *', refresh: '25 */6 * * *' },
-    'mega-pk': { discovery: '0 4 * * *', refresh: '40 */6 * * *' },
-    shophive: { discovery: '30 4 * * *', refresh: '55 */6 * * *' },
+    shophive: { discovery: '0 4 * * *', refresh: '40 */6 * * *' },
+    naheed: { discovery: '30 4 * * *', refresh: '55 */6 * * *' },
+    'al-fatah': { discovery: '0 5 * * *', refresh: '15 */6 * * *' },
   };
 
   for (const [storeKey, expected] of Object.entries(expectedSchedules)) {
@@ -59,17 +62,16 @@ async function runTests() {
   // Test 5: All discovery schedules are unique and staggered
   const discoverySchedules = tasks.filter(t => t.jobType === 'discovery').map(t => t.schedule);
   const uniqueDiscovery = new Set(discoverySchedules);
-  assert('All 4 discovery schedules are unique & staggered (no concurrency clash)', uniqueDiscovery.size === 4);
+  assert('All 5 discovery schedules are unique & staggered (no concurrency clash)', uniqueDiscovery.size === 5);
 
   // Test 6: All refresh schedules are unique and staggered
   const refreshSchedules = tasks.filter(t => t.jobType === 'refresh').map(t => t.schedule);
   const uniqueRefresh = new Set(refreshSchedules);
-  assert('All 4 refresh schedules are unique & staggered (no concurrency clash)', uniqueRefresh.size === 4);
+  assert('All 5 refresh schedules are unique & staggered (no concurrency clash)', uniqueRefresh.size === 5);
 
-  // Test 7: Canonical Mega key check
-  const megaPkTasks = tasks.filter(t => t.storeKey === 'mega-pk');
+  // Test 7: Retired stores & alias checks
   const megaUnderscoreTasks = tasks.filter(t => t.storeKey === 'mega_pk');
-  assert('Canonical key "mega-pk" is used', megaPkTasks.length === 2);
+  assert('All 5 core stores have both discovery and refresh tasks', tasks.length === 10);
   assert('Duplicate alias "mega_pk" is NOT registered', megaUnderscoreTasks.length === 0);
 
   // Test 8: Clean shutdown

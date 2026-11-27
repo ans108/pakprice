@@ -116,8 +116,8 @@ async function runTests() {
     observeScheduler.isActive()
   );
   assert(
-    'Observe mode: 8 tasks registered (4 stores × 2 job types)',
-    observeScheduler.getRegisteredTasks().length === 8,
+    'Observe mode: 10 tasks registered (5 core stores × 2 job types)',
+    observeScheduler.getRegisteredTasks().length === 10,
     `Got ${observeScheduler.getRegisteredTasks().length}`
   );
   assert(
@@ -135,8 +135,8 @@ async function runTests() {
     activeScheduler.isActive()
   );
   assert(
-    'Active mode: 8 tasks registered',
-    activeScheduler.getRegisteredTasks().length === 8,
+    'Active mode: 10 tasks registered',
+    activeScheduler.getRegisteredTasks().length === 10,
     `Got ${activeScheduler.getRegisteredTasks().length}`
   );
   assert(

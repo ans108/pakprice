@@ -48,8 +48,11 @@ export const STORE_CATEGORY_MAP: Record<string, StoreCategoryDefinition[]> = {
   ],
   shophive: [
     { url: 'https://www.shophive.com/mobile-phones', categorySlug: 'mobiles', categoryName: 'Mobile Phones' },
-    { url: 'https://www.shophive.com/laptops', categorySlug: 'laptops', categoryName: 'Laptops' },
+    { url: 'https://www.shophive.com/laptops-computers', categorySlug: 'laptops', categoryName: 'Laptops' },
     { url: 'https://www.shophive.com/smart-watches', categorySlug: 'smart-watches', categoryName: 'Smart Watches' },
+    { url: 'https://www.shophive.com/tablets', categorySlug: 'tablets', categoryName: 'Tablets' },
+    { url: 'https://www.shophive.com/audio', categorySlug: 'headphones-audio', categoryName: 'Audio & Headphones' },
+    { url: 'https://www.shophive.com/appliances', categorySlug: 'home-appliances', categoryName: 'Home Appliances' },
   ],
   homeshopping: [
     { url: 'https://homeshopping.pk/categories/Mobile-Phones-Price-Pakistan/', categorySlug: 'mobiles', categoryName: 'Mobile Phones' },

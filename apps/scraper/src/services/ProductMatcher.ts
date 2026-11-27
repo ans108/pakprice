@@ -297,15 +297,23 @@ export class ProductMatcher {
     const candidates: MatchCandidate[] = [];
     const products = await this.productRepo.searchProductsByNameSimilarity(normalizedName, brandId, 5);
 
-    for (const p of products) {
+    const filteredProducts = products.filter((p) => {
       const candidateNormName = normalizeProductName(p.normalized_name || p.name);
       const similarity = calculateStringSimilarity(normalizedName, candidateNormName);
-      if (similarity < 0.75) continue;
+      if (similarity < 0.75) return false;
+      if (isConflictingProductFamily(normalizedName, candidateNormName)) return false;
+      return true;
+    });
 
-      // Product family conflict check
-      if (isConflictingProductFamily(normalizedName, candidateNormName)) continue;
+    const variantsByProduct = await Promise.all(
+      filteredProducts.map((p) => this.productRepo.getAllVariants(p.id))
+    );
 
-      const variants = await this.productRepo.getAllVariants(p.id);
+    for (let i = 0; i < filteredProducts.length; i++) {
+      const p = filteredProducts[i];
+      const candidateNormName = normalizeProductName(p.normalized_name || p.name);
+      const similarity = calculateStringSimilarity(normalizedName, candidateNormName);
+      const variants = variantsByProduct[i];
       for (const v of variants) {
         if (this.variantSpecsCompatible(scraped, v, variants)) {
           candidates.push({

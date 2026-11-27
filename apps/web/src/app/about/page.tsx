@@ -75,11 +75,11 @@ export default function AboutPage() {
           </p>
           <p className="text-muted-foreground leading-relaxed mb-4">
             We set out to solve this problem by building a platform that aggregates prices from
-            Pakistan&apos;s top stores — Daraz, PriceOye, Telemart, Shophive, and more — in one
-            clean, easy-to-use interface.
+            Pakistan&apos;s most reliable stores — PriceOye, Telemart, Shophive, Naheed, and
+            Al-Fatah — in one clean, easy-to-use interface.
           </p>
           <p className="text-muted-foreground leading-relaxed">
-            Today, PakPrice tracks over 1,295 products and 1,600+ verified live offers across 11 of Pakistan&apos;s leading online retailers—complete with real-time price comparison, multi-variant spec matching, price intelligence analytics, and instant email price-drop alerts.
+            Today, PakPrice tracks over 2,000 products and 2,300+ verified live offers across 5 of Pakistan&apos;s most reliable online retailers—complete with real-time price comparison, multi-variant spec matching, price intelligence analytics, and instant email price-drop alerts.
           </p>
         </div>
       </div>

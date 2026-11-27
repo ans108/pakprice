@@ -4,32 +4,52 @@ import { Product, ProductVariant, BrandWithNormalized, Category, normalizeProduc
 
 const supabase = createClient(scraperConfig.supabaseUrl, scraperConfig.supabaseServiceKey);
 
+const brandByNormalizedCache = new Map<string, BrandWithNormalized | null>();
+const brandByNameCache = new Map<string, BrandWithNormalized | null>();
+const categoryBySlugCache = new Map<string, Category | null>();
+
 export class ProductRepository {
   async getBrandByNormalizedName(normalizedName: string): Promise<BrandWithNormalized | null> {
+    if (brandByNormalizedCache.has(normalizedName)) {
+      return brandByNormalizedCache.get(normalizedName) ?? null;
+    }
     const { data } = await supabase
       .from('brands')
       .select('*')
       .eq('normalized_name', normalizedName)
       .single();
-    return data || null;
+    const res = data || null;
+    brandByNormalizedCache.set(normalizedName, res);
+    return res;
   }
 
   async getBrandByName(name: string): Promise<BrandWithNormalized | null> {
+    const key = name.toLowerCase().trim();
+    if (brandByNameCache.has(key)) {
+      return brandByNameCache.get(key) ?? null;
+    }
     const { data } = await supabase
       .from('brands')
       .select('*')
       .ilike('name', name)
       .maybeSingle();
-    return data || null;
+    const res = data || null;
+    brandByNameCache.set(key, res);
+    return res;
   }
 
   async getCategoryBySlug(slug: string): Promise<Category | null> {
+    if (categoryBySlugCache.has(slug)) {
+      return categoryBySlugCache.get(slug) ?? null;
+    }
     const { data } = await supabase
       .from('categories')
       .select('*')
       .eq('slug', slug)
       .maybeSingle();
-    return data || null;
+    const res = data || null;
+    categoryBySlugCache.set(slug, res);
+    return res;
   }
 
   async getVariantByIdentifier(storeId: string, identifierType: string, identifier: string): Promise<{ variant: ProductVariant, product: Product } | null> {

@@ -6,8 +6,10 @@
 export const STORE_BASE_DOMAINS: Record<string, string> = {
   priceoye: 'priceoye.pk',
   telemart: 'telemart.pk',
-  'mega-pk': 'mega.pk',
   shophive: 'shophive.com',
+  naheed: 'naheed.pk',
+  'al-fatah': 'alfatah.com.pk',
+  'mega-pk': 'mega.pk',
   paklap: 'paklap.pk',
   daraz: 'daraz.pk',
 };

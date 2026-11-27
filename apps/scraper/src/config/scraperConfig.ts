@@ -37,8 +37,8 @@ export const scraperConfig = {
   // Max products limit for testing controlled ingestion
   maxProducts: process.env.SCRAPER_MAX_PRODUCTS ? parseInt(process.env.SCRAPER_MAX_PRODUCTS, 10) : null,
 
-  // User-Agent (polite, transparent identification)
-  userAgent: process.env.SCRAPER_USER_AGENT || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 (compatible; PakPriceBot/1.0; +https://pakprice.pk)',
+  // User-Agent
+  userAgent: process.env.SCRAPER_USER_AGENT || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
 
   // 5C: Price outlier detection — configurable with safe defaults
   priceDropThresholdPct: parseBoundedInt(process.env.PRICE_DROP_THRESHOLD_PCT, 80, 50, 99),
@@ -90,7 +90,7 @@ export const scraperConfig = {
 };
 
 export interface StoreScheduleConfig {
-  eligibility: 'production' | 'experimental' | 'blocked';
+  eligibility: 'production' | 'experimental' | 'blocked' | 'disabled';
   discoverySchedule: string | null;
   refreshSchedule: string | null;
 }
@@ -106,23 +106,53 @@ export const storeScheduleConfigs: Record<string, StoreScheduleConfig> = {
     discoverySchedule: process.env.DISCOVERY_SCHEDULE_TELEMART || '30 3 * * *',
     refreshSchedule: process.env.REFRESH_SCHEDULE_TELEMART || '25 */6 * * *',
   },
-  'mega-pk': {
-    eligibility: 'production',
-    discoverySchedule: process.env.DISCOVERY_SCHEDULE_MEGAPK || '0 4 * * *',
-    refreshSchedule: process.env.REFRESH_SCHEDULE_MEGAPK || '40 */6 * * *',
-  },
   shophive: {
     eligibility: 'production',
-    discoverySchedule: process.env.DISCOVERY_SCHEDULE_SHOPHIVE || '30 4 * * *',
-    refreshSchedule: process.env.REFRESH_SCHEDULE_SHOPHIVE || '55 */6 * * *',
+    discoverySchedule: process.env.DISCOVERY_SCHEDULE_SHOPHIVE || '0 4 * * *',
+    refreshSchedule: process.env.REFRESH_SCHEDULE_SHOPHIVE || '40 */6 * * *',
+  },
+  naheed: {
+    eligibility: 'production',
+    discoverySchedule: process.env.DISCOVERY_SCHEDULE_NAHEED || '30 4 * * *',
+    refreshSchedule: process.env.REFRESH_SCHEDULE_NAHEED || '55 */6 * * *',
+  },
+  'al-fatah': {
+    eligibility: 'production',
+    discoverySchedule: process.env.DISCOVERY_SCHEDULE_ALFATAH || '0 5 * * *',
+    refreshSchedule: process.env.REFRESH_SCHEDULE_ALFATAH || '15 */6 * * *',
+  },
+  'mega-pk': {
+    eligibility: 'disabled',
+    discoverySchedule: null,
+    refreshSchedule: null,
   },
   paklap: {
-    eligibility: 'blocked',
+    eligibility: 'disabled',
     discoverySchedule: null,
     refreshSchedule: null,
   },
   daraz: {
-    eligibility: 'experimental',
+    eligibility: 'disabled',
+    discoverySchedule: null,
+    refreshSchedule: null,
+  },
+  ishopping: {
+    eligibility: 'disabled',
+    discoverySchedule: null,
+    refreshSchedule: null,
+  },
+  metro: {
+    eligibility: 'disabled',
+    discoverySchedule: null,
+    refreshSchedule: null,
+  },
+  carrefour: {
+    eligibility: 'disabled',
+    discoverySchedule: null,
+    refreshSchedule: null,
+  },
+  homeshopping: {
+    eligibility: 'disabled',
     discoverySchedule: null,
     refreshSchedule: null,
   },

@@ -1,9 +1,9 @@
 /**
- * Increment 8A — Bounded Automated Price Refresh & Alert Dispatch Script for CI
+ * Increment 8A/8B — Bounded Automated Price Refresh & Alert Dispatch Script for CI
  *
- * Queries up to REFRESH_BATCH_LIMIT (default 60) oldest prices rows across
- * fast HTTP/API-accessible operational stores (priceoye, telemart, shophive,
- * naheed, al-fatah, mega-pk), prioritizing multi-store products first.
+ * Queries up to REFRESH_BATCH_LIMIT (default 80) oldest prices rows across
+ * the 5 core zero-anti-bot stores (priceoye, telemart, shophive, naheed, al-fatah),
+ * prioritizing multi-store products first.
  *
  * Safety invariants:
  *   - Strictly allowCreate = false (never creates products/variants/offers)
@@ -22,7 +22,7 @@ import { createClient } from '@supabase/supabase-js';
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 dotenv.config({ path: path.resolve(process.cwd(), 'apps/api/.env') });
 
-const OPERATIONAL_STORES = ['priceoye', 'telemart', 'shophive', 'naheed', 'al-fatah', 'mega-pk'] as const;
+const OPERATIONAL_STORES = ['priceoye', 'telemart', 'shophive', 'naheed', 'al-fatah'] as const;
 type OperationalStoreSlug = (typeof OPERATIONAL_STORES)[number];
 
 const STORE_ALLOWED_DOMAINS: Record<OperationalStoreSlug, string> = {
@@ -31,12 +31,11 @@ const STORE_ALLOWED_DOMAINS: Record<OperationalStoreSlug, string> = {
   shophive: 'shophive.com',
   naheed: 'naheed.pk',
   'al-fatah': 'alfatah.com.pk',
-  'mega-pk': 'mega.pk',
 };
 
 const USER_AGENT =
   process.env.SCRAPER_USER_AGENT ||
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 (compatible; PakPriceBot/1.0; +https://pakprice.pk)';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const STALE_PRIORITY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const HISTORY_SNAPSHOT_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -73,8 +72,8 @@ function isAllowedStoreHost(rawUrl: string, expectedDomain: string): boolean {
 }
 
 function getBatchLimit(): number {
-  const raw = parseInt(process.env.REFRESH_BATCH_LIMIT || '60', 10);
-  if (!Number.isFinite(raw) || raw <= 0) return 60;
+  const raw = parseInt(process.env.REFRESH_BATCH_LIMIT || '80', 10);
+  if (!Number.isFinite(raw) || raw <= 0) return 80;
   return Math.min(raw, 500);
 }
 
@@ -101,7 +100,6 @@ async function main(): Promise<void> {
     { ShophiveScraper },
     { NaheedScraper },
     { AlFatahScraper },
-    { MegaPkScraper },
   ] = await Promise.all([
     import('../apps/scraper/src/validation/PriceValidator'),
     import('../apps/scraper/src/repositories/PriceRepository'),
@@ -111,7 +109,6 @@ async function main(): Promise<void> {
     import('../apps/scraper/src/scrapers/stores/ShophiveScraper'),
     import('../apps/scraper/src/scrapers/stores/NaheedScraper'),
     import('../apps/scraper/src/scrapers/stores/AlFatahScraper'),
-    import('../apps/scraper/src/scrapers/stores/MegaPkScraper'),
   ]);
 
   const supabase = createClient(supabaseUrl, supabaseServiceKey, {
@@ -124,10 +121,9 @@ async function main(): Promise<void> {
   const shophiveScraper = new ShophiveScraper();
   const naheedScraper = new NaheedScraper();
   const alFatahScraper = new AlFatahScraper();
-  const megaScraper = new MegaPkScraper();
 
   console.log('=================================================================');
-  console.log('  PAKPRICE CI ACTIVE OFFER REFRESH (INCREMENT 8A)');
+  console.log('  PAKPRICE CI ACTIVE OFFER REFRESH (5 CORE STORES — INCREMENT 8B)');
   console.log('=================================================================');
   console.log(`Batch Limit        : ${batchLimit}`);
   console.log(`Operational Stores : ${OPERATIONAL_STORES.join(', ')}\n`);
@@ -196,7 +192,7 @@ async function main(): Promise<void> {
     offset += PAGE_SIZE;
   }
 
-  // Compute multi-store product set across all 11 active stores
+  // Compute multi-store product set across all 5 core stores
   const productStoreMap = new Map<string, Set<string>>();
   for (const row of allRows) {
     const prodId = row.product_variants?.products?.id;
@@ -361,9 +357,6 @@ async function main(): Promise<void> {
             break;
           case 'al-fatah':
             extracted = alFatahScraper.extractProductFromHtml(html, offer.product_url, offer.category_slug);
-            break;
-          case 'mega-pk':
-            extracted = megaScraper.extractFromHtml(html, offer.product_url);
             break;
         }
       }

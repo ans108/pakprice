@@ -32,7 +32,7 @@ jobs:
       - name: Build shared workspace
         run: npm run build:shared
 
-      - name: Refresh up to 60 active store offers
+      - name: Refresh up to 80 active store offers across 5 core stores
         env:
           NODE_ENV: production
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

@@ -31,24 +31,18 @@ export const revalidate = 300;
 export const metadata: Metadata = {
   title: 'PakPrice — Search-First Price Discovery Across Pakistan',
   description:
-    'Search any product and find store-by-store prices across PriceOye, Mega.pk, Telemart, Daraz, and more. Direct store links and verified real-time pricing.',
+    'Search any product and find store-by-store prices across PriceOye, Telemart, Shophive, Naheed, and Al-Fatah. Direct store links and verified real-time pricing.',
   alternates: { canonical: '/' },
   openGraph: { url: '/' },
 };
 
-// Pakistani stores listed on the landing page
+// 5 Core zero-anti-bot Pakistani stores
 const STORES = [
-  { name: 'Daraz', slug: 'daraz', category: 'Marketplace', offers: '75+ Verified' },
-  { name: 'PriceOye', slug: 'priceoye', category: 'Electronics', offers: '315+ Verified' },
-  { name: 'Mega.pk', slug: 'mega-pk', category: 'Electronics', offers: '65+ Verified' },
-  { name: 'Telemart', slug: 'telemart', category: 'Electronics', offers: '550+ Verified' },
-  { name: 'Shophive', slug: 'shophive', category: 'Electronics', offers: '115+ Verified' },
-  { name: 'Paklap', slug: 'paklap', category: 'Laptops', offers: '75+ Verified' },
-  { name: 'iShopping', slug: 'ishopping', category: 'Electronics', offers: '60+ Verified' },
-  { name: 'Metro', slug: 'metro', category: 'Retail', offers: '100+ Verified' },
-  { name: 'Carrefour', slug: 'carrefour', category: 'Retail', offers: '90+ Verified' },
-  { name: 'Naheed', slug: 'naheed', category: 'Supermarket', offers: '75+ Verified' },
-  { name: 'Al-Fatah', slug: 'al-fatah', category: 'Supermarket', offers: '75+ Verified' },
+  { name: 'PriceOye', slug: 'priceoye', category: 'Electronics', offers: '450+ Verified' },
+  { name: 'Telemart', slug: 'telemart', category: 'Electronics', offers: '720+ Verified' },
+  { name: 'Shophive', slug: 'shophive', category: 'Electronics', offers: '330+ Verified' },
+  { name: 'Naheed', slug: 'naheed', category: 'Supermarket', offers: '420+ Verified' },
+  { name: 'Al-Fatah', slug: 'al-fatah', category: 'Supermarket', offers: '380+ Verified' },
 ];
 
 const CATEGORIES = [
@@ -79,38 +73,36 @@ const POPULAR_BRANDS = [
 ];
 
 /**
- * Verified multi-store products from Phase 0 audit.
- * These 5 variants are confirmed to have prices from both PriceOye and Telemart in the DB.
- * Prices are from live scraper data — not fabricated.
- * Note: prices here are for the landing page display; product pages show real-time DB data.
+ * Fallback multi-store verified products across the 5 core stores.
+ * Live database products are loaded dynamically via getLiveDeals().
  */
 const MULTI_STORE_DEALS = [
   {
-    slug: 'unknown-apple-iphone-17-pro-max',
-    name: 'Apple iPhone 17 Pro Max',
-    stores: ['PriceOye', 'Mega.pk'],
-    lowestPrice: 411999,
-    highestPrice: 462499,
+    slug: 'unknown-audionic-trance-airbud-815-anc-wireless-earbuds',
+    name: 'Audionic Trance Airbud 815 ANC Wireless Earbuds',
+    stores: ['PriceOye', 'Telemart', 'Shophive', 'Naheed'],
+    lowestPrice: 5399,
+    highestPrice: 6799,
   },
   {
-    slug: 'samsung-samsung-galaxy-watch-8-40mm',
-    name: 'Samsung Galaxy Watch 8 40mm',
-    stores: ['PriceOye', 'Telemart'],
-    lowestPrice: 59999,
-    highestPrice: 61999,
+    slug: 'unknown-apple-iphone-17-pro-max',
+    name: 'Apple Iphone 17 Pro Max',
+    stores: ['PriceOye', 'Telemart', 'Shophive'],
+    lowestPrice: 554999,
+    highestPrice: 579999,
   },
   {
     slug: 'unknown-zero-luna-smart-watch',
     name: 'Zero Luna Smart Watch',
-    stores: ['PriceOye', 'Telemart'],
-    lowestPrice: 5849,
+    stores: ['PriceOye', 'Telemart', 'Shophive'],
+    lowestPrice: 4999,
     highestPrice: 5999,
   },
   {
     slug: 'unknown-infinix-xw3gt-smart-watch',
     name: 'Infinix XW3GT Smart Watch',
-    stores: ['PriceOye', 'Telemart'],
-    lowestPrice: 4199,
+    stores: ['PriceOye', 'Telemart', 'Shophive'],
+    lowestPrice: 3999,
     highestPrice: 5299,
   },
   {
@@ -152,13 +144,13 @@ const FEATURES = [
     icon: Zap,
     title: 'Instant Comparison',
     description:
-      'Compare prices, specs, and availability across all 11 stores on a single, clutter-free page.',
+      'Compare prices, specs, and availability across all 5 core stores on a single, clutter-free page.',
   },
   {
     icon: ShoppingBag,
     title: 'All Major Stores',
     description:
-      'From Daraz and PriceOye to Metro and Carrefour — we cover Pakistan\'s biggest online and retail stores.',
+      'PriceOye, Telemart, Shophive, Naheed, and Al-Fatah — Pakistan\'s most reliable online stores.',
   },
 ];
 
@@ -173,7 +165,7 @@ const HOW_IT_WORKS = [
     step: '02',
     title: 'Find Canonical Matches',
     description:
-      'PakPrice identifies the exact product and aggregates live prices from PriceOye, Mega.pk, Telemart, and more.',
+      'PakPrice identifies the exact product and aggregates live prices from PriceOye, Telemart, Shophive, Naheed, and Al-Fatah.',
   },
   {
     step: '03',
@@ -270,7 +262,7 @@ export default async function HomePage() {
             {/* Trust indicators */}
             <div className="mt-10 flex flex-wrap items-center justify-center gap-6 text-sm text-muted-foreground animate-fade-in">
               {[
-                { icon: CheckCircle2, text: '11 Stores Tracked' },
+                { icon: CheckCircle2, text: '5 Core Stores Tracked' },
                 { icon: CheckCircle2, text: 'Real-Time Prices' },
                 { icon: CheckCircle2, text: 'Always Free' },
               ].map(({ icon: Icon, text }) => (
@@ -581,13 +573,13 @@ export default async function HomePage() {
               id="stores-heading"
               className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight"
             >
-              11 Pakistani Stores.
+              5 Core Pakistani Stores.
               <br />
               One Comparison.
             </h2>
             <p className="mt-4 text-lg text-muted-foreground max-w-xl mx-auto">
-              From electronics specialists to supermarket chains — if it&apos;s sold online in
-              Pakistan, we track it.
+              From electronics specialists to supermarket chains — Pakistan&apos;s most reliable
+              zero-anti-bot stores, all in one place.
             </p>
           </div>
 
