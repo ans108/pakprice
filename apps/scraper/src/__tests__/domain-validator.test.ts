@@ -21,6 +21,7 @@ assert('Valid subdomain: www.priceoye.pk', isValidStoreDomain('https://www.price
 assert('Valid deep subdomain: deals.store.priceoye.pk', isValidStoreDomain('https://deals.store.priceoye.pk/product', 'priceoye.pk'), true);
 assert('Suffix spoof: evilpriceoye.pk is rejected', isValidStoreDomain('https://evilpriceoye.pk/mobiles', 'priceoye.pk'), false);
 assert('Subdomain spoof: priceoye.pk.evil.com is rejected', isValidStoreDomain('https://priceoye.pk.evil.com/mobiles', 'priceoye.pk'), false);
+assert('Telemart alias domain accepted: www.telex.pk', isValidStoreDomain('https://www.telex.pk/products/iphone-16', 'telemart.pk'), true);
 assert('Trailing dot normalization: priceoye.pk.', isValidStoreDomain('https://priceoye.pk./mobiles', 'priceoye.pk'), true);
 assert('Malformed URL is rejected', isValidStoreDomain('not-a-valid-url', 'priceoye.pk'), false);
 

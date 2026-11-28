@@ -195,7 +195,9 @@ export class ScraperService {
           if (res.matchMethod) {
             switch (res.matchMethod) {
               case 'gtin': metrics.gtinMatches++; break;
-              case 'store_identifier': metrics.storeIdentifierMatches++; break;
+              case 'store_identifier':
+              case 'store_url':
+                metrics.storeIdentifierMatches++; break;
               case 'brand_model': metrics.brandModelMatches++; break;
               case 'exact_specs': metrics.exactSpecsMatches++; break;
               case 'strong_specs': metrics.strongSpecsMatches++; break;

@@ -14,6 +14,10 @@ export const STORE_BASE_DOMAINS: Record<string, string> = {
   daraz: 'daraz.pk',
 };
 
+export const STORE_ALIAS_DOMAINS: Record<string, string[]> = {
+  'telemart.pk': ['telex.pk'],
+};
+
 /**
  * Validates that a raw URL belongs strictly to the expected domain.
  * Enforces hostname boundary: hostname === expectedDomain OR hostname.endsWith(`.${expectedDomain}`).
@@ -34,7 +38,8 @@ export function isValidStoreDomain(rawUrl: string, expectedDomain: string): bool
 
     if (!hostname || !expected) return false;
 
-    return hostname === expected || hostname.endsWith(`.${expected}`);
+    const validDomains = [expected, ...(STORE_ALIAS_DOMAINS[expected] || [])];
+    return validDomains.some((dom) => hostname === dom || hostname.endsWith(`.${dom}`));
   } catch {
     return false;
   }

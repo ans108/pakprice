@@ -69,6 +69,26 @@ export class ProductMatcher {
       }
     }
 
+    // ── Tier 2B: O(1) Store + Product URL Exact Lookup (Increment 8C) ──
+    const repoWithUrl = this.productRepo as {
+      getVariantByStoreUrl?: (sId: string, url: string) => Promise<{ product: Product; variant: ProductVariant } | null>;
+    };
+    if (scraped.sourceUrl && typeof repoWithUrl.getVariantByStoreUrl === 'function') {
+      const urlMatch = await repoWithUrl.getVariantByStoreUrl(storeId, scraped.sourceUrl);
+      if (urlMatch) {
+        logger.info({ variantId: urlMatch.variant.id, strategy: 'StoreUrl' }, 'Product matched by exact store URL');
+        return {
+          status: 'matched',
+          method: 'store_url',
+          confidence: 1.0,
+          product: urlMatch.product,
+          variant: urlMatch.variant,
+          candidates: [],
+          reason: `Store URL match: ${scraped.sourceUrl}`,
+        };
+      }
+    }
+
     // ── Tier 3: Brand + Model Number → product family (NOT variant) ──
     // Brand + model identifies the product family. Variant identity
     // requires further spec matching within that family.
@@ -295,7 +315,7 @@ export class ProductMatcher {
     brandId: string | null,
   ): Promise<MatchCandidate[]> {
     const candidates: MatchCandidate[] = [];
-    const products = await this.productRepo.searchProductsByNameSimilarity(normalizedName, brandId, 5);
+    const products = await this.productRepo.searchProductsByNameSimilarity(normalizedName, brandId, 20);
 
     const filteredProducts = products.filter((p) => {
       const candidateNormName = normalizeProductName(p.normalized_name || p.name);

@@ -54,3 +54,7 @@ Thumbs.db
 .turbo/
 .cache/
 coverage/
+
+# Increment 8C resumable crawler checkpoints
+apps/scraper/.crawl-state/
+.crawl-state/

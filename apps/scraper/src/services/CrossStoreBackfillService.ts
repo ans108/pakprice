@@ -828,9 +828,9 @@ export class CrossStoreBackfillService {
         last_scraped_at: new Date().toISOString(),
       });
 
-      // 5. Deduplicated price history
+      // 5. Change-only price history (Increment 8C): insert only when verified price changes
       const latestHistory = await this.priceRepo.getLatestHistoryEntry(targetVariant.id, storeId);
-      const shouldInsert = !latestHistory || latestHistory.price !== validation.price || latestHistory.in_stock !== scraped.inStock;
+      const shouldInsert = !latestHistory || Math.abs(Number(latestHistory.price) - validation.price) > 0.01;
       if (shouldInsert) {
         await this.priceRepo.insertPriceHistory(
           targetVariant.id,

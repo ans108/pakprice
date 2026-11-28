@@ -213,23 +213,30 @@ export async function ingestWithEnrichment(params: {
     return { ok: false, action: result.action };
   }
 
-  // Ensure matched product & variant are active cleanly
-  if (result.action === 'inserted_product' && result.productId) {
-    const updatePayload: Record<string, any> = { is_active: true };
+  // Ensure matched product & variant are active and missing taxonomy is populated cleanly
+  // (validation_corrected can occur on newly created products when discountPercent was computed)
+  if ((result.action === 'inserted_product' || result.action === 'validation_corrected') && result.productId) {
     const inferredCatSlug = inferBestCategorySlug(scraped.name, hintCategorySlug, scraped.sourceUrl);
     const cat = meta.categoriesBySlug.get(inferredCatSlug);
-    if (cat) {
-      updatePayload.category_id = cat.id;
-    }
-    if (resolvedBrand) {
-      const b = meta.brandsByLowerName.get(resolvedBrand.toLowerCase());
-      if (b) {
-        updatePayload.brand_id = b.id;
+    const brandObj = resolvedBrand ? meta.brandsByLowerName.get(resolvedBrand.toLowerCase()) : undefined;
+
+    if (result.action === 'inserted_product') {
+      const updatePayload: Record<string, any> = { is_active: true };
+      if (cat) updatePayload.category_id = cat.id;
+      if (brandObj) updatePayload.brand_id = brandObj.id;
+      await supabase.from('products').update(updatePayload).eq('id', result.productId);
+    } else {
+      await supabase.from('products').update({ is_active: true }).eq('id', result.productId).eq('is_active', false);
+      if (cat) {
+        await supabase.from('products').update({ category_id: cat.id }).eq('id', result.productId).is('category_id', null);
+      }
+      if (brandObj) {
+        await supabase.from('products').update({ brand_id: brandObj.id }).eq('id', result.productId).is('brand_id', null);
       }
     }
-    await supabase.from('products').update(updatePayload).eq('id', result.productId);
-  } else if (result.action === 'updated_price' || result.action === 'validation_corrected') {
-    if (result.productId) {
+  }
+  if (result.action === 'updated_price' || result.action === 'validation_corrected') {
+    if (result.action === 'updated_price' && result.productId) {
       await supabase.from('products').update({ is_active: true }).eq('id', result.productId).eq('is_active', false);
     }
     if (result.variantId) {

@@ -212,7 +212,7 @@ export class TelemartScraper extends BaseScraper {
       modelNumber: firstVariant.sku || null,
       sku: firstVariant.sku || null,
       gtin: firstVariant.barcode || null,
-      description: raw.body_html ? normalizeWhitespace(raw.body_html.replace(/<[^>]*>?/gm, '')) : null,
+      description: (raw.body_html ? normalizeWhitespace(raw.body_html.replace(/<[^>]*>?/gm, '')) : null)?.slice(0, 500) ?? null,
       imageUrl,
       price,
       originalPrice,

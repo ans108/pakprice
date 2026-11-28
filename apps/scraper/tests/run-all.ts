@@ -23,6 +23,8 @@ const suites = [
   { name: 'refresh-candidate-repo', file: 'src/__tests__/refresh-candidate-repo.test.ts' },
   // Increment 6J test suites
   { name: 'activation-modes', file: 'src/__tests__/activation-modes.test.ts' },
+  // Increment 8C test suites
+  { name: 'history-change-only', file: 'src/__tests__/history-change-only.test.ts' },
 ];
 
 console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');

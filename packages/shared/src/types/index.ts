@@ -623,6 +623,7 @@ export type MatchStatus = 'matched' | 'ambiguous' | 'no_match';
 export type MatchMethod =
   | 'gtin'
   | 'store_identifier'
+  | 'store_url'
   | 'brand_model'
   | 'exact_specs'
   | 'strong_specs'

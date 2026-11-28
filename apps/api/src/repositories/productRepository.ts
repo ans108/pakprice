@@ -304,14 +304,13 @@ export class ProductRepository {
       // Fetches candidates in batches of BATCH_SIZE (200).
       // - Specific queries (< 200 candidates) resolve in a single round trip (overflowDetected = false).
       // - Broad queries (hitting candidate_count == 200) trigger deterministic expansion to guarantee 100% catalog completeness.
-      const BATCH_SIZE = 200;
-      const MAX_TOTAL_CANDIDATES = 4000;
+      const BATCH_SIZE = 500;
       const allCandidates: RawProduct[] = [];
       let currentOffset = 0;
       let overflowDetected = false;
       let expansionBatches = 0;
 
-      while (allCandidates.length < MAX_TOTAL_CANDIDATES) {
+      while (true) {
         expansionBatches++;
         let batchQuery = this.db
           .from('products')
@@ -340,7 +339,6 @@ export class ProductRepository {
         allCandidates.push(...batch);
 
         if (batch.length === BATCH_SIZE) {
-          overflowDetected = true;
           currentOffset += BATCH_SIZE;
         } else {
           break;

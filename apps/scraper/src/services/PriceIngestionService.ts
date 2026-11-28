@@ -260,10 +260,7 @@ export class PriceIngestionService {
 
       const shouldInsertHistory = this.shouldInsertHistory(
         latestHistory,
-        validation.price,
-        validation.originalPrice,
-        validation.shippingFee ?? 0,
-        scraped.inStock
+        validation.price
       );
       const historyDeduplicated = !shouldInsertHistory.insert;
       const historySnapshot = shouldInsertHistory.isPeriodicSnapshot;
@@ -377,11 +374,11 @@ export class PriceIngestionService {
   }
 
   /**
-   * Window-aware history deduplication.
+   * Change-only price history policy (Increment 8C):
    *
-   * - If price fields changed → always insert.
-   * - If identical and inside snapshot interval → skip (suppress noise).
-   * - If identical and outside snapshot interval → insert (periodic snapshot).
+   * Insert a price_history row ONLY when:
+   * - No prior price_history row exists for (variant_id, store_id), OR
+   * - The newly verified price differs from the most recent recorded price.
    */
   private shouldInsertHistory(
     latestHistory: {
@@ -391,43 +388,13 @@ export class PriceIngestionService {
       in_stock: boolean;
       scraped_at: string;
     } | null,
-    newPrice: number,
-    newOriginalPrice: number | null,
-    newShippingFee: number,
-    newInStock: boolean
+    newPrice: number
   ): { insert: boolean; isPeriodicSnapshot: boolean } {
-    // No previous history → always insert
     if (!latestHistory) {
       return { insert: true, isPeriodicSnapshot: false };
     }
 
-    // Compare tracked price fields (stock_count is NOT a history field)
-    const priceChanged = latestHistory.price !== newPrice;
-    const originalChanged = latestHistory.original_price !== newOriginalPrice;
-    const shippingChanged = latestHistory.shipping_fee !== newShippingFee;
-    const stockStatusChanged = latestHistory.in_stock !== newInStock;
-
-    if (priceChanged || originalChanged || shippingChanged || stockStatusChanged) {
-      // Genuine change → always insert
-      return { insert: true, isPeriodicSnapshot: false };
-    }
-
-    // All tracked fields are identical — check time window
-    const lastTime = new Date(latestHistory.scraped_at).getTime();
-    const now = Date.now();
-    const intervalMs = scraperConfig.historySnapshotIntervalHours * 60 * 60 * 1000;
-
-    if (isNaN(lastTime)) {
-      // Malformed timestamp — insert to be safe
-      return { insert: true, isPeriodicSnapshot: false };
-    }
-
-    if (now - lastTime >= intervalMs) {
-      // Outside window → periodic snapshot
-      return { insert: true, isPeriodicSnapshot: true };
-    }
-
-    // Inside window → deduplicate (skip)
-    return { insert: false, isPeriodicSnapshot: false };
+    const priceChanged = Math.abs(Number(latestHistory.price) - newPrice) > 0.01;
+    return { insert: priceChanged, isPeriodicSnapshot: false };
   }
 }

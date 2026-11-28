@@ -257,6 +257,36 @@ export class ProductRepository {
   }
 
   /**
+   * O(1) exact lookup by (store_id, product_url) via indexed prices table (Increment 8C).
+   */
+  async getVariantByStoreUrl(
+    storeId: string,
+    productUrl: string
+  ): Promise<{ product: Product; variant: ProductVariant } | null> {
+    if (!storeId || !productUrl) return null;
+    const stripped = productUrl.replace(/\/+$/, '');
+    const candidateUrls = stripped === productUrl ? [stripped, `${stripped}/`] : [productUrl, stripped];
+
+    const { data: priceRow } = await supabase
+      .from('prices')
+      .select('variant_id')
+      .eq('store_id', storeId)
+      .in('product_url', candidateUrls)
+      .limit(1)
+      .maybeSingle();
+
+    if (!priceRow?.variant_id) return null;
+
+    const variant = await this.getVariantById(priceRow.variant_id);
+    if (!variant) return null;
+
+    const product = await this.getProductById(variant.product_id);
+    if (!product) return null;
+
+    return { product, variant };
+  }
+
+  /**
    * Get a variant by ID.
    */
   async getVariantById(variantId: string): Promise<ProductVariant | null> {
@@ -269,36 +299,46 @@ export class ProductRepository {
   }
 
   /**
-   * Search products by name similarity using trigram index.
-   * Returns top N candidates ordered by similarity.
+   * Search products by name similarity using trigram & B-tree indexes.
+   * Avoids PostgREST .or() overwriting by keeping token OR filters separate from brand_id filters.
    */
   async searchProductsByNameSimilarity(
     normalizedName: string,
     brandId: string | null,
-    limit: number = 15
+    limit: number = 20
   ): Promise<Product[]> {
-    const tokens = normalizedName.split(' ').filter(Boolean);
+    const sanitizeToken = (t: string) => t.replace(/[,()*%]/g, '').trim();
+    const tokens = normalizedName.split(' ').map(sanitizeToken).filter(Boolean);
     const first3Words = tokens.slice(0, 3).join('%');
     const firstWord = tokens[0] || '';
-    
-    // Find alphanumeric model tokens containing digits (e.g. xe30, lp80, t-100, s-200, xw3p, band 9)
-    const modelTokens = tokens.filter(t => /\d/.test(t));
-    
-    let query = supabase.from('products').select('*');
-    
-    if (modelTokens.length > 0 && firstWord) {
-      const orClauses = [`normalized_name.ilike.%${first3Words}%`];
-      for (const mt of modelTokens) {
-        orClauses.push(`normalized_name.ilike.%${firstWord}%${mt}%`);
+    const modelTokens = tokens.filter((t) => /\d/.test(t));
+
+    const buildBaseQuery = () => {
+      let q = supabase.from('products').select('*');
+      if (modelTokens.length > 0 && firstWord) {
+        const orClauses = [`normalized_name.ilike.%${first3Words}%`];
+        for (const mt of modelTokens.slice(0, 4)) {
+          orClauses.push(`normalized_name.ilike.%${firstWord}%${mt}%`);
+        }
+        q = q.or(orClauses.join(','));
+      } else if (first3Words) {
+        q = q.ilike('normalized_name', `%${first3Words}%`);
       }
-      query = query.or(orClauses.join(','));
-    } else {
-      query = query.ilike('normalized_name', `%${first3Words}%`);
+      return q;
+    };
+
+    if (brandId) {
+      const { data: branded } = await buildBaseQuery().eq('brand_id', brandId).limit(limit);
+      const rows = branded || [];
+      if (rows.length >= limit) return rows;
+
+      const { data: unbranded } = await buildBaseQuery()
+        .is('brand_id', null)
+        .limit(limit - rows.length);
+      return [...rows, ...(unbranded || [])];
     }
-    
-    if (brandId) query = query.or(`brand_id.eq.${brandId},brand_id.is.null`);
-    
-    const { data } = await query.limit(limit);
+
+    const { data } = await buildBaseQuery().limit(limit);
     return data || [];
   }
 
