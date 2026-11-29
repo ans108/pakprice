@@ -186,8 +186,74 @@ export class ProductRepository {
   }> {
     const { q, categorySlug, brandSlug, minPrice, maxPrice, storeSlug, inStockOnly, minStores, sort, pagination } = filters;
     const { limit, offset } = pagination;
+    const trimmedQ = q?.trim() || '';
+    const hasSearchQuery = Boolean(trimmedQ);
 
-    const hasSearchQuery = Boolean(q && q.trim());
+    // ── Path 1: Pre-Aggregated SQL Fast Path (Migration 012) ──────────────
+    const rpcMissing = memoryCache.get<string>('rpc_status', 'search_products_fast') === 'missing';
+    if (!rpcMissing) {
+      const { data: rpcRows, error: rpcError } = await this.db.rpc('search_products_fast', {
+        p_query: trimmedQ || null,
+        p_store_slug: storeSlug || null,
+        p_category_slug: categorySlug || null,
+        p_brand_slug: brandSlug || null,
+        p_min_price: minPrice ?? null,
+        p_max_price: maxPrice ?? null,
+        p_in_stock_only: inStockOnly ?? null,
+        p_min_stores: minStores ?? null,
+        p_sort: sort,
+        p_limit: limit,
+        p_offset: offset,
+      });
+
+      if (!rpcError && Array.isArray(rpcRows)) {
+        if (rpcRows.length === 0) {
+          return { rows: [], total: 0, isCandidateSet: false };
+        }
+
+        const totalCount = Number(rpcRows[0]?.total_count ?? rpcRows.length);
+        const pageIds = rpcRows.map((r: any) => String(r.product_id));
+        const rankMap = new Map<string, number>();
+        for (const r of rpcRows) {
+          rankMap.set(String(r.product_id), Number(r.relevance_rank ?? 0));
+        }
+
+        const { data: hydrated, error: hydError } = await this.db
+          .from('products')
+          .select(PRODUCT_LIST_SELECT)
+          .in('id', pageIds)
+          .eq('is_active', true);
+
+        if (hydError) throw hydError;
+
+        const rowById = new Map<string, any>();
+        for (const row of (hydrated as any[]) || []) {
+          rowById.set(row.id, {
+            ...row,
+            _relevance_score: rankMap.get(row.id) ?? 0,
+          });
+        }
+
+        const orderedRows: RawProduct[] = [];
+        for (const pid of pageIds) {
+          const found = rowById.get(pid);
+          if (found) orderedRows.push(found as RawProduct);
+        }
+
+        return {
+          rows: orderedRows,
+          total: totalCount,
+          isCandidateSet: false,
+        };
+      }
+
+      if (rpcError) {
+        // Cache missing RPC for 60s so fallback path executes immediately without extra failed RPC RTTs
+        memoryCache.set('rpc_status', 'search_products_fast', 'missing', 60 * 1000);
+      }
+    }
+
+    // ── Path 2: Safe Bounded SQL-First Fallback (Before Migration 012 is Run) ──
     const hasDerivedFiltersOrSort =
       minPrice !== undefined ||
       maxPrice !== undefined ||
@@ -197,66 +263,66 @@ export class ProductRepository {
       sort === 'price_asc' ||
       sort === 'store_count_desc';
 
-    const useCandidateRetrieval = hasSearchQuery || hasDerivedFiltersOrSort;
-
-    // ── Resolve category filter with LRU cache ────────────────────────────
-    let catIds: string[] | null = null;
-    if (categorySlug) {
+    // Resolve category, brand, and store filters in parallel (with LRU cache)
+    const resolveCatIds = async (): Promise<string[] | null | undefined> => {
+      if (!categorySlug) return null;
       const cached = memoryCache.get<string[]>('cat_slug_ids', categorySlug);
-      if (cached === CACHE_NOT_FOUND) {
-        return { rows: [], total: 0, isCandidateSet: false };
-      } else if (cached !== undefined) {
-        catIds = cached;
-      } else {
-        const { data: cat } = await this.db
-          .from('categories')
-          .select('id')
-          .eq('slug', categorySlug)
-          .maybeSingle();
-
-        if (cat) {
-          const { data: childCats } = await this.db
-            .from('categories')
-            .select('id')
-            .eq('parent_id', cat.id);
-          catIds = [cat.id, ...(childCats?.map((c: { id: string }) => c.id) || [])];
-          memoryCache.set('cat_slug_ids', categorySlug, catIds);
-        } else {
-          memoryCache.setNotFound('cat_slug_ids', categorySlug);
-          return { rows: [], total: 0, isCandidateSet: false };
-        }
+      if (cached === CACHE_NOT_FOUND) return undefined;
+      if (cached !== undefined) return cached;
+      const { data: cat } = await this.db.from('categories').select('id').eq('slug', categorySlug).maybeSingle();
+      if (!cat) {
+        memoryCache.setNotFound('cat_slug_ids', categorySlug);
+        return undefined;
       }
-    }
+      const { data: childCats } = await this.db.from('categories').select('id').eq('parent_id', cat.id);
+      const ids = [cat.id, ...(childCats?.map((c: { id: string }) => c.id) || [])];
+      memoryCache.set('cat_slug_ids', categorySlug, ids);
+      return ids;
+    };
 
-    // ── Resolve brand filter with LRU cache ───────────────────────────────
-    let brandId: string | null = null;
-    if (brandSlug) {
+    const resolveBrandId = async (): Promise<string | null | undefined> => {
+      if (!brandSlug) return null;
       const cached = memoryCache.get<string>('brand_slug_id', brandSlug);
-      if (cached === CACHE_NOT_FOUND) {
-        return { rows: [], total: 0, isCandidateSet: false };
-      } else if (cached !== undefined) {
-        brandId = cached;
-      } else {
-        const { data: brand } = await this.db
-          .from('brands')
-          .select('id')
-          .eq('slug', brandSlug)
-          .maybeSingle();
-
-        if (brand) {
-          brandId = brand.id;
-          memoryCache.set('brand_slug_id', brandSlug, brandId);
-        } else {
-          memoryCache.setNotFound('brand_slug_id', brandSlug);
-          return { rows: [], total: 0, isCandidateSet: false };
-        }
+      if (cached === CACHE_NOT_FOUND) return undefined;
+      if (cached !== undefined) return cached;
+      const { data: brand } = await this.db.from('brands').select('id').eq('slug', brandSlug).maybeSingle();
+      if (!brand) {
+        memoryCache.setNotFound('brand_slug_id', brandSlug);
+        return undefined;
       }
+      memoryCache.set('brand_slug_id', brandSlug, brand.id);
+      return brand.id;
+    };
+
+    const resolveStoreId = async (): Promise<string | null | undefined> => {
+      if (!storeSlug) return null;
+      const normalizedStoreSlug = storeSlug === 'megapk' ? 'mega-pk' : storeSlug;
+      const cachedStore = memoryCache.get<string>('store_slug_id', normalizedStoreSlug);
+      if (cachedStore === CACHE_NOT_FOUND) return undefined;
+      if (cachedStore !== undefined) return cachedStore;
+      const { data: st } = await this.db
+        .from('stores')
+        .select('id')
+        .eq('slug', normalizedStoreSlug)
+        .eq('is_active', true)
+        .maybeSingle();
+      if (!st) {
+        memoryCache.setNotFound('store_slug_id', normalizedStoreSlug);
+        return undefined;
+      }
+      memoryCache.set('store_slug_id', normalizedStoreSlug, st.id);
+      return st.id;
+    };
+
+    const [catIds, brandId, storeId] = await Promise.all([resolveCatIds(), resolveBrandId(), resolveStoreId()]);
+    if (catIds === undefined || brandId === undefined || storeId === undefined) {
+      return { rows: [], total: 0, isCandidateSet: false };
     }
 
-    // ── Build text search conditions ──────────────────────────────────────
-    const conditions: string[] = [];
+    // Fallback 2A: Text search (q present) — bounded single batch (max 200 rows, zero 21k memory loops)
     if (hasSearchQuery) {
-      const sanitized = q!.trim().replace(/\s+/g, ' ').slice(0, 200);
+      const conditions: string[] = [];
+      const sanitized = trimmedQ.replace(/\s+/g, ' ').slice(0, 200);
       if (sanitized) {
         const escapedSql = sanitized.replace(/[%_]/g, '\\$&');
         const escapedPostgrest = escapedSql.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -265,7 +331,6 @@ export class ProductRepository {
           `normalized_name.ilike."%${escapedPostgrest}%"`
         );
 
-        // Multi-token wildcard matching for queries like "HP Laptop" or "Samsung Watch"
         const tokens = sanitized.split(' ').filter((t) => t.length >= 2);
         if (tokens.length > 1) {
           const tokenWildcard = tokens.map((t) => t.replace(/[%_]/g, '\\$&')).join('%');
@@ -285,7 +350,6 @@ export class ProductRepository {
           }
         }
 
-        // Extract core query by removing spec suffixes like '256GB', '1TB', '40mm', '8GB RAM'
         const specRegex = /\b(\d+\s*(?:gb|tb)\s*(?:ram|storage)?|\d{2}\s*mm)\b/gi;
         const coreSearch = sanitized.replace(specRegex, '').trim().replace(/\s+/g, ' ');
         if (coreSearch && coreSearch.length >= 2 && coreSearch !== sanitized) {
@@ -297,61 +361,168 @@ export class ProductRepository {
           );
         }
       }
+
+      let searchQuery = this.db
+        .from('products')
+        .select(PRODUCT_LIST_SELECT)
+        .eq('is_active', true)
+        .order('updated_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(200);
+
+      if (conditions.length > 0) searchQuery = searchQuery.or(conditions.join(','));
+      if (catIds) searchQuery = searchQuery.in('category_id', catIds);
+      if (brandId) searchQuery = searchQuery.eq('brand_id', brandId);
+
+      const { data, error } = await searchQuery;
+      if (error) throw error;
+      const rows = (data ?? []) as unknown as RawProduct[];
+      return {
+        rows,
+        total: rows.length,
+        isCandidateSet: true,
+        candidateLimit: 200,
+        overflowDetected: rows.length === 200,
+        expansionBatches: 1,
+      };
     }
 
-    if (useCandidateRetrieval) {
-      // Deterministic Candidate Retrieval with Overflow Detection & Expansion:
-      // Fetches candidates in batches of BATCH_SIZE (200).
-      // - Specific queries (< 200 candidates) resolve in a single round trip (overflowDetected = false).
-      // - Broad queries (hitting candidate_count == 200) trigger deterministic expansion to guarantee 100% catalog completeness.
-      const BATCH_SIZE = 500;
-      const allCandidates: RawProduct[] = [];
-      let currentOffset = 0;
-      let overflowDetected = false;
-      let expansionBatches = 0;
+    // Fallback 2B: Multi-store or store_count_desc without q — use cached lightweight store-count map
+    if (minStores !== undefined || sort === 'store_count_desc') {
+      const minSt = minStores ?? 1;
+      const multiSummary = await this.getFallbackStoreSummary();
+      let matching = multiSummary.filter((item) => {
+        if (item.storeCount < minSt) return false;
+        if (storeId && !item.storeIds.includes(storeId)) return false;
+        if (inStockOnly === true && !item.inStock) return false;
+        if (inStockOnly === false && item.inStock) return false;
+        if (minPrice !== undefined && item.minPrice < minPrice) return false;
+        if (maxPrice !== undefined && item.minPrice > maxPrice) return false;
+        return true;
+      });
 
-      while (true) {
-        expansionBatches++;
-        let batchQuery = this.db
-          .from('products')
-          .select(PRODUCT_LIST_SELECT)
-          .eq('is_active', true);
-
-        if (hasSearchQuery && conditions.length > 0) {
-          batchQuery = batchQuery.or(conditions.join(','));
+      // Only query products taxonomy when brand/category filters are actually requested
+      if ((brandId || catIds) && matching.length > 0) {
+        const candidateIds = matching.map((m) => m.productId);
+        const allowedIds = new Set<string>();
+        for (let i = 0; i < candidateIds.length; i += 500) {
+          let pQ = this.db
+            .from('products')
+            .select('id')
+            .in('id', candidateIds.slice(i, i + 500))
+            .eq('is_active', true);
+          if (brandId) pQ = pQ.eq('brand_id', brandId);
+          if (catIds) pQ = pQ.in('category_id', catIds);
+          const { data: pRows } = await pQ;
+          for (const r of pRows || []) allowedIds.add(r.id);
         }
-        if (catIds) {
-          batchQuery = batchQuery.in('category_id', catIds);
+        matching = matching.filter((item) => allowedIds.has(item.productId));
+      }
+
+      if (sort === 'price_asc') {
+        matching.sort((a, b) => a.minPrice - b.minPrice || b.storeCount - a.storeCount);
+      } else {
+        matching.sort((a, b) => b.storeCount - a.storeCount || a.minPrice - b.minPrice);
+      }
+
+      const pageSlice = matching.slice(offset, offset + limit).map((m) => m.productId);
+      const hydratedRows = await this.hydrateProductsByIdsOrdered(pageSlice);
+      return { rows: hydratedRows, total: matching.length, isCandidateSet: false };
+    }
+
+    // Fallback 2C: Store-scoped or price-scoped SQL query (fetches ONLY requested page!)
+    if (hasDerivedFiltersOrSort) {
+      const fetchEnd = offset + limit + Math.min(limit, 16) - 1;
+      let priceRows: any[] = [];
+      let totalCount = 0;
+
+      if (!brandId && !catIds) {
+        // Fast single-join slice + zero-join parallel count (avoids slow 3-table exact count)
+        const countCacheKey = `${storeId || 'all'}:${inStockOnly ?? 'all'}:${minPrice ?? ''}:${maxPrice ?? ''}`;
+        const cachedTotal = memoryCache.get<number>('fallback_price_count', countCacheKey);
+
+        let pageQ = this.db
+          .from('prices')
+          .select('price, product_variants!inner(product_id)')
+          .eq('product_variants.is_active', true)
+          .gt('price', 0);
+        if (storeId) pageQ = pageQ.eq('store_id', storeId);
+        if (inStockOnly !== undefined) pageQ = pageQ.eq('in_stock', inStockOnly);
+        if (minPrice !== undefined) pageQ = pageQ.gte('price', minPrice);
+        if (maxPrice !== undefined) pageQ = pageQ.lte('price', maxPrice);
+        pageQ =
+          sort === 'price_asc'
+            ? pageQ.order('price', { ascending: true }).order('id', { ascending: true })
+            : pageQ.order('updated_at', { ascending: false }).order('id', { ascending: false });
+        pageQ = pageQ.range(offset, fetchEnd);
+
+        const countPromise =
+          cachedTotal !== undefined && cachedTotal !== CACHE_NOT_FOUND
+            ? Promise.resolve({ count: cachedTotal as number, error: null })
+            : (() => {
+                let cQ = this.db.from('prices').select('id', { count: 'exact', head: true }).gt('price', 0);
+                if (storeId) cQ = cQ.eq('store_id', storeId);
+                if (inStockOnly !== undefined) cQ = cQ.eq('in_stock', inStockOnly);
+                if (minPrice !== undefined) cQ = cQ.gte('price', minPrice);
+                if (maxPrice !== undefined) cQ = cQ.lte('price', maxPrice);
+                return cQ;
+              })();
+
+        const [pageRes, countRes] = await Promise.all([pageQ, countPromise]);
+        if (pageRes.error) throw pageRes.error;
+        if (countRes.error) throw countRes.error;
+        priceRows = (pageRes.data || []) as any[];
+        totalCount = countRes.count ?? priceRows.length;
+        if (cachedTotal === undefined || cachedTotal === CACHE_NOT_FOUND) {
+          memoryCache.set('fallback_price_count', countCacheKey, totalCount, 120 * 1000);
         }
-        if (brandId) {
-          batchQuery = batchQuery.eq('brand_id', brandId);
-        }
+      } else {
+        let priceQuery = this.db
+          .from('prices')
+          .select(
+            'price, product_variants!inner(product_id, products!inner(id, is_active, brand_id, category_id, updated_at))',
+            { count: 'exact' }
+          )
+          .eq('product_variants.is_active', true)
+          .eq('product_variants.products.is_active', true)
+          .gt('price', 0);
 
-        batchQuery = batchQuery
-          .order('updated_at', { ascending: false })
-          .order('id', { ascending: false })
-          .range(currentOffset, currentOffset + BATCH_SIZE - 1);
+        if (storeId) priceQuery = priceQuery.eq('store_id', storeId);
+        if (inStockOnly !== undefined) priceQuery = priceQuery.eq('in_stock', inStockOnly);
+        if (minPrice !== undefined) priceQuery = priceQuery.gte('price', minPrice);
+        if (maxPrice !== undefined) priceQuery = priceQuery.lte('price', maxPrice);
+        if (brandId) priceQuery = priceQuery.eq('product_variants.products.brand_id', brandId);
+        if (catIds) priceQuery = priceQuery.in('product_variants.products.category_id', catIds);
 
-        const { data, error } = await batchQuery;
-        if (error) throw error;
-
-        const batch = (data ?? []) as unknown as RawProduct[];
-        allCandidates.push(...batch);
-
-        if (batch.length === BATCH_SIZE) {
-          currentOffset += BATCH_SIZE;
+        if (sort === 'price_asc') {
+          priceQuery = priceQuery.order('price', { ascending: true }).order('id', { ascending: true });
         } else {
-          break;
+          priceQuery = priceQuery.order('updated_at', { ascending: false }).order('id', { ascending: false });
+        }
+
+        priceQuery = priceQuery.range(offset, fetchEnd);
+        const { data, error: priceErr, count } = await priceQuery;
+        if (priceErr) throw priceErr;
+        priceRows = (data || []) as any[];
+        totalCount = count ?? priceRows.length;
+      }
+
+      const uniqueProductIds: string[] = [];
+      const seen = new Set<string>();
+      for (const r of priceRows) {
+        const pid = r.product_variants?.product_id;
+        if (pid && !seen.has(pid)) {
+          seen.add(pid);
+          uniqueProductIds.push(pid);
+          if (uniqueProductIds.length >= limit) break;
         }
       }
 
+      const hydratedRows = await this.hydrateProductsByIdsOrdered(uniqueProductIds);
       return {
-        rows: allCandidates,
-        total: allCandidates.length,
-        isCandidateSet: true,
-        candidateLimit: BATCH_SIZE,
-        overflowDetected,
-        expansionBatches,
+        rows: hydratedRows,
+        total: totalCount,
+        isCandidateSet: false,
       };
     }
 
@@ -386,6 +557,96 @@ export class ProductRepository {
       total: count ?? 0,
       isCandidateSet: false,
     };
+  }
+
+  private async hydrateProductsByIdsOrdered(productIds: string[]): Promise<RawProduct[]> {
+    if (productIds.length === 0) return [];
+    const { data, error } = await this.db
+      .from('products')
+      .select(PRODUCT_LIST_SELECT)
+      .in('id', productIds)
+      .eq('is_active', true);
+
+    if (error) throw error;
+    const byId = new Map<string, any>();
+    for (const row of (data as any[]) || []) byId.set(row.id, row);
+
+    const ordered: RawProduct[] = [];
+    for (const id of productIds) {
+      const r = byId.get(id);
+      if (r) ordered.push(r as RawProduct);
+    }
+    return ordered;
+  }
+
+  private async getFallbackStoreSummary(): Promise<
+    Array<{
+      productId: string;
+      storeCount: number;
+      storeIds: string[];
+      inStock: boolean;
+      minPrice: number;
+    }>
+  > {
+    const cached = memoryCache.get<any[]>('fallback', 'store_summary');
+    if (cached !== undefined && cached !== CACHE_NOT_FOUND) return cached;
+
+    const { count: priceCnt } = await this.db
+      .from('prices')
+      .select('id', { count: 'exact', head: true });
+
+    const PAGE = 1000;
+    const priceOffsets: number[] = [];
+    for (let o = 0; o < (priceCnt ?? 0); o += PAGE) priceOffsets.push(o);
+
+    // Fetch pure PK-ordered prices + variant->product_id (2 parallel waves instead of 5)
+    const allPriceRows: any[] = [];
+    for (let i = 0; i < priceOffsets.length; i += 20) {
+      const wave = priceOffsets.slice(i, i + 20);
+      const res = await Promise.all(
+        wave.map((off) =>
+          this.db
+            .from('prices')
+            .select('store_id, price, in_stock, product_variants(product_id)')
+            .order('id', { ascending: true })
+            .range(off, off + PAGE - 1)
+        )
+      );
+      for (const r of res) if (r.data) allPriceRows.push(...r.data);
+    }
+
+    const agg = new Map<
+      string,
+      { stores: Set<string>; inStock: boolean; minPrice: number }
+    >();
+    for (const r of allPriceRows) {
+      const pNum = Number(r.price);
+      if (!pNum || pNum <= 0) continue;
+      const pid = r.product_variants?.product_id;
+      if (!pid) continue;
+      let entry = agg.get(pid);
+      if (!entry) {
+        entry = {
+          stores: new Set<string>(),
+          inStock: false,
+          minPrice: pNum,
+        };
+        agg.set(pid, entry);
+      }
+      entry.stores.add(r.store_id);
+      if (r.in_stock) entry.inStock = true;
+      if (pNum < entry.minPrice) entry.minPrice = pNum;
+    }
+
+    const list = [...agg.entries()].map(([productId, e]) => ({
+      productId,
+      storeCount: e.stores.size,
+      storeIds: [...e.stores],
+      inStock: e.inStock,
+      minPrice: e.minPrice,
+    }));
+    memoryCache.set('fallback', 'store_summary', list, 300 * 1000);
+    return list;
   }
 
   /**

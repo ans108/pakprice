@@ -416,6 +416,22 @@ export async function runCiRefresh(): Promise<void> {
   }
 
   console.log('[CI Refresh Summary]', JSON.stringify(summary));
+
+  try {
+    const { error: refreshErr } = await supabase.rpc('refresh_product_search_summary');
+    if (refreshErr) {
+      const msg = String(refreshErr.message || '');
+      if (refreshErr.code === 'PGRST202' || msg.includes('Could not find the function')) {
+        console.log('[CI Refresh] refresh_product_search_summary RPC not yet deployed (skipping).');
+      } else {
+        console.warn('[CI Refresh] refresh_product_search_summary warning:', msg);
+      }
+    } else {
+      console.log('[CI Refresh] Refreshed product_search_summary materialized view.');
+    }
+  } catch (err: any) {
+    console.warn('[CI Refresh] refresh_product_search_summary non-fatal error:', err?.message || err);
+  }
 }
 
 if (require.main === module) {

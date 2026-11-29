@@ -1,9 +1,13 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeProductName, Product, ProductVariant } from '@pakprice/shared';
 import { PriceIngestionService } from '../../apps/scraper/src/services/PriceIngestionService';
 import { ProductRepository } from '../../apps/scraper/src/repositories/ProductRepository';
 import { PriceRepository } from '../../apps/scraper/src/repositories/PriceRepository';
+import { ScrapedProductSchemaType, IngestionResult } from '../../apps/scraper/src/types/scraperTypes';
 import { normalizeUrlDedupKey } from './batch-runner';
+
+const standaloneContext = new AsyncLocalStorage<{ bypassFuzzy: boolean }>();
 
 async function fetchAllPaginated(
   supabase: SupabaseClient,
@@ -135,7 +139,9 @@ export async function createIndexedIngestionService(supabase: SupabaseClient): P
 
   const variantByIdentifier = new Map<string, string>();
   for (const row of identifiers) {
-    const k = `${row.store_id}:${row.identifier_type}:${row.identifier_value}`;
+    const idVal = row.identifier ?? row.identifier_value;
+    if (!idVal) continue;
+    const k = `${row.store_id}:${row.identifier_type}:${idVal}`;
     variantByIdentifier.set(k, row.variant_id);
   }
 
@@ -245,6 +251,7 @@ export async function createIndexedIngestionService(supabase: SupabaseClient): P
     },
 
     fuzzySearchProduct: async (normalizedName: string, brandId: string | null) => {
+      if (standaloneContext.getStore()?.bypassFuzzy) return null;
       const key = normalizedName.trim().toLowerCase();
       const exactList = productsByNormName.get(key) || [];
       if (exactList.length === 0) return null;
@@ -303,11 +310,11 @@ export async function createIndexedIngestionService(supabase: SupabaseClient): P
     upsertIdentifier: async (
       variantId: string,
       storeId: string,
-      identifierType: any,
-      identifierValue: string
+      identifier: string,
+      identifierType: any
     ) => {
-      await realProductRepo.upsertIdentifier(variantId, storeId, identifierType, identifierValue);
-      variantByIdentifier.set(`${storeId}:${identifierType}:${identifierValue}`, variantId);
+      await realProductRepo.upsertIdentifier(variantId, storeId, identifier, identifierType);
+      variantByIdentifier.set(`${storeId}:${identifierType}:${identifier}`, variantId);
     },
 
     updateProductImageIfMissing: async (productId: string, imageUrl: string) => {
@@ -373,8 +380,76 @@ export async function createIndexedIngestionService(supabase: SupabaseClient): P
 
   const ingestion = new PriceIngestionService();
   (ingestion as any).productRepo = indexedProductRepo;
-  (ingestion as any).matcher.productRepo = indexedProductRepo;
+  const baseMatcher = (ingestion as any).matcher;
+  baseMatcher.productRepo = indexedProductRepo;
   (ingestion as any).priceRepo = indexedPriceRepo;
+
+  // Guard allowCreate=true catalog ingestion against (a) same-store URL overwrites from fuzzy matches
+  // and (b) losing genuine live store products to ambiguous_rejected when sibling variants exist.
+  const origMatch = baseMatcher.match.bind(baseMatcher);
+  baseMatcher.match = async (scraped: ScrapedProductSchemaType, storeId: string) => {
+    const ctx = standaloneContext.getStore();
+    if (ctx?.bypassFuzzy) {
+      // Exact identity checks only so re-runs stay idempotent while never merging onto a conflicting row
+      if (scraped.gtin) {
+        const g = await indexedProductRepo.getVariantByGtin!(scraped.gtin);
+        if (g) {
+          return { status: 'matched', method: 'gtin', confidence: 1.0, product: g.product, variant: g.variant, candidates: [], reason: 'Standalone GTIN lookup' };
+        }
+      }
+      if (scraped.sourceIdentifier) {
+        const s = await indexedProductRepo.getVariantByIdentifier!(storeId, scraped.sourceIdentifierType, scraped.sourceIdentifier);
+        if (s) {
+          return { status: 'matched', method: 'store_identifier', confidence: 1.0, product: s.product, variant: s.variant, candidates: [], reason: 'Standalone identifier lookup' };
+        }
+      }
+      if (scraped.sourceUrl) {
+        const u = await indexedProductRepo.getVariantByStoreUrl!(storeId, scraped.sourceUrl);
+        if (u) {
+          return { status: 'matched', method: 'store_url', confidence: 1.0, product: u.product, variant: u.variant, candidates: [], reason: 'Standalone URL lookup' };
+        }
+      }
+      return { status: 'no_match', method: null, confidence: 0, product: null, variant: null, candidates: [], reason: 'Standalone product creation (avoiding collision/ambiguity)' };
+    }
+    return origMatch(scraped, storeId);
+  };
+
+  const origIngest = ingestion.ingest.bind(ingestion);
+  ingestion.ingest = async (
+    scraped: ScrapedProductSchemaType,
+    storeId: string,
+    dryRun: boolean,
+    options?: { allowCreate?: boolean }
+  ): Promise<IngestionResult> => {
+    const allowCreate = options?.allowCreate ?? true;
+    if (!allowCreate || dryRun) {
+      return origIngest(scraped, storeId, dryRun, options);
+    }
+
+    const probeMatch = await origMatch(scraped, storeId);
+    if (probeMatch.status === 'ambiguous') {
+      return standaloneContext.run({ bypassFuzzy: true }, () => origIngest(scraped, storeId, dryRun, options));
+    }
+
+    if (probeMatch.status === 'matched' && probeMatch.variant) {
+      const exactMethod =
+        probeMatch.method === 'gtin' ||
+        probeMatch.method === 'store_identifier' ||
+        probeMatch.method === 'store_url';
+      if (!exactMethod) {
+        const existingOffer = currentPriceByPair.get(`${probeMatch.variant.id}:${storeId}`);
+        if (existingOffer?.product_url) {
+          const sameUrl =
+            normalizeUrlDedupKey(existingOffer.product_url) === normalizeUrlDedupKey(scraped.sourceUrl);
+          if (!sameUrl) {
+            return standaloneContext.run({ bypassFuzzy: true }, () => origIngest(scraped, storeId, dryRun, options));
+          }
+        }
+      }
+    }
+
+    return origIngest(scraped, storeId, dryRun, options);
+  };
 
   console.log(
     `[IndexedIngestion] Preloaded catalog in ${Date.now() - t0}ms: ` +

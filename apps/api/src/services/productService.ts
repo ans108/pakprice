@@ -87,7 +87,11 @@ export class ProductService {
     if (!isCandidateSet) {
       const data: ProductWithRelations[] = rows.map(mapProduct);
       const pagination = buildPaginationMeta(total, filters.pagination.page, filters.pagination.limit);
-      return { success: true, data, pagination };
+      const fastResult: ProductListResponse = { success: true, data, pagination };
+      if (cacheKey) {
+        memoryCache.set('search_results', cacheKey, fastResult, 60 * 1000);
+      }
+      return fastResult;
     }
 
     // Step 1: Map all candidate products and derive eligibility & metadata
@@ -613,6 +617,7 @@ function mapProduct(raw: any): ProductWithRelations {
     lowest_price,
     highest_price,
     store_count: storeIds.size,
+    ...(raw._relevance_score !== undefined ? { relevance_score: raw._relevance_score } : {}),
   };
 }
 

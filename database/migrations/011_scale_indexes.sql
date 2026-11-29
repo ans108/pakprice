@@ -21,7 +21,7 @@ CREATE INDEX IF NOT EXISTS idx_variants_product_active
   ON product_variants (product_id, is_active);
 
 CREATE INDEX IF NOT EXISTS idx_store_identifiers_store_val_type
-  ON store_product_identifiers (store_id, identifier_value, identifier_type);
+  ON store_product_identifiers (store_id, identifier, identifier_type);
 
 -- 3. Prices fast O(1) URL lookup, store/variant scoping, and CI refresh ordering
 CREATE INDEX IF NOT EXISTS idx_prices_store_variant

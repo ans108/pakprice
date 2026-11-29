@@ -271,7 +271,8 @@ export class PriceOyeScraper extends BaseScraper {
 
     // 4. Availability
     const btnText = $('.btn-add-to-cart, .add-cart-btn').text().toLowerCase();
-    const inStock = !btnText.includes('out of stock');
+    const ldAvailability = String(ldProduct?.offers?.availability || '').toLowerCase();
+    const inStock = !btnText.includes('out of stock') && !ldAvailability.includes('outofstock');
 
     // 5. Identifiers
     const rawId = $('input[name="product_id"]').val() || (ldProduct && ldProduct.productID) || null;
@@ -288,7 +289,17 @@ export class PriceOyeScraper extends BaseScraper {
     let ramGb = extractRamFromTitle(nameStr);
     let storageGb = extractStorageFromTitle(nameStr);
 
-    // Fallback to table specs if title extraction failed
+    // Check currently selected active variant chips (matches the default displayed price)
+    const activeVariantText = $('.po-variant-card .product-variant a.active, .product-variant a.active')
+      .map((_, el) => $(el).text().trim())
+      .get()
+      .join(' ');
+    if (activeVariantText) {
+      if (ramGb === null) ramGb = extractRamFromTitle(activeVariantText);
+      if (storageGb === null) storageGb = extractStorageFromTitle(activeVariantText);
+    }
+
+    // Fallback to table specs if title and active variant extraction failed
     if (ramGb === null) {
       const tableRam = $('th:contains("RAM")').next('td').text().match(/(\d+)/);
       if (tableRam) {
