@@ -456,12 +456,46 @@ assert(jsonProd?.price === 39000, 'Al-Fatah API JSON price is 39000', jsonProd?.
 assert(jsonProd?.originalPrice === 45000, 'Al-Fatah API JSON original price is 45000', jsonProd?.originalPrice);
 assert(jsonProd?.brand === 'Homz', 'Al-Fatah API JSON brand is Homz', jsonProd?.brand);
 
+// Minor-unit & truncated description checks (Increment 8D)
+const minorUnitJson = {
+  id: 199001,
+  name: 'Nivea Soft Cream &amp; Lotion 100ml',
+  slug: 'nivea-soft-cream-100ml',
+  permalink: 'https://www.alfatah.com.pk/product/nivea-soft-cream-100ml/',
+  sku: 'AF-NIVEA-100',
+  prices: { price: '45000', regular_price: '60000', sale_price: '45000', currency_code: 'PKR', currency_minor_unit: 2 },
+  is_in_stock: true,
+  short_description: `<p>${'A'.repeat(650)}</p>`,
+  images: [{ src: 'https://www.alfatah.com.pk/wp-content/uploads/2026/10/nivea.webp' }],
+  brands: [{ name: 'Nivea &amp; Co' }],
+};
+const minorProd = alfatahScraper.extractProductFromJson(minorUnitJson);
+assert(minorProd?.price === 450, 'Al-Fatah minor_unit=2 divides price by 100 correctly', minorProd?.price);
+assert(minorProd?.originalPrice === 600, 'Al-Fatah minor_unit=2 divides regular_price by 100 correctly', minorProd?.originalPrice);
+assert(Boolean(minorProd?.description && minorProd.description.length <= 500), 'Al-Fatah strips HTML and caps description at <= 500 chars', minorProd?.description?.length);
+assert(minorProd?.name === 'Nivea Soft Cream & Lotion 100ml', 'Al-Fatah decodes HTML entities in product title', minorProd?.name);
+
 // ============================================================
 // 9. Naheed Scraper Tests
 // ============================================================
 section('Naheed Scraper — Real Fixture & Schema.org JSON-LD');
 
 const naheedScraper = new NaheedScraper();
+const tsDocProd = naheedScraper.extractProductFromTypesenseDoc({
+  id: '88123',
+  name: 'Dior Sauvage EDP 100ml',
+  sku: 'NH-DIOR-100',
+  url_key: 'dior-sauvage-edp-100ml',
+  url: 'https://www.naheed.pk/dior-sauvage-edp-100ml',
+  price: 45000,
+  special_price: '41500',
+  stock_status: true,
+  manufacturer: ['Dior'],
+  image_url: 'https://media.naheed.pk/catalog/product/d/i/dior.jpg',
+});
+assert(tsDocProd !== null && tsDocProd.price === 41500, 'Naheed Typesense extractor prefers valid special_price', tsDocProd?.price);
+assert(tsDocProd?.originalPrice === 45000, 'Naheed Typesense extractor preserves originalPrice from regular price', tsDocProd?.originalPrice);
+assert(tsDocProd?.brand === 'Dior', 'Naheed Typesense extractor maps manufacturer array to brand', tsDocProd?.brand);
 const naheedFixturePath = path.join(fixturesDir, 'naheed_product.html');
 
 if (fs.existsSync(naheedFixturePath)) {

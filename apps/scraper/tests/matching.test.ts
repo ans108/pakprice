@@ -310,6 +310,19 @@ assert(!storageConflict, 'Fixture 6b: 128GB vs 256GB explicitly conflicts (no fa
 console.log('✓ Fixture 6b PASS: Genuinely distinct configurations remain separate variants.');
 
 // ────────────────────────────────────────────────────────────────────────────
+// GROUP G: Retail Pack Size, Volume & Weight Isolation (Increment 8D)
+// ────────────────────────────────────────────────────────────────────────────
+console.log('\n--- Group G: Pack Size, Volume & Weight Isolation (8D) ---');
+assert(isConflictingProductFamily('Dior Sauvage EDP 50ml', 'Dior Sauvage EDP 100ml'), 'Group G1: 50ml vs 100ml CONFLICTS');
+assert(isConflictingProductFamily('Nivea Soft Cream 200g', 'Nivea Soft Cream 500g'), 'Group G2: 200g vs 500g CONFLICTS');
+assert(isConflictingProductFamily('Olpers Full Cream Milk 1L', 'Olpers Full Cream Milk 2L'), 'Group G3: 1L vs 2L CONFLICTS');
+assert(isConflictingProductFamily('Dove Shampoo 400ml', 'Dove Shampoo 400ml Pack of 2'), 'Group G4: Pack of 2 vs single CONFLICTS');
+assert(!isConflictingProductFamily('Tapal Danedar Tea 1kg', 'Tapal Danedar Tea 1000g'), 'Group G5: 1kg == 1000g matches cleanly');
+assert(!isConflictingProductFamily('Nivea Body Lotion 200g', 'Nivea Body Lotion 200gm'), 'Group G6: 200g == 200gm matches cleanly');
+assert(!isConflictingProductFamily('Olpers Milk 1L', 'Olpers Milk 1000ml'), 'Group G7: 1L == 1000ml matches cleanly');
+assert(!isConflictingProductFamily('Samsung Galaxy A56 5G', 'samsung galaxy a56 5g'), 'Group G8: Cellular 5G is NOT confused with 5g weight');
+
+// ────────────────────────────────────────────────────────────────────────────
 // SUMMARY
 // ────────────────────────────────────────────────────────────────────────────
 console.log(`\n==================================================`);

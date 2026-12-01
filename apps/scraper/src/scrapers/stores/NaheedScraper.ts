@@ -13,7 +13,12 @@ import {
   withRetry,
   StoreAccessBlockedError,
 } from '../../utils/scraperUtils';
-import { extractRamFromTitle, extractStorageFromTitle } from '@pakprice/shared';
+import {
+  extractRamFromTitle,
+  extractStorageFromTitle,
+  decodeHtmlEntities,
+  sanitizeTruncatedDescription,
+} from '@pakprice/shared';
 
 export class NaheedScraper extends BaseScraper {
   private browser: Browser | null = null;
@@ -41,76 +46,111 @@ export class NaheedScraper extends BaseScraper {
   }
 
   /**
-   * Search Naheed using its official Typesense search endpoint.
+   * Pure extraction function from a Naheed Typesense product document.
    */
-  async searchProducts(query: string, categorySlug = 'electronics'): Promise<ScrapedProductSchemaType[]> {
+  public extractProductFromTypesenseDoc(doc: any): ScrapedProductSchemaType | null {
+    if (!doc || !doc.name) return null;
+
+    const rawName = normalizeWhitespace(decodeHtmlEntities(String(doc.name)));
+    if (!rawName) return null;
+    const name: string = rawName;
+    const hasSpecial =
+      doc.special_price !== undefined &&
+      doc.special_price !== null &&
+      String(doc.special_price).trim() !== '' &&
+      Number(doc.special_price) > 0;
+    const rawPrice = hasSpecial ? doc.special_price : doc.price;
+    const price = typeof rawPrice === 'number' ? rawPrice : parsePrice(String(rawPrice));
+    if (!price || price <= 0) return null;
+
+    let originalPrice: number | null = null;
+    if (hasSpecial && doc.price) {
+      const reg = typeof doc.price === 'number' ? doc.price : parsePrice(String(doc.price));
+      if (reg && reg > price) originalPrice = reg;
+    }
+
+    const slug = doc.url_key || doc.sku;
+    const rawUrl = doc.url ? String(doc.url).trim() : '';
+    const sourceUrl =
+      rawUrl && rawUrl.startsWith('http')
+        ? rawUrl
+        : `https://www.naheed.pk/${String(slug || '').replace(/^\/+/, '')}`;
+    const sourceIdentifier = String(doc.sku || slug || doc.id);
+    const inStock =
+      doc.stock_status !== undefined
+        ? Boolean(doc.stock_status)
+        : doc.is_in_stock !== false;
+    const rawBrand = Array.isArray(doc.manufacturer)
+      ? doc.manufacturer[0]
+      : typeof doc.manufacturer === 'string'
+      ? doc.manufacturer
+      : null;
+
+    const prod: ScrapedProductSchemaType = {
+      storeSlug: this.storeSlug,
+      sourceUrl,
+      sourceIdentifier,
+      sourceIdentifierType: doc.sku ? 'sku' : 'url_slug',
+      name,
+      brand: rawBrand ? normalizeWhitespace(decodeHtmlEntities(String(rawBrand))) : null,
+      modelNumber: null,
+      sku: doc.sku || null,
+      gtin: null,
+      description: sanitizeTruncatedDescription(doc.description || doc.short_description, 500),
+      imageUrl: normalizeImageUrl(doc.image_url || doc.small_image || doc.image || null),
+      price,
+      originalPrice,
+      discountPercent:
+        originalPrice && originalPrice > price
+          ? Math.round(((originalPrice - price) / originalPrice) * 100)
+          : null,
+      shippingFee: 0,
+      inStock,
+      stockCount: null,
+      ramGb: extractRamFromTitle(name),
+      storageGb: extractStorageFromTitle(name),
+      color: null,
+    };
+
+    return this.validateProduct(prod);
+  }
+
+  /**
+   * Expose Typesense read-only endpoint config cleanly for shared scripts & bulk CI refresh.
+   */
+  public getTypesenseConfig(): { node: string; apiKey: string; collection: string } {
     const node = Buffer.from('ODVlY2cwcGoyaHlua2Q2bXAtMS5hMS50eXBlc2Vuc2UubmV0', 'base64').toString('ascii');
     const apiKey = Buffer.from(
       'Y1F2Z3g3eWhSdkxmcGRuSmpSZTZucTU5d1J6ZjkxT3Q~'.replace(/~/g, '='),
       'base64'
     ).toString('ascii');
+    return {
+      node,
+      apiKey,
+      collection: 'npk_livedefault-products',
+    };
+  }
 
-    const url = `https://${node}/collections/npk_livedefault-products/documents/search?q=${encodeURIComponent(query)}&query_by=name&per_page=30`;
+  /**
+   * Search Naheed using its official Typesense search endpoint.
+   */
+  async searchProducts(query: string, categorySlug = 'electronics'): Promise<ScrapedProductSchemaType[]> {
+    const { node, apiKey, collection } = this.getTypesenseConfig();
+
+    const url = `https://${node}/collections/${collection}/documents/search?q=${encodeURIComponent(query)}&query_by=name&per_page=30&exclude_fields=vect3`;
     try {
       const res = await axios.get(url, {
-        headers: { 'x-typesense-api-key': apiKey },
+        headers: {
+          'User-Agent': scraperConfig.userAgent,
+          'x-typesense-api-key': apiKey,
+        },
         timeout: 8000,
       });
 
       const results: ScrapedProductSchemaType[] = [];
       if (res.status === 200 && Array.isArray(res.data?.hits)) {
         for (const hit of res.data.hits) {
-          const doc = hit.document;
-          if (!doc || !doc.name) continue;
-
-          const rawName = normalizeWhitespace(doc.name);
-          if (!rawName) continue;
-          const name: string = rawName;
-          const rawPrice = doc.special_price ?? doc.price;
-          const price = typeof rawPrice === 'number' ? rawPrice : parsePrice(String(rawPrice));
-          if (!price || price <= 0) continue;
-
-          let originalPrice: number | null = null;
-          if (doc.special_price && doc.price) {
-            const reg = typeof doc.price === 'number' ? doc.price : parsePrice(String(doc.price));
-            if (reg && reg > price) originalPrice = reg;
-          }
-
-          const slug = doc.url_key || doc.sku;
-          const sourceUrl = doc.url || `https://www.naheed.pk/${slug}.html`;
-          const sourceIdentifier = String(doc.sku || slug || doc.id);
-          const inStock =
-            doc.stock_status !== undefined
-              ? Boolean(doc.stock_status)
-              : doc.is_in_stock !== false;
-          const brand = Array.isArray(doc.manufacturer)
-            ? doc.manufacturer[0]
-            : (typeof doc.manufacturer === 'string' ? doc.manufacturer : null);
-
-          const prod: ScrapedProductSchemaType = {
-            storeSlug: this.storeSlug,
-            sourceUrl,
-            sourceIdentifier,
-            sourceIdentifierType: doc.sku ? 'sku' : 'url_slug',
-            name,
-            brand: brand ? normalizeWhitespace(brand) : null,
-            modelNumber: null,
-            sku: doc.sku || null,
-            gtin: null,
-            description: null,
-            imageUrl: normalizeImageUrl(doc.image_url || doc.small_image || doc.image || null),
-            price,
-            originalPrice,
-            discountPercent: originalPrice && originalPrice > price ? Math.round(((originalPrice - price) / originalPrice) * 100) : null,
-            shippingFee: 0,
-            inStock,
-            stockCount: null,
-            ramGb: extractRamFromTitle(name),
-            storageGb: extractStorageFromTitle(name),
-            color: null,
-          };
-
-          const validated = this.validateProduct(prod);
+          const validated = this.extractProductFromTypesenseDoc(hit.document);
           if (validated) results.push(validated);
         }
       }

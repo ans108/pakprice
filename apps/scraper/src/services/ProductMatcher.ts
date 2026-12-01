@@ -6,6 +6,7 @@ import {
   normalizeGtin,
   calculateStringSimilarity,
   isConflictingProductFamily,
+  hasPackSizeConflict,
   specsCompatible,
 } from '@pakprice/shared';
 import { Product, ProductVariant, MatchResult, MatchCandidate, MatchMethod } from '@pakprice/shared';
@@ -89,6 +90,8 @@ export class ProductMatcher {
       }
     }
 
+    const normalizedName = normalizeProductName(scraped.name);
+
     // ── Tier 3: Brand + Model Number → product family (NOT variant) ──
     // Brand + model identifies the product family. Variant identity
     // requires further spec matching within that family.
@@ -101,6 +104,9 @@ export class ProductMatcher {
         // Now find the variant with compatible specs within this family.
         const familyVariants = variants.map(v => v.variant);
         for (const { variant, product } of variants) {
+          if (hasPackSizeConflict(normalizedName, product.normalized_name || product.name)) {
+            continue;
+          }
           if (this.variantSpecsCompatible(scraped, variant, familyVariants)) {
             logger.info({ variantId: variant.id, strategy: 'BrandModel+Specs', model: normalizedModel }, 'Product matched');
             return {
@@ -122,11 +128,14 @@ export class ProductMatcher {
     }
 
     // ── Tier 4: Exact product name + variant specs ────────────────────
-    const normalizedName = normalizeProductName(scraped.name);
     const brand = scraped.brand ? await this.productRepo.getBrandByNormalizedName(normalizeProductName(scraped.brand)) : null;
     const brandId = brand ? brand.id : null;
 
-    const matchedProduct = await this.productRepo.fuzzySearchProduct(normalizedName, brandId);
+    const rawMatchedProduct = await this.productRepo.fuzzySearchProduct(normalizedName, brandId);
+    const matchedProduct =
+      rawMatchedProduct && !hasPackSizeConflict(normalizedName, rawMatchedProduct.normalized_name || rawMatchedProduct.name)
+        ? rawMatchedProduct
+        : null;
     
     if (matchedProduct) {
       // Find variant with compatible specs (NULL = unknown, not different)

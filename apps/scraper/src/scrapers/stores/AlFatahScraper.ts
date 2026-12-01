@@ -13,7 +13,12 @@ import {
   withRetry,
   StoreAccessBlockedError,
 } from '../../utils/scraperUtils';
-import { extractRamFromTitle, extractStorageFromTitle } from '@pakprice/shared';
+import {
+  extractRamFromTitle,
+  extractStorageFromTitle,
+  decodeHtmlEntities,
+  sanitizeTruncatedDescription,
+} from '@pakprice/shared';
 
 export class AlFatahScraper extends BaseScraper {
   private browser: Browser | null = null;
@@ -202,24 +207,35 @@ export class AlFatahScraper extends BaseScraper {
   public extractProductFromJson(item: any, categorySlug?: string): ScrapedProductSchemaType | null {
     if (!item || !item.name) return null;
 
-    const name = normalizeWhitespace(item.name);
+    const currency = item.prices?.currency_code;
+    if (currency && String(currency).toUpperCase() !== 'PKR') return null;
+
+    const name = normalizeWhitespace(decodeHtmlEntities(String(item.name)));
     if (!name) return null;
 
-    // Price
-    let rawPrice = item.prices?.price;
-    if (rawPrice && item.prices?.currency_minor_unit && item.prices.currency_minor_unit > 0) {
-      // In case minor unit needs division, check formatted value
-      const parsed = parseFloat(rawPrice) / Math.pow(10, item.prices.currency_minor_unit);
-      if (parsed > 0) rawPrice = String(parsed);
-    }
-    const price = parsePrice(rawPrice || item.prices?.sale_price || item.prices?.regular_price);
+    const minorUnit =
+      typeof item.prices?.currency_minor_unit === 'number' && item.prices.currency_minor_unit > 0
+        ? item.prices.currency_minor_unit
+        : 0;
+    const divisor = Math.pow(10, minorUnit);
+
+    const parseWooPrice = (val: unknown): number | null => {
+      if (val === null || val === undefined || val === '') return null;
+      const numeric = parseFloat(String(val).replace(/,/g, ''));
+      if (!Number.isFinite(numeric) || numeric <= 0) return null;
+      const adjusted = minorUnit > 0 ? numeric / divisor : numeric;
+      return parsePrice(String(adjusted));
+    };
+
+    const price =
+      parseWooPrice(item.prices?.price) ||
+      parseWooPrice(item.prices?.sale_price) ||
+      parseWooPrice(item.prices?.regular_price);
     if (!price || price <= 0) return null;
 
     let originalPrice: number | null = null;
-    if (item.prices?.regular_price) {
-      const reg = parsePrice(item.prices.regular_price);
-      if (reg && reg > price) originalPrice = reg;
-    }
+    const reg = parseWooPrice(item.prices?.regular_price);
+    if (reg && reg > price) originalPrice = reg;
 
     const sourceUrl = item.permalink || `https://www.alfatah.com.pk/product/${item.slug}/`;
     const sku = item.sku ? normalizeWhitespace(String(item.sku)) : null;
@@ -229,9 +245,11 @@ export class AlFatahScraper extends BaseScraper {
     const imageUrl = normalizeImageUrl(item.images?.[0]?.src || null);
     const inStock = item.is_in_stock ?? true;
 
-    const brand = item.brands?.[0]?.name ? normalizeWhitespace(item.brands[0].name) : null;
+    const rawBrand = item.brands?.[0]?.name || null;
+    const brand = rawBrand ? normalizeWhitespace(decodeHtmlEntities(String(rawBrand))) : null;
     const ramGb = extractRamFromTitle(name);
     const storageGb = extractStorageFromTitle(name);
+    const description = sanitizeTruncatedDescription(item.short_description || item.description, 500);
 
     const product: ScrapedProductSchemaType = {
       storeSlug: this.storeSlug,
@@ -243,7 +261,7 @@ export class AlFatahScraper extends BaseScraper {
       modelNumber: null,
       sku,
       gtin: null,
-      description: item.short_description ? normalizeWhitespace(item.short_description.replace(/<[^>]*>/g, '')) : null,
+      description,
       imageUrl,
       price,
       originalPrice,

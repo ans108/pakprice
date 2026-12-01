@@ -26,22 +26,35 @@ export function resolveCanonicalCategorySlug(
     const h = (hintCategorySlug || '').toLowerCase();
     const u = (sourceUrl || '').toLowerCase();
     const n = name.toLowerCase();
+    const combo = `${h} ${u} ${n}`;
 
-    if (
-      /trimmer|shaver|epilator|hair|wax|massager|toothbrush|personal[\s-]?care|groom/i.test(
-        `${h} ${u} ${n}`
-      )
-    ) {
+    if (/perfume|fragrance|cologne|edp|edt|spray|deodorant/i.test(combo)) {
+      slug = 'fragrances-perfumes';
+    } else if (/beauty|makeup|skin|hair|cream|lotion|soap|shampoo|personal[\s-]?care|groom/i.test(combo)) {
+      slug = 'beauty-personal-care';
+    } else if (/trimmer|shaver|epilator|massager|toothbrush/i.test(combo)) {
       slug = 'home-appliances';
-    } else if (/cable|charger|adapter|case|cover|accessor|office|stationery/i.test(`${h} ${u} ${n}`)) {
+    } else if (/vitamin|supplement|pharmacy|medicine|medical|nutrition/i.test(combo)) {
+      slug = 'health-pharmacy';
+    } else if (/baby|diaper|toy|kids|feeding/i.test(combo)) {
+      slug = 'baby-toys';
+    } else if (/grocery|groceries|pantry|food|snack|beverage|spice|tea|coffee|pet|household|laundry/i.test(combo)) {
+      slug = 'groceries-pantry';
+    } else if (/kitchen|cookware|home|living|bedding|dining/i.test(combo)) {
+      slug = 'home-kitchen';
+    } else if (/fashion|shoe|footwear|bag|jewel|apparel|clothing/i.test(combo)) {
+      slug = 'fashion-accessories';
+    } else if (/book|stationery|school/i.test(combo)) {
+      slug = 'stationery-books';
+    } else if (/cable|charger|adapter|case|cover|accessor|office/i.test(combo)) {
       slug = 'computer-accessories';
-    } else if (/bike|scooter|treadmill|dumbbell|fitness|sport/i.test(`${h} ${u} ${n}`)) {
+    } else if (/bike|scooter|treadmill|dumbbell|fitness|sport/i.test(combo)) {
       slug = 'sports-fitness';
-    } else if (/gpu|graphics card|rtx|rx \d{4}/i.test(`${h} ${n}`)) {
+    } else if (/gpu|graphics card|rtx|rx \d{4}/i.test(combo)) {
       slug = 'graphics-cards';
-    } else if (/desktop|all-in-one/i.test(`${h} ${n}`)) {
+    } else if (/desktop|all-in-one/i.test(combo)) {
       slug = 'desktop-computers';
-    } else if (/gaming|chair|controller|console/i.test(`${h} ${u}`)) {
+    } else if (/gaming|chair|controller|console/i.test(combo)) {
       slug = 'gaming-accessories';
     } else {
       slug = 'electronics';

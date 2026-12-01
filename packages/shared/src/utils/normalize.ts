@@ -485,6 +485,155 @@ const TIER_MODIFIERS = [
 const SUBSERIES_KEYWORDS = ['gtr', 'gts', 't-rex', 'bip', 'band', 'tank'];
 
 /**
+ * Decode common HTML entities and numeric character references safely.
+ */
+export function decodeHtmlEntities(input: string): string {
+  if (!input) return '';
+  return input
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&ndash;|&#8211;/gi, '-')
+    .replace(/&mdash;|&#8212;/gi, '-')
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = parseInt(dec, 10);
+      return code >= 32 && code <= 126 ? String.fromCharCode(code) : ' ';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return code >= 32 && code <= 126 ? String.fromCharCode(code) : ' ';
+    });
+}
+
+/**
+ * Strip HTML tags, decode HTML entities, collapse whitespace, and cap length cleanly.
+ */
+export function sanitizeTruncatedDescription(
+  raw: string | null | undefined,
+  maxLen = 500
+): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const stripped = decodeHtmlEntities(raw.replace(/<[^>]*>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!stripped) return null;
+  if (stripped.length <= maxLen) return stripped;
+  return stripped.slice(0, maxLen).trim();
+}
+
+export interface PackSizeSpec {
+  volumeMl: number | null;
+  weightG: number | null;
+  oz: number | null;
+  packCount: number | null;
+}
+
+/**
+ * Extract canonical metric volume (ml), weight (g), fl oz/oz, and multipack count from product titles.
+ * Guards against cellular generation tokens (3G/4G/5G), wattage (W), battery (mAh), and RAM/storage (GB/TB).
+ */
+export function extractPackAndSizeSpec(name: string): PackSizeSpec {
+  const s = name.toLowerCase();
+  let volumeMl: number | null = null;
+  let weightG: number | null = null;
+  let oz: number | null = null;
+  let packCount: number | null = null;
+
+  // Fluid ounces (must run before generic oz)
+  const ozMatch = s.match(/\b(\d+(?:\.\d+)?)\s*(?:fl\.?\s*oz|oz)\b/i);
+  if (ozMatch) {
+    oz = Math.round(parseFloat(ozMatch[1]) * 100) / 100;
+  }
+
+  // Metric volume -> normalize to ml (1L == 1000ml)
+  const volMatch = s.match(/\b(\d+(?:\.\d+)?)\s*(ml|l|ltrs?|liters?|litres?)\b/i);
+  if (volMatch) {
+    const val = parseFloat(volMatch[1]);
+    const unit = volMatch[2].toLowerCase();
+    if (Number.isFinite(val) && val > 0) {
+      volumeMl = unit === 'ml' ? Math.round(val * 100) / 100 : Math.round(val * 1000 * 100) / 100;
+    }
+  }
+
+  // Weight -> normalize to g (1kg == 1000g, 200g == 200gm)
+  const wtMatches = [...s.matchAll(/\b(\d+(?:\.\d+)?)\s*(kgs?|gm?s?|grams?|mg|lbs?)\b/gi)];
+  for (const m of wtMatches) {
+    const rawNum = m[1];
+    const val = parseFloat(rawNum);
+    const unit = m[2].toLowerCase();
+    if (!Number.isFinite(val) || val <= 0) continue;
+    // Do NOT misinterpret cellular bands ("3G", "4G", "5G") as grams
+    if (unit === 'g' && !rawNum.includes('.') && val >= 2 && val <= 6) {
+      continue;
+    }
+    if (unit.startsWith('kg')) {
+      weightG = Math.round(val * 1000 * 100) / 100;
+      break;
+    } else if (unit === 'mg') {
+      weightG = Math.round((val / 1000) * 1000) / 1000;
+      break;
+    } else if (unit.startsWith('lb')) {
+      weightG = Math.round(val * 453.592 * 10) / 10;
+      break;
+    } else {
+      weightG = Math.round(val * 100) / 100;
+      break;
+    }
+  }
+
+  // Explicit multipack / bundle counts ("Pack of 2", "2-Pack", "Twin Pack", "24 Pcs", "2 x 100ml")
+  const packOfMatch =
+    s.match(/\b(?:pack|box|set|bundle|combo|carton|case)\s+of\s+(\d+)\b/i) ||
+    s.match(/\b(\d+)\s*[-\s]?\s*packs?\b/i) ||
+    s.match(/\b(\d+)\s*(?:pcs|pieces|pc|sachets|tea\s*bags|bags|caps|capsules|tabs|tablets|wipes|diapers|pads|rolls|sheets|bars|bottles|cans|pouches|units)\b/i) ||
+    s.match(/\b(\d+)\s*x\s*\d+(?:\.\d+)?\s*(?:ml|l|ltrs?|g|gm|kg|oz)\b/i) ||
+    s.match(/\b\d+(?:\.\d+)?\s*(?:ml|l|ltrs?|g|gm|kg|oz)\s*x\s*(\d+)\b/i);
+
+  if (packOfMatch) {
+    const cnt = parseInt(packOfMatch[1], 10);
+    if (Number.isFinite(cnt) && cnt >= 1 && cnt <= 2000) {
+      packCount = cnt;
+    }
+  } else if (/\btwin[\s-]?pack\b/i.test(s)) {
+    packCount = 2;
+  } else if (/\btriple[\s-]?pack\b/i.test(s)) {
+    packCount = 3;
+  }
+
+  return { volumeMl, weightG, oz, packCount };
+}
+
+function numericSpecDiffers(a: number | null, b: number | null): boolean {
+  if (a === null && b === null) return false;
+  if (a === null || b === null) return true;
+  const maxVal = Math.max(a, b);
+  return maxVal > 0 && Math.abs(a - b) / maxVal > 0.02;
+}
+
+/**
+ * True when two titles explicitly conflict in liquid volume, weight, fl oz, or multipack count
+ * (e.g. 50ml vs 100ml, 200g vs 500g, 1L vs 2L, Pack of 2 vs single), while allowing equivalent metric forms
+ * (e.g. 1L == 1000ml, 200g == 200gm).
+ */
+export function hasPackSizeConflict(nameA: string, nameB: string): boolean {
+  const specA = extractPackAndSizeSpec(nameA);
+  const specB = extractPackAndSizeSpec(nameB);
+  if (numericSpecDiffers(specA.volumeMl, specB.volumeMl)) return true;
+  if (numericSpecDiffers(specA.weightG, specB.weightG)) return true;
+  if (numericSpecDiffers(specA.oz, specB.oz)) return true;
+
+  const packEffA = specA.packCount ?? 1;
+  const packEffB = specB.packCount ?? 1;
+  if ((specA.packCount !== null || specB.packCount !== null) && packEffA !== packEffB) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Detect whether two normalised product names represent conflicting
  * product families. Returns true if they should NOT be merged.
  * False positives are safe (just prevents merge). False negatives corrupt data.
@@ -500,6 +649,9 @@ export function isConflictingProductFamily(nameA: string, nameB: string): boolea
     const hasB = new RegExp(`\\b${kw.replace('-', '[\\s-]')}\\b`, 'i').test(b);
     if (hasA !== hasB) return true;
   }
+
+  // Strict pack size / volume / weight isolation
+  if (hasPackSizeConflict(a, b)) return true;
 
   const getTiers = (name: string): string[] => {
     const found: string[] = [];
@@ -520,11 +672,13 @@ export function isConflictingProductFamily(nameA: string, nameB: string): boolea
   if (sortedA !== sortedB) return true;
 
   const getModelNumbers = (name: string): string[] => {
-    // Strip known merchandising & technical spec noise before extracting model numbers
+    // Strip known merchandising, technical specs, and already-verified metric pack/volume/weight units
     const cleaned = name
       .toLowerCase()
       .replace(/\bipx?\d+\b/gi, ' ')
       .replace(/\b\d+(?:\.\d+)?\s*(?:w|watt|mah|db|hours?|h|hrs?|meter|m|mm|cm|in|inch|inches)\b/gi, ' ')
+      .replace(/\b\d+(?:\.\d+)?\s*(?:ml|ltrs?|liters?|litres?|kgs?|gms?|grams?|mg|fl\.?\s*oz|oz|lbs?)\b/gi, ' ')
+      .replace(/\b(?:0?\.\d+|[1789]|\d{2,4})\s*(?:l|g)\b/gi, ' ')
       .replace(/\b\d+\s*(?:day|days|month|months|year|years)\b/gi, ' ')
       .replace(/\b(?:upto|up to)\s*\d+\b/gi, ' ');
 

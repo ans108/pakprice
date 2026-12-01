@@ -5,7 +5,7 @@
  * - Strictly allowCreate = false (zero new products/variants created)
  * - Enforces PriceValidator, DomainValidator (including telex.pk alias) & RedirectValidator
  * - Change-only price_history inserts (zero bloat when prices are unchanged)
- * - Bulk-API optimization for Telemart stale offers using paginated Shopify /products.json?limit=250
+ * - Bulk-API optimization for Telemart (Shopify JSON), Al-Fatah (WooCommerce Store API), and Naheed (Typesense)
  * - Exits cleanly with code 0 even if individual store requests time out
  */
 
@@ -127,6 +127,128 @@ async function fetchTelemartBulkMatches(
   return found;
 }
 
+function extractAlFatahSlug(productUrl: string): string | null {
+  try {
+    const u = new URL(productUrl);
+    const parts = u.pathname.replace(/^\/+|\/+$/g, '').split('/');
+    const idx = parts.findIndex((p) => p.toLowerCase() === 'product');
+    const rawSeg = idx >= 0 && parts[idx + 1] ? parts[idx + 1] : parts[parts.length - 1];
+    return rawSeg ? decodeURIComponent(rawSeg).toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchAlFatahBulkMatches(targetSlugs: Set<string>): Promise<Map<string, any>> {
+  const found = new Map<string, any>();
+  if (targetSlugs.size === 0) return found;
+
+  if (targetSlugs.size <= 12) {
+    for (const slug of targetSlugs) {
+      try {
+        const apiUrl = `https://alfatah.com.pk/wp-json/wc/store/v1/products?slug=${encodeURIComponent(slug)}&stock_status=instock,outofstock,onbackorder`;
+        const res = await fetchWithBackoff<any[]>(apiUrl, {
+          headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'application/json' },
+          timeout: 15000,
+          maxRetries: 2,
+        });
+        const items = Array.isArray(res.data) ? res.data : [];
+        for (const item of items) {
+          const itemSlug = typeof item?.slug === 'string' ? item.slug.toLowerCase() : null;
+          if (itemSlug && targetSlugs.has(itemSlug)) {
+            found.set(itemSlug, item);
+          }
+        }
+        await delay(500);
+      } catch {
+        // Fallback to polite HTML fetch per row
+      }
+    }
+    return found;
+  }
+
+  let page = 1;
+  while (found.size < targetSlugs.size && page <= 45) {
+    try {
+      const apiUrl = `https://alfatah.com.pk/wp-json/wc/store/v1/products?per_page=100&stock_status=instock,outofstock,onbackorder&page=${page}`;
+      const res = await fetchWithBackoff<any[]>(apiUrl, {
+        headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'application/json' },
+        timeout: 20000,
+        maxRetries: 2,
+      });
+      const items = Array.isArray(res.data) ? res.data : [];
+      if (items.length === 0) break;
+      for (const item of items) {
+        const itemSlug = typeof item?.slug === 'string' ? item.slug.toLowerCase() : null;
+        if (itemSlug && targetSlugs.has(itemSlug) && !found.has(itemSlug)) {
+          found.set(itemSlug, item);
+        }
+      }
+      if (items.length < 100 || found.size >= targetSlugs.size) break;
+      page++;
+      await delay(750);
+    } catch (err: any) {
+      console.warn(`[CI Refresh] Al-Fatah bulk page ${page} aborted cleanly: ${err.message}`);
+      break;
+    }
+  }
+  return found;
+}
+
+function extractNaheedUrlKey(productUrl: string): string | null {
+  try {
+    const u = new URL(productUrl);
+    const seg = u.pathname.replace(/^\/+|\/+$/g, '').split('/').pop();
+    return seg ? decodeURIComponent(seg).replace(/\.html?$/i, '').toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchNaheedBulkMatches(
+  targetUrlKeys: Set<string>,
+  scraper: NaheedScraper
+): Promise<Map<string, any>> {
+  const found = new Map<string, any>();
+  if (targetUrlKeys.size === 0) return found;
+
+  const { node, apiKey, collection } = scraper.getTypesenseConfig();
+  const keys = Array.from(targetUrlKeys);
+  const CHUNK_SIZE = 25;
+
+  for (let i = 0; i < keys.length; i += CHUNK_SIZE) {
+    const chunk = keys.slice(i, i + CHUNK_SIZE);
+    const quoted = chunk.map((k) => `\`${k.replace(/`/g, '')}\``).join(',');
+    const filterBy = `url_key:=[${quoted}]`;
+    const url =
+      `https://${node}/collections/${collection}/documents/search?q=*&filter_by=${encodeURIComponent(filterBy)}` +
+      `&per_page=100&exclude_fields=vect3`;
+
+    try {
+      const res = await fetchWithBackoff<{ hits?: Array<{ document: any }> }>(url, {
+        headers: {
+          'User-Agent': scraperConfig.userAgent,
+          Accept: 'application/json',
+          'x-typesense-api-key': apiKey,
+        },
+        timeout: 15000,
+        maxRetries: 2,
+      });
+      for (const hit of res.data?.hits || []) {
+        const doc = hit?.document;
+        const uk = typeof doc?.url_key === 'string' ? doc.url_key.toLowerCase() : null;
+        if (uk && targetUrlKeys.has(uk)) {
+          found.set(uk, doc);
+        }
+      }
+      if (i + CHUNK_SIZE < keys.length) await delay(250);
+    } catch (err: any) {
+      console.warn(`[CI Refresh] Naheed Typesense bulk chunk failed cleanly: ${err.message}`);
+    }
+  }
+  return found;
+}
+
 export async function runCiRefresh(): Promise<void> {
   const batchLimit = Math.max(parseInt(process.env.REFRESH_BATCH_LIMIT || '60', 10) || 60, 1);
 
@@ -234,6 +356,8 @@ export async function runCiRefresh(): Promise<void> {
     batchSelected: queue.length,
     refreshed: 0,
     telemartBulkMatched: 0,
+    alFatahBulkMatched: 0,
+    naheedBulkMatched: 0,
     priceChanged: 0,
     historyInserted: 0,
     historySkippedUnchanged: 0,
@@ -250,18 +374,34 @@ export async function runCiRefresh(): Promise<void> {
   const priceRepo = new PriceRepository();
   const dispatcher = new AlertNotificationDispatcher();
 
-  // Bulk-fetch Shopify catalog once for all queued stale Telemart handles
+  // Bulk-fetch Shopify, WooCommerce, and Typesense endpoints for queued stale offers
   const telemartHandles = new Set<string>();
+  const alFatahSlugs = new Set<string>();
+  const naheedUrlKeys = new Set<string>();
   for (const row of queue) {
     if (row.store_slug === 'telemart') {
       const { handle } = extractTelemartHandleAndVariant(row.product_url);
       if (handle) telemartHandles.add(handle);
+    } else if (row.store_slug === 'al-fatah') {
+      const slug = extractAlFatahSlug(row.product_url);
+      if (slug) alFatahSlugs.add(slug);
+    } else if (row.store_slug === 'naheed') {
+      const uk = extractNaheedUrlKey(row.product_url);
+      if (uk) naheedUrlKeys.add(uk);
     }
   }
-  const telemartBulkMap =
+
+  const [telemartBulkMap, alFatahBulkMap, naheedBulkMap] = await Promise.all([
     telemartHandles.size > 0
-      ? await fetchTelemartBulkMatches(telemartHandles, telemartScraper)
-      : new Map<string, { raw: any; activeOrigin: string }>();
+      ? fetchTelemartBulkMatches(telemartHandles, telemartScraper)
+      : Promise.resolve(new Map<string, { raw: any; activeOrigin: string }>()),
+    alFatahSlugs.size > 0
+      ? fetchAlFatahBulkMatches(alFatahSlugs)
+      : Promise.resolve(new Map<string, any>()),
+    naheedUrlKeys.size > 0
+      ? fetchNaheedBulkMatches(naheedUrlKeys, naheedScraper)
+      : Promise.resolve(new Map<string, any>()),
+  ]);
 
   for (const row of queue) {
     const expectedDomain = STORE_BASE_DOMAINS[row.store_slug];
@@ -297,30 +437,54 @@ export async function runCiRefresh(): Promise<void> {
           summary.telemartBulkMatched++;
         }
       } else {
-        await delay(1500);
-        const res = await fetchWithBackoff<string>(row.product_url, {
-          headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'text/html,application/xhtml+xml' },
-          timeout: 15000,
-          maxRetries: 2,
-        });
-        finalUrl = res.request?.res?.responseUrl || row.product_url;
-        if (typeof res.data !== 'string') {
-          summary.failed++;
-          continue;
+        if (row.store_slug === 'al-fatah') {
+          const slug = extractAlFatahSlug(row.product_url);
+          const rawWoo = slug ? alFatahBulkMap.get(slug) : null;
+          if (rawWoo) {
+            scraped = alFatahScraper.extractProductFromJson(rawWoo, 'home-appliances');
+            if (scraped) {
+              finalUrl = scraped.sourceUrl || row.product_url;
+              summary.alFatahBulkMatched++;
+            }
+          }
+        } else if (row.store_slug === 'naheed') {
+          const uk = extractNaheedUrlKey(row.product_url);
+          const doc = uk ? naheedBulkMap.get(uk) : null;
+          if (doc) {
+            scraped = naheedScraper.extractProductFromTypesenseDoc(doc);
+            if (scraped) {
+              finalUrl = scraped.sourceUrl || row.product_url;
+              summary.naheedBulkMatched++;
+            }
+          }
         }
 
-        if (row.store_slug === 'priceoye') {
-          const ext = priceOyeScraper.extractProductFromHtml(res.data, finalUrl);
-          scraped = ext ? (priceOyeScraper as any).validateProduct(ext) : null;
-        } else if (row.store_slug === 'shophive') {
-          const ext = shophiveScraper.extractProductFromHtml(res.data, finalUrl, 'electronics');
-          scraped = ext ? (shophiveScraper as any).validateProduct(ext) : null;
-        } else if (row.store_slug === 'naheed') {
-          const ext = naheedScraper.extractProductFromHtml(res.data, finalUrl, 'electronics');
-          scraped = ext ? (naheedScraper as any).validateProduct(ext) : null;
-        } else if (row.store_slug === 'al-fatah') {
-          const ext = alFatahScraper.extractProductFromHtml(res.data, finalUrl, 'home-appliances');
-          scraped = ext ? (alFatahScraper as any).validateProduct(ext) : null;
+        if (!scraped) {
+          await delay(1500);
+          const res = await fetchWithBackoff<string>(row.product_url, {
+            headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'text/html,application/xhtml+xml' },
+            timeout: 15000,
+            maxRetries: 2,
+          });
+          finalUrl = res.request?.res?.responseUrl || row.product_url;
+          if (typeof res.data !== 'string') {
+            summary.failed++;
+            continue;
+          }
+
+          if (row.store_slug === 'priceoye') {
+            const ext = priceOyeScraper.extractProductFromHtml(res.data, finalUrl);
+            scraped = ext ? (priceOyeScraper as any).validateProduct(ext) : null;
+          } else if (row.store_slug === 'shophive') {
+            const ext = shophiveScraper.extractProductFromHtml(res.data, finalUrl, 'electronics');
+            scraped = ext ? (shophiveScraper as any).validateProduct(ext) : null;
+          } else if (row.store_slug === 'naheed') {
+            const ext = naheedScraper.extractProductFromHtml(res.data, finalUrl, 'electronics');
+            scraped = ext ? (naheedScraper as any).validateProduct(ext) : null;
+          } else if (row.store_slug === 'al-fatah') {
+            const ext = alFatahScraper.extractProductFromHtml(res.data, finalUrl, 'home-appliances');
+            scraped = ext ? (alFatahScraper as any).validateProduct(ext) : null;
+          }
         }
       }
 
