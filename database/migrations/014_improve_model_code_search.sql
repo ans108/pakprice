@@ -36,6 +36,12 @@ SET search_path = public
 SET statement_timeout = '30s'
 AS $$
 DECLARE
+  v_store text := CASE
+    WHEN lower(COALESCE(NULLIF(btrim(p_store_slug), ''), '')) = 'megapk' THEN 'mega-pk'
+    ELSE NULLIF(lower(btrim(p_store_slug)), '')
+  END;
+  v_cat text := NULLIF(lower(btrim(p_category_slug)), '');
+  v_brand text := NULLIF(lower(btrim(p_brand_slug)), '');
   v_raw_q text := NULLIF(btrim(p_query), '');
   v_raw_lower text;
   v_clean_q text;
@@ -55,18 +61,18 @@ DECLARE
   v_sql text;
   i integer;
 BEGIN
-  IF p_store_slug IS NOT NULL THEN
+  IF v_store IS NOT NULL THEN
     v_eff_price_expr := 'COALESCE((pss.store_prices ->> $2)::numeric, pss.min_price)';
     v_where := v_where || ' AND pss.store_slugs @> ARRAY[$2]::text[]';
   ELSE
     v_eff_price_expr := 'pss.min_price';
   END IF;
 
-  IF p_category_slug IS NOT NULL THEN
+  IF v_cat IS NOT NULL THEN
     v_where := v_where || ' AND (pss.category_slug = $3 OR pss.category_slugs @> ARRAY[$3]::text[])';
   END IF;
 
-  IF p_brand_slug IS NOT NULL THEN
+  IF v_brand IS NOT NULL THEN
     v_where := v_where || ' AND pss.brand_slug = $4';
   END IF;
 
@@ -75,7 +81,7 @@ BEGIN
   END IF;
 
   IF p_in_stock_only IS NOT NULL THEN
-    IF p_store_slug IS NOT NULL THEN
+    IF v_store IS NOT NULL THEN
       IF p_in_stock_only THEN
         v_where := v_where || ' AND pss.in_stock_store_slugs @> ARRAY[$2]::text[]';
       ELSE
@@ -183,7 +189,7 @@ BEGIN
     v_order_expr := 'pss_name DESC, product_id DESC';
   ELSIF v_sort = 'store_count_desc' THEN
     v_order_expr := 'pss_store_count DESC, effective_price ASC NULLS LAST, pss_updated_at DESC, product_id ASC';
-  ELSIF v_sort = 'updated_desc' THEN
+  ELSIF v_sort IN ('updated_desc', 'newest') THEN
     v_order_expr := 'pss_updated_at DESC, product_id DESC';
   ELSIF v_raw_q IS NOT NULL THEN
     v_order_expr := 'relevance_rank DESC, pss_in_stock DESC, pss_store_count DESC, effective_price ASC NULLS LAST, product_id ASC';
@@ -227,7 +233,7 @@ BEGIN
   );
 
   RETURN QUERY EXECUTE v_sql
-    USING p_query, p_store_slug, p_category_slug, p_brand_slug,
+    USING p_query, v_store, v_cat, v_brand,
           p_min_price, p_max_price, p_in_stock_only, p_min_stores,
           p_sort, v_limit, v_offset;
 END;

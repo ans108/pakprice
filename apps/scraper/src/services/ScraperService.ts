@@ -201,9 +201,13 @@ export class ScraperService {
               case 'brand_model':
               case 'brand_model_code':
                 metrics.brandModelMatches++; break;
-              case 'exact_specs': metrics.exactSpecsMatches++; break;
+              case 'exact_normalized_title':
+              case 'exact_specs':
+                metrics.exactSpecsMatches++; break;
               case 'strong_specs': metrics.strongSpecsMatches++; break;
-              case 'fuzzy': metrics.fuzzyCandidates++; break;
+              case 'brand_sorted_tokens':
+              case 'fuzzy':
+                metrics.fuzzyCandidates++; break;
             }
           }
         } catch (e: any) {

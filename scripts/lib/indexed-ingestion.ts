@@ -1,6 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { extractSpecificModelCodes, normalizeProductName, Product, ProductVariant } from '@pakprice/shared';
+import {
+  buildCanonicalSignature,
+  extractCanonicalModelCodes,
+  normalizeProductName,
+  Product,
+  ProductVariant,
+} from '@pakprice/shared';
 import { PriceIngestionService } from '../../apps/scraper/src/services/PriceIngestionService';
 import { ProductRepository } from '../../apps/scraper/src/repositories/ProductRepository';
 import { PriceRepository } from '../../apps/scraper/src/repositories/PriceRepository';
@@ -100,11 +106,20 @@ export async function createIndexedIngestionService(supabase: SupabaseClient): P
         }
         set.add(p.id);
       }
-      for (const mc of extractSpecificModelCodes(p.name)) {
+      for (const mc of extractCanonicalModelCodes(p.name)) {
         let set = tokenToProductIds.get(mc);
         if (!set) {
           set = new Set<string>();
           tokenToProductIds.set(mc, set);
+        }
+        set.add(p.id);
+      }
+      for (const ct of buildCanonicalSignature(p.name).coreTokens) {
+        if (ct.length < 2) continue;
+        let set = tokenToProductIds.get(ct);
+        if (!set) {
+          set = new Set<string>();
+          tokenToProductIds.set(ct, set);
         }
         set.add(p.id);
       }
@@ -275,8 +290,9 @@ export async function createIndexedIngestionService(supabase: SupabaseClient): P
         .split(/\s+/)
         .map((t) => t.replace(/[,()*%]/g, '').trim())
         .filter((t) => t.length >= 2);
-      const modelCodes = extractSpecificModelCodes(normalizedName);
-      const searchTokens = Array.from(new Set([...tokens, ...modelCodes]));
+      const modelCodes = extractCanonicalModelCodes(normalizedName);
+      const coreTokens = buildCanonicalSignature(normalizedName).coreTokens;
+      const searchTokens = Array.from(new Set([...tokens, ...modelCodes, ...coreTokens]));
       if (searchTokens.length === 0) return [];
 
       // Score candidate products by token overlap via inverted index

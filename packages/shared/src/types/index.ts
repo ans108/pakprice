@@ -624,8 +624,10 @@ export type MatchMethod =
   | 'gtin'
   | 'store_identifier'
   | 'store_url'
+  | 'exact_normalized_title'
   | 'brand_model'
   | 'brand_model_code'
+  | 'brand_sorted_tokens'
   | 'exact_specs'
   | 'strong_specs'
   | 'fuzzy';

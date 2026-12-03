@@ -651,7 +651,8 @@ export class ProductRepository {
 
   /**
    * Fetch lightweight search suggestions for autocomplete.
-   * Single round trip on products table only (<45ms).
+   * Uses fast SQL search_products_fast RPC + product_search_summary (handles compact/hyphenated model codes
+   * and avoids duplicate/stale rows), with fallback to direct products query if RPC is unavailable.
    */
   async findSearchSuggestions(q: string, limit = 8): Promise<any[]> {
     const sanitized = q.trim().replace(/\s+/g, ' ').slice(0, 200);
@@ -661,6 +662,52 @@ export class ProductRepository {
     const cached = memoryCache.get<any[]>('suggestions', cacheKey);
     if (cached !== undefined && cached !== CACHE_NOT_FOUND) {
       return cached;
+    }
+
+    if (memoryCache.get<string>('rpc_status', 'search_products_fast') !== 'missing') {
+      const { data: rpcRows, error: rpcError } = await this.db.rpc('search_products_fast', {
+        p_query: sanitized,
+        p_store_slug: null,
+        p_category_slug: null,
+        p_brand_slug: null,
+        p_min_price: null,
+        p_max_price: null,
+        p_in_stock_only: null,
+        p_min_stores: null,
+        p_sort: 'relevance',
+        p_limit: limit,
+        p_offset: 0,
+      });
+
+      if (!rpcError && Array.isArray(rpcRows)) {
+        const ids = rpcRows.map((r: any) => r.product_id).filter(Boolean);
+        if (ids.length === 0) {
+          memoryCache.set('suggestions', cacheKey, []);
+          return [];
+        }
+
+        const { data: summaryRows, error: summaryErr } = await this.db
+          .from('product_search_summary')
+          .select('product_id, name, slug, image_url, brand_name, brand_slug, category_name, category_slug')
+          .in('product_id', ids);
+
+        if (!summaryErr && Array.isArray(summaryRows)) {
+          const byId = new Map(summaryRows.map((r: any) => [r.product_id, r]));
+          const ordered = ids
+            .map((id: string) => byId.get(id))
+            .filter(Boolean)
+            .map((r: any) => ({
+              id: r.product_id,
+              name: r.name,
+              slug: r.slug,
+              image_url: r.image_url,
+              brand: r.brand_slug ? { name: r.brand_name, slug: r.brand_slug } : null,
+              category: r.category_slug ? { name: r.category_name, slug: r.category_slug } : null,
+            }));
+          memoryCache.set('suggestions', cacheKey, ordered);
+          return ordered;
+        }
+      }
     }
 
     const tokens = sanitized.split(' ').filter(Boolean);

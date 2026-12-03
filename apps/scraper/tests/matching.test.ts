@@ -26,6 +26,10 @@ import {
   buildVariantName,
   buildNormalizedVariantName,
   extractSpecificModelCodes,
+  extractCanonicalModelCodes,
+  buildCanonicalSignature,
+  hasAcTonnageConflict,
+  extractColorSuffix,
   extractScreenSizeInches,
   hasScreenSizeConflict,
   hasAccessoryCategoryConflict,
@@ -666,6 +670,228 @@ async function runAsyncMatcherTests() {
   );
   assertEqual(s11Match.status, 'matched', 'Matcher 9A-5: Samsung S11 Ultra 12/256 Wifi matches 12GB 256GB variant');
   assertEqual(s11Match.product?.id, 'prod-s11u-256', 'Matcher 9A-5b: Resolves 12GB 256GB (NOT 512GB)');
+
+  // 6. Universal Canonical Engine (HSU-19HFAB cross-store & color/tonnage tolerance + Tier 2C + Tier 2E)
+  const hfabCodesAlFatah = extractCanonicalModelCodes('Haier 1.6 Ton Inverter Air Conditioner HSU-19HFAB T3', 'Haier');
+  const hfabCodesPriceOye = extractCanonicalModelCodes('Haier 1.5 Ton T3 Inverter (HSU-19HFAB/013WUSDC(W)-T3)', 'Haier');
+  const hfabCodesShophive = extractCanonicalModelCodes('Haier HSU-19HFAB T3 1.5 Ton Inverter Air Conditioner', 'Haier');
+  assert(
+    hfabCodesAlFatah.includes('hsu19hfab') && hfabCodesAlFatah.includes('19hfab'),
+    'Group I1a: Al-Fatah 1.6T extracts hsu19hfab + 19hfab'
+  );
+  assert(
+    hfabCodesPriceOye.includes('hsu19hfab') && hfabCodesPriceOye.includes('19hfab') && !hfabCodesPriceOye.includes('013wusdc'),
+    'Group I1b: PriceOye HSU-19HFAB/013WUSDC(W)-T3 strips revision noise & yields hsu19hfab + 19hfab'
+  );
+  assert(
+    hfabCodesShophive.includes('hsu19hfab') && hfabCodesShophive.includes('19hfab'),
+    'Group I1c: Shophive yields hsu19hfab + 19hfab'
+  );
+
+  const blacklistReject = extractCanonicalModelCodes('Haier 2160p 4K UHD QLED OLED LED TV 120Hz 60Hz 100W 65W 3D 5G 2025 2026 DC T3 WiFi 128GB 500ml');
+  assertEqual(blacklistReject.length, 0, 'Group I1d: Generic specs (2160p, 4k, uhd, 120hz, 100w, t3, dc, wifi, etc.) rejected');
+
+  const sig1 = buildCanonicalSignature('Haier 1.5 Ton T3 Inverter HSU-19HFAB', 'Haier');
+  const sig2 = buildCanonicalSignature('Haier HSU-19HFAB T3 1.5 Ton Inverter Air Conditioner', 'Haier');
+  assertEqual(sig1.signature, sig2.signature, 'Group I2: Filler-agnostic sorted canonical signature matches');
+  assert(!hasAcTonnageConflict('Haier 1.6 Ton HSU-19HFAB', 'Haier 1.5 Ton HSU-19HFAB', true), 'Group I3a: Exact AC model tolerates 1.5T vs 1.6T');
+  assert(hasAcTonnageConflict('Haier 1.0 Ton AC', 'Haier 1.5 Ton AC', false), 'Group I3b: Different tonnage without model match conflicts');
+  assertEqual(extractColorSuffix('Haier 1.5 Ton T3 Inverter (HSU-19HFAB/013WUSDC(W)-T3)'), 'White', 'Group I4: Extracts (W) -> White');
+
+  const prodHfabShophive: Product = {
+    id: 'prod-19hfab-canon',
+    name: 'Haier HSU-19HFAB T3 1.5 Ton Inverter Air Conditioner',
+    slug: 'haier-hsu-19hfab-t3-15-ton-inverter-air-conditioner',
+    brand_id: 'brand-haier',
+    category_id: 'cat-acs',
+    description: null,
+    image_url: null,
+    created_at: '2026-01-01',
+    updated_at: '2026-01-01',
+    normalized_name: normalizeProductName('Haier HSU-19HFAB T3 1.5 Ton Inverter Air Conditioner'),
+  };
+  const prodLoreal: Product = {
+    id: 'prod-loreal-shampoo',
+    name: "L'Oreal Paris Elseve Total Repair 5 Shampoo 360ml",
+    slug: 'loreal-elseve-total-repair-5-shampoo-360ml',
+    brand_id: 'brand-loreal',
+    category_id: 'cat-beauty',
+    description: null,
+    image_url: null,
+    created_at: '2026-01-01',
+    updated_at: '2026-01-01',
+    normalized_name: normalizeProductName("L'Oreal Paris Elseve Total Repair 5 Shampoo 360ml"),
+  };
+  catalogProducts.push(prodHfabShophive, prodLoreal);
+  catalogVariants.push(
+    {
+      id: 'var-19hfab-canon',
+      product_id: 'prod-19hfab-canon',
+      name: 'Default',
+      ram_gb: null,
+      storage_gb: null,
+      color: null,
+      model_number: null,
+      gtin: null,
+      normalized_name: 'default',
+      source_identifier: null,
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+    },
+    {
+      id: 'var-loreal-shampoo',
+      product_id: 'prod-loreal-shampoo',
+      name: 'Default',
+      ram_gb: null,
+      storage_gb: null,
+      color: null,
+      model_number: null,
+      gtin: null,
+      normalized_name: 'default',
+      source_identifier: null,
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+    }
+  );
+  brandRows.set('haier', { id: 'brand-haier', name: 'Haier', slug: 'haier', normalized_name: 'haier', logo_url: null, created_at: '' });
+  brandRows.set("l'oreal", { id: 'brand-loreal', name: "L'Oreal", slug: 'loreal', normalized_name: "l'oreal", logo_url: null, created_at: '' });
+  brandRows.set('loreal', { id: 'brand-loreal', name: "L'Oreal", slug: 'loreal', normalized_name: "l'oreal", logo_url: null, created_at: '' });
+
+  // Matcher I5: Al-Fatah 1.6 Ton HSU-19HFAB -> prod-19hfab-canon
+  const hfabAf = await matcher.match(
+    {
+      storeSlug: 'al-fatah',
+      sourceUrl: 'https://www.alfatah.com.pk/product/haier-1-6-ton-inverter-air-conditioner-hsu-19hfab-t3/',
+      sourceIdentifier: 'af-19hfab',
+      sourceIdentifierType: 'sku',
+      name: 'Haier 1.6 Ton Inverter Air Conditioner HSU-19HFAB T3',
+      brand: 'Haier',
+      modelNumber: null,
+      sku: null,
+      gtin: null,
+      description: null,
+      imageUrl: null,
+      price: 153999,
+      originalPrice: null,
+      discountPercent: null,
+      shippingFee: 0,
+      inStock: true,
+      stockCount: null,
+      ramGb: null,
+      storageGb: null,
+      color: null,
+    },
+    'store-alfatah'
+  );
+  assertEqual(hfabAf.status, 'matched', 'Matcher 9A-6a: Al-Fatah 1.6T HSU-19HFAB matches 1.5T canonical product');
+  assertEqual(hfabAf.product?.id, 'prod-19hfab-canon', 'Matcher 9A-6b: Resolves prod-19hfab-canon');
+
+  // Matcher I6: PriceOye (HSU-19HFAB/013WUSDC(W)-T3) -> SAME prod-19hfab-canon
+  const hfabPoW = await matcher.match(
+    {
+      storeSlug: 'priceoye',
+      sourceUrl: 'https://priceoye.pk/ac/haier/haier-1-5-ton-t3-inverter-hsu-19hfab-013wusdc-w-t3',
+      sourceIdentifier: 'po-19hfab-w',
+      sourceIdentifierType: 'url_slug',
+      name: 'Haier 1.5 Ton T3 Inverter (HSU-19HFAB/013WUSDC(W)-T3)',
+      brand: 'Haier',
+      modelNumber: null,
+      sku: null,
+      gtin: null,
+      description: null,
+      imageUrl: null,
+      price: 167000,
+      originalPrice: null,
+      discountPercent: null,
+      shippingFee: 0,
+      inStock: true,
+      stockCount: null,
+      ramGb: null,
+      storageGb: null,
+      color: null,
+    },
+    'store-priceoye'
+  );
+  assertEqual(hfabPoW.status, 'matched', 'Matcher 9A-7a: PriceOye HSU-19HFAB/013WUSDC(W)-T3 matches canonical product');
+  assertEqual(hfabPoW.product?.id, 'prod-19hfab-canon', 'Matcher 9A-7b: Same prod-19hfab-canon');
+
+  // Matcher I7: Exact Normalized Title Tier 2C stops exact duplicates
+  const exactDupMatch = await matcher.match(
+    {
+      storeSlug: 'al-fatah',
+      sourceUrl: 'https://www.alfatah.com.pk/product/haier-hsu-19hfab-dup/',
+      sourceIdentifier: 'af-19hfab-dup',
+      sourceIdentifierType: 'sku',
+      name: 'Haier HSU-19HFAB T3 1.5 Ton Inverter Air Conditioner',
+      brand: 'Haier',
+      modelNumber: null,
+      sku: null,
+      gtin: null,
+      description: null,
+      imageUrl: null,
+      price: 153999,
+      originalPrice: null,
+      discountPercent: null,
+      shippingFee: 0,
+      inStock: true,
+      stockCount: null,
+      ramGb: null,
+      storageGb: null,
+      color: null,
+    },
+    'store-alfatah'
+  );
+  assertEqual(exactDupMatch.status, 'matched', 'Matcher 9A-8a: Identical title hits Tier 2C exact_normalized_title');
+  assertEqual(exactDupMatch.method, 'exact_normalized_title', 'Matcher 9A-8b: Method is exact_normalized_title');
+
+  // Matcher I8: Tier 2E Brand + Sorted Core Token Set Match (cosmetics without model codes)
+  const lorealMatch = await matcher.match(
+    {
+      storeSlug: 'naheed',
+      sourceUrl: 'https://www.naheed.pk/loreal-elseve-total-repair-5-shampoo-360ml',
+      sourceIdentifier: 'nah-loreal-360',
+      sourceIdentifierType: 'sku',
+      name: "L'Oreal Total Repair 5 Elseve Shampoo, Paris, 360ml",
+      brand: "L'Oreal",
+      modelNumber: null,
+      sku: null,
+      gtin: null,
+      description: null,
+      imageUrl: null,
+      price: 1450,
+      originalPrice: null,
+      discountPercent: null,
+      shippingFee: 0,
+      inStock: true,
+      stockCount: null,
+      ramGb: null,
+      storageGb: null,
+      color: null,
+    },
+    'store-naheed'
+  );
+  assertEqual(lorealMatch.status, 'matched', 'Matcher 9A-9a: Shuffled token perfume/shampoo matches via Tier 2E');
+  assertEqual(lorealMatch.method, 'brand_sorted_tokens', 'Matcher 9A-9b: Method is brand_sorted_tokens');
+
+  // Group J: False-Positive Guard Regression Tests
+  assertEqual(extractCanonicalModelCodes('Paramount Kahani Silsila Level-2: Makra Or Makhi', 'Paramount').includes('level2'), false, 'Group J1: Book Level-2 rejected as model code');
+  assertEqual(isConflictingProductFamily('UGreen 30W Power Extension', 'UGreen 65W Charging Station'), true, 'Group J2: Charger wattage 30W vs 65W conflicts');
+  assertEqual(isConflictingProductFamily('Oraimo Charger Kit USB-Lightning (OCW-1111E+L53)', 'Oraimo OCW-1111E+C53 Charger USB-C'), true, 'Group J3: USB-Lightning vs USB-C conflicts');
+  assertEqual(isConflictingProductFamily("Victoria's Secret Bombshell EDP 100ml", "Victoria's Secret Bombshell Escape EDP 100ml"), true, 'Group J4: Fragrance flanker Escape conflicts');
+  assertEqual(isConflictingProductFamily('Dawlance 18 CFT Refrigerator 9199', 'Dawlance 20 CFT Refrigerator 9199'), true, 'Group J5: Refrigerator 18 CFT vs 20 CFT conflicts');
+  assertEqual(buildCanonicalSignature('Oppo Find N', 'Oppo').signature !== buildCanonicalSignature('Oppo Find X', 'Oppo').signature, true, 'Group J6: Single-letter model codes Oppo Find N vs X stay distinct');
+  assertEqual(extractCanonicalModelCodes('Cabletime OTG Adapter USB-A To USB-C 5Gbps CP77G', 'Cabletime').includes('5gbps'), false, 'Group J7: 5Gbps speed rating rejected as model code');
+  assertEqual(buildCanonicalSignature('Infinix Smart 6 HD', 'Infinix').signature !== buildCanonicalSignature('Infinix Smart 6', 'Infinix').signature, true, 'Group J8: Infinix Smart 6 HD vs Smart 6 stay distinct');
+  assertEqual(extractCanonicalModelCodes("Basix Women's Loungewear 2-Piece Set", 'Basix').includes('2piece'), false, 'Group J9: 2-Piece rejected as model code');
+  assertEqual(isConflictingProductFamily('Samsung Q70T 3.1.2 Channel Home Theater Cinema Package', 'Samsung 55 Inch 4K UHD Smart QLED TV (Q70T)'), true, 'Group J10: Home Theater Q70T vs QLED TV Q70T conflicts');
+  assertEqual(isConflictingProductFamily('HP OMNIBOOK 14 FP0023DX Core 7 150U (16GB-512GB)', 'HP Victus 15-FA2209TX Ci7 14650HX (16GB-512GB SSD)'), true, 'Group J11: HP OmniBook vs HP Victus laptop subseries conflict');
+  assertEqual(extractCanonicalModelCodes('UGreen CAT 8 RJ45 LAN Cable 1.5m (80431)', 'UGreen').includes('rj45'), false, 'Group J12: RJ45 connector standard rejected as model code');
+  assertEqual(extractCanonicalModelCodes('Lenovo IdeaPad Slim 3 15IRH10 i5-13420H (16GB-512GB)', 'Lenovo').some((c) => c === '16gb512gb' || c === 'i513420h'), false, 'Group J13: Glued 16GB-512GB and CPU codes rejected as model codes');
+  assertEqual(extractCanonicalModelCodes('BLS Caprina Wireless Cotton Bra, Color1', 'BLS').includes('color1'), false, 'Group J14: Fashion color1 tag rejected as model code');
+  assertEqual(isConflictingProductFamily('Apple MacBook Pro 14 MGDR4 M5 Pro', 'Apple MacBook Pro 16 MGE64 M5 Pro'), true, 'Group J15: MacBook Pro 14 vs 16 screen size conflicts');
+  assertEqual(isConflictingProductFamily('Lacoste L.12.12 Ladies Eau De Parfum', 'Lacoste L.12.12 Silver Grey Eau De Parfum For Men'), true, 'Group J16: Ladies vs For Men fragrance conflicts');
+  assertEqual(isConflictingProductFamily('More & More Hotpot EB9135 Small', 'More & More Hotpot EB9135 Large'), true, 'Group J17: Small vs Large physical size conflicts');
+  assertEqual(extractCanonicalModelCodes('UGreen Ergonomic Wireless Mouse, 4000DPI, Black, 90395', 'UGreen').includes('4000dpi'), false, 'Group J18: 4000DPI sensitivity rejected as model code');
 }
 
 runAsyncMatcherTests().then(() => {

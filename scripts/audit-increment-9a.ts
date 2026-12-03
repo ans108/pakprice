@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
-import { extractPackAndSizeSpec, extractScreenSizeInches } from '@pakprice/shared';
+import { extractPackAndSizeSpec, extractScreenSizeInches, normalizeProductName } from '@pakprice/shared';
 import { measureDbStorage } from '../apps/scraper/src/scripts/crawl-checkpoint';
 import { USER_AGENT, sleep } from './lib/ingest-helpers';
 
@@ -48,6 +48,7 @@ async function main() {
     ['Telemart 9A Report', 'apps/scraper/.crawl-state/9a-telemart-report.json'],
     ['Naheed 9A Report', 'apps/scraper/.crawl-state/9a-naheed-report.json'],
     ['Phase 3 Dedupe Report', 'apps/scraper/.crawl-state/9a-dedupe-report.json'],
+    ['Global Dedupe 9A Report', 'apps/scraper/.crawl-state/9a-global-dedupe-report.json'],
   ]) {
     const p = path.resolve(process.cwd(), file);
     if (fs.existsSync(p)) {
@@ -111,6 +112,38 @@ async function main() {
   const bloatedDescriptions = activeProducts.filter(
     (p) => p.description && (String(p.description).length > 500 || /<\/?[a-z][\s\S]*>/i.test(String(p.description)))
   );
+  const activeVarsByProd = new Map<string, any[]>();
+  for (const v of activeVariants) {
+    if (!activeVarsByProd.has(v.product_id)) activeVarsByProd.set(v.product_id, []);
+    activeVarsByProd.get(v.product_id)!.push(v);
+  }
+  const dupGroupsByKey = new Map<string, any[]>();
+  for (const p of activeProducts) {
+    const norm = normalizeProductName(p.name);
+    if (!norm) continue;
+    const pVars = activeVarsByProd.get(p.id) || [];
+    const specKey =
+      pVars.length === 1 && (pVars[0].ram_gb != null || pVars[0].storage_gb != null)
+        ? `${pVars[0].ram_gb ?? '*'}:${pVars[0].storage_gb ?? '*'}`
+        : 'default';
+    const k = `${p.brand_id || 'null'}::${norm}::${specKey}`;
+    if (!dupGroupsByKey.has(k)) dupGroupsByKey.set(k, []);
+    dupGroupsByKey.get(k)!.push(p);
+  }
+  let exactBrandNormSameSpecDups = 0;
+  let priceGapProtectedDups = 0;
+  for (const list of dupGroupsByKey.values()) {
+    if (list.length <= 1) continue;
+    const allPrices = list
+      .flatMap((p) => (productPricesMap.get(p.id) || []).map((x: any) => Number(x.price)))
+      .filter((n) => n > 0);
+    const ratio = allPrices.length >= 2 ? Math.max(...allPrices) / Math.min(...allPrices) : 1;
+    if (ratio > 3.5) {
+      priceGapProtectedDups++;
+    } else {
+      exactBrandNormSameSpecDups++;
+    }
+  }
 
   let alFatahNaheedOverlap = 0;
   let shophiveAlFatahOverlap = 0;
@@ -149,6 +182,7 @@ async function main() {
   console.log(`  Active Products w/ 0 Offers   : ${activeProdsZeroOffers.length} (MUST BE 0)`);
   console.log(`  Active Variants w/ 0 Offers   : ${activeVarsZeroOffers.length} (MUST BE 0)`);
   console.log(`  Active Uncategorized Products : ${uncategorizedActive.length} (MUST BE 0)`);
+  console.log(`  Exact Duplicate Active Groups : ${exactBrandNormSameSpecDups} (MUST BE 0; ${priceGapProtectedDups} >3.5x price-gap protected)`);
   console.log(`  Invalid/Null Offer URLs       : ${badUrlPrices.length} (MUST BE 0)`);
   console.log(`  Oversized/HTML Descriptions   : ${bloatedDescriptions.length}`);
 
@@ -169,9 +203,26 @@ async function main() {
 
   // User-Reported Cases & Model-Code Search Verification
   console.log('\nUser-Reported Cases & Search RPC Checks:');
+  let case19hfabOk = false;
   let case43s80Ok = false;
   let case43s51kOk = false;
   let caseTabS11Ok = false;
+
+  const p19hfab = activeProducts.filter((p) => /19hfab/i.test(p.name));
+  console.log(`  [Case 0: 19hfab] DB matches (${p19hfab.length}):`);
+  for (const p of p19hfab) {
+    const slugs = Array.from(productSlugSets.get(p.id) || []);
+    const prList = (productPricesMap.get(p.id) || []).map((x) => `${x.storeSlug}:Rs${x.price}`);
+    if (
+      p19hfab.length === 1 &&
+      slugs.includes('al-fatah') &&
+      slugs.includes('shophive') &&
+      slugs.includes('priceoye')
+    ) {
+      case19hfabOk = true;
+    }
+    console.log(`    - ${p.name} [${slugs.join(', ')}] -> ${prList.join(' | ')}`);
+  }
 
   const p43s80 = activeProducts.filter((p) => /43s80|h43s80/i.test(p.name));
   console.log(`  [Case 1: 43s80] DB matches (${p43s80.length}):`);
@@ -206,8 +257,9 @@ async function main() {
   }
 
   let searchRpcErrCount = 0;
+  let search19hfabStores = 0;
   let searchTabS11Count = 0;
-  for (const q of ['43s80', '43s51k', 'tab s11 ultra', 'a08']) {
+  for (const q of ['19hfab', '43s80', '43s51k', 'tab s11 ultra', 'a08']) {
     const { data: rpcRows, error: rpcErr } = await supabase.rpc('search_products_fast', {
       p_query: q,
       p_store_slug: null,
@@ -222,6 +274,9 @@ async function main() {
       p_offset: 0,
     });
     if (rpcErr) searchRpcErrCount++;
+    if (q === '19hfab' && rpcRows?.length) {
+      search19hfabStores = productStoreSets.get(rpcRows[0].product_id)?.size || 0;
+    }
     if (q === 'tab s11 ultra') searchTabS11Count = rpcRows?.length || 0;
     const topNames = (rpcRows || []).map((r: any) => {
       const pr = productById.get(r.product_id);
@@ -292,14 +347,17 @@ async function main() {
     activeProdsZeroOffers.length === 0 &&
     activeVarsZeroOffers.length === 0 &&
     uncategorizedActive.length === 0 &&
+    exactBrandNormSameSpecDups === 0 &&
     badUrlPrices.length === 0 &&
     bloatedDescriptions.length === 0 &&
     p43s59kWrong.length === 0 &&
+    case19hfabOk &&
     case43s80Ok &&
     case43s51kOk &&
     caseTabS11Ok &&
     matViewSynced &&
     searchRpcErrCount === 0 &&
+    search19hfabStores >= 3 &&
     searchTabS11Count >= 2 &&
     storage.databaseMb < 435 &&
     spotFailures === 0;

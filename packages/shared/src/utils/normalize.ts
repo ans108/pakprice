@@ -508,7 +508,15 @@ const TIER_MODIFIERS = [
   'max', 'lite', 'mini', 'fe', 'se', 'neo', 'note',
 ] as const;
 
-const SUBSERIES_KEYWORDS = ['gtr', 'gts', 't-rex', 'bip', 'band', 'tank'];
+const SUBSERIES_KEYWORDS = [
+  'gtr', 'gts', 't-rex', 'bip', 'band', 'tank',
+  'victus', 'omnibook', 'pavilion', 'envy', 'spectre', 'elitebook', 'probook',
+  'thinkpad', 'ideapad', 'thinkbook', 'yoga', 'legion', 'loq',
+  'inspiron', 'latitude', 'vostro', 'xps', 'alienware',
+  'vivobook', 'zenbook', 'rog', 'tuf',
+  'aspire', 'nitro', 'predator', 'katana', 'cyborg', 'prestige',
+  'macbook air', 'macbook pro',
+];
 
 /**
  * Decode common HTML entities and numeric character references safely.
@@ -660,16 +668,22 @@ export function hasPackSizeConflict(nameA: string, nameB: string): boolean {
 }
 
 const GENERIC_ALPHANUM_UNIT_OR_SPEC_RE =
-  /^\d+(?:\.\d+)?(?:gb|tb|mb|kb|mah|wh|w|watt|watts|hz|khz|mhz|ghz|mp|px|p|k|ml|l|ltr|ltrs|litre|litres|liter|liters|g|gm|gms|gram|grams|kg|kgs|mg|mcg|iu|oz|floz|lb|lbs|mm|cm|m|in|inch|inches|ft|cft|ton|tons|btu|rpm|db|fps|v|volt|volts|a|amp|amps|hrs|hr|h|s|min|mins|pc|pcs|pk|pack|packs|sheets|x|st|nd|rd|th)$/i;
+  /^\d+(?:\.\d+)?(?:gb|tb|mb|kb|gbps|mbps|kbps|tbps|mah|wh|w|watt|watts|hz|khz|mhz|ghz|dpi|cpi|mp|px|p|k|ml|l|ltr|ltrs|litre|litres|liter|liters|g|gm|gms|gram|grams|kg|kgs|mg|mcg|iu|oz|floz|lb|lbs|mm|cm|m|in|inch|inches|ft|cft|ton|tons|btu|rpm|db|fps|v|va|vdc|vac|volt|volts|a|amp|amps|kpa|bar|psi|lpm|cfm|awg|hrs|hr|h|s|ms|ns|min|mins|pc|pcs|piece|pieces|pk|pack|packs|sheets|sheet|ply|caps|tabs|pin|pins|port|ports|slot|slots|core|cores|layer|layers|way|x|st|nd|rd|th)$/i;
 
 const GENERIC_ALPHANUM_WORDS = new Set([
   '1080p', '720p', '1440p', '2160p', '4k', '8k', '4kuhd', 'hdr10', 'hdr10plus',
-  '2g', '3g', '4g', '5g', 'wifi5', 'wifi6', 'wifi6e', 'wifi7',
+  '2g', '3g', '4g', '5g', '3d', 't3', 'dc', 'hd', 'fhd', 'uhd', 'qled', 'oled', 'led', 'wifi',
+  '2020', '2021', '2022', '2023', '2024', '2025', '2026', '2027',
+  '128gb', '256gb', '512gb', '1tb', '2tb', '64gb', '32gb', '16gb',
+  '500ml', '100ml', '200ml', '120hz', '60hz', '144hz', '240hz', '100w', '65w',
+  'wifi5', 'wifi6', 'wifi6e', 'wifi7',
   'bt5', 'bt50', 'bt51', 'bt52', 'bt53', 'bt54', 'usb2', 'usb3', 'usb4', 'usbc',
   'hdmi2', 'hdmi20', 'hdmi21', 'ddr3', 'ddr4', 'ddr5', 'lpddr4', 'lpddr5', 'lpddr5x',
   'gen1', 'gen2', 'gen3', 'gen4', 'gen5', 'series8', 'series9', 'series10', 'series11',
   '2in1', '3in1', '4in1', '5in1', '6in1', '7in1', '8in1', '9in1', '10in1', '11in1', '12in1',
-  'x86', 'x64', 'ps4', 'ps5', 'uv400', 'ph55', 'cat5', 'cat5e', 'cat6', 'cat6a', 'dot3', 'dot4',
+  'x86', 'x64', 'ps4', 'ps5', 'uv400', 'ph55', 'cat5', 'cat5e', 'cat6', 'cat6a', 'cat7', 'cat8',
+  'rj45', 'rj11', 'rs232', 'sata', 'nvme', 'pcie', 'typec', 'usba',
+  '150u', '125u', '155h', '125h', '185h', '255h', '275hx', 'dot3', 'dot4',
 ]);
 
 const ACCESSORY_NOUN_GROUPS: Array<{ label: string; pattern: RegExp }> = [
@@ -690,7 +704,9 @@ const ACCESSORY_NOUN_GROUPS: Array<{ label: string; pattern: RegExp }> = [
 export function extractScreenSizeInches(title: string): number | null {
   if (!title) return null;
   const s = title.toLowerCase().replace(/[″”]/g, '"').replace(/''/g, '"');
-  const m = s.match(/\b(\d{1,2}(?:\.\d{1,2})?)\s*(?:-?\s*inch(?:es)?|\s*in\b|\s*")/i);
+  const m =
+    s.match(/\b(\d{1,2}(?:\.\d{1,2})?)\s*(?:-?\s*inch(?:es)?|\s*in\b|\s*")/i) ||
+    s.match(/\b(?:macbook\s+(?:pro|air)|omnibook|vivobook|zenbook|ideapad|thinkpad|inspiron|victus)\s+(1[3-7])\b/i);
   if (!m) return null;
   const val = parseFloat(m[1]);
   if (!Number.isFinite(val) || val < 4 || val > 120) return null;
@@ -705,6 +721,57 @@ export function hasScreenSizeConflict(nameA: string, nameB: string): boolean {
   const sB = extractScreenSizeInches(nameB);
   if (sA === null || sB === null) return false;
   return Math.abs(sA - sB) > 0.25;
+}
+
+/**
+ * Extract air conditioner cooling tonnage (e.g. 1.0, 1.5, 1.6, 2.0) when present.
+ */
+export function extractAcTonnage(title: string): number | null {
+  if (!title) return null;
+  const m = title.toLowerCase().match(/\b(\d(?:\.\d{1,2})?)\s*[- ]?\s*tons?\b/i);
+  if (!m) return null;
+  const val = parseFloat(m[1]);
+  if (!Number.isFinite(val) || val < 0.5 || val > 10) return null;
+  return Math.round(val * 100) / 100;
+}
+
+/**
+ * Check AC tonnage compatibility. When exact AC model code matches identically
+ * (e.g., HSU-19HFAB at 1.5 Ton vs 1.6 Ton), tolerate minor <= 0.25 Ton marketing discrepancies.
+ */
+export function hasAcTonnageConflict(nameA: string, nameB: string, exactModelCodeMatch = false): boolean {
+  const tA = extractAcTonnage(nameA);
+  const tB = extractAcTonnage(nameB);
+  if (tA === null || tB === null) return false;
+  const diff = Math.abs(tA - tB);
+  return exactModelCodeMatch ? diff > 0.25 : diff > 0.05;
+}
+
+/**
+ * Extract explicit color hints from titles such as "(W)", "(Grey)", "Midnight Black".
+ */
+export function extractColorSuffix(title: string): string | null {
+  if (!title) return null;
+  const parenW = title.match(/\(\s*(w|b|k|g|s|blk|wht|gry|slv)\s*\)/i);
+  if (parenW) {
+    const map: Record<string, string> = {
+      w: 'White', wht: 'White',
+      b: 'Black', blk: 'Black', k: 'Black',
+      g: 'Grey', gry: 'Grey',
+      s: 'Silver', slv: 'Silver',
+    };
+    const resolved = map[parenW[1].toLowerCase()];
+    if (resolved) return resolved;
+  }
+  const explicit = title.match(
+    /\b(black|white|grey|gray|silver|gold|rose gold|blue|navy|green|red|pink|purple|brown|beige|titanium|graphite)\b/i
+  );
+  if (explicit) {
+    const raw = explicit[1].toLowerCase();
+    if (raw === 'gray') return 'Grey';
+    return raw.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  }
+  return null;
 }
 
 /**
@@ -726,35 +793,72 @@ export function hasAccessoryCategoryConflict(nameA: string, nameB: string): bool
   return true;
 }
 
+function isBlacklistedModelToken(tok: string): boolean {
+  if (tok.length < 4 || tok.length > 24) return true;
+  if (!/[a-z]/.test(tok) || !/\d/.test(tok)) return true;
+  if (GENERIC_ALPHANUM_UNIT_OR_SPEC_RE.test(tok)) return true;
+  if (GENERIC_ALPHANUM_WORDS.has(tok)) return true;
+  if (/^(?:\d+(?:gb|tb|mb|gm|ml|kg|w|hz))+$/i.test(tok)) return true;
+  if (
+    /^(?:spf|ipx?|wifi|bt|usb)\d+[a-z]*$/i.test(tok) ||
+    /^(?:level|grade|class|book|part|stage|step|unit|page|vol|volume|year|month|age|size|type|gen|series|edition|pack|set|chapter|colou?r|style|design|shade|item|sku|var|variant)\d+[a-z]?$/i.test(tok) ||
+    /^(?:m[1-6](?:pro|max|ultra)?|a1[4-9](?:pro|bionic)?|\d+cores?)$/i.test(tok) ||
+    /^(?:i[3579]\d{4,5}[a-z]{0,2}|1[0-5]\d{2,3}[a-z]{1,2}|rtx\d{4}[a-z]*|gtx\d{3,4}[a-z]*|rx\d{4}[a-z]*|ryzen\d|r[3579]\d{4}[a-z]*)$/i.test(tok)
+  ) {
+    return true;
+  }
+  if (/^\d+in\d+$/i.test(tok) || /^\d+x\d+(?:mm|cm|m|ml|g)?$/i.test(tok) || /^\d+(?:in|x|pcs?)\d*$/i.test(tok)) {
+    return true;
+  }
+  return false;
+}
+
 /**
- * Extract specific alphanumeric model codes (length >= 4, containing both letters and digits)
- * suitable for deterministic cross-store product linking while ignoring generic specs/units
- * (e.g. 1080p, 2025, 4k, 5g, 128gb, 500ml, spf50).
+ * Extract canonical base manufacturer model codes (plus core stem tokens like "19hfab"
+ * from "HSU-19HFAB/013WUSDC(W)-T3") while ignoring board-revision suffixes, resolutions,
+ * capacities, years, and display descriptors.
  */
-export function extractSpecificModelCodes(title: string): string[] {
+export function extractCanonicalModelCodes(title: string, brand?: string | null): string[] {
   if (!title) return [];
-  const lower = title
-    .toLowerCase()
-    .replace(/[()[\],/\\|]+/g, ' ')
-    .replace(/([a-z0-9]+)-([a-z0-9]+)(?:-([a-z0-9]+))?(?:-([a-z0-9]+))?/g, (_, p1, p2, p3, p4) => {
-      const joined = `${p1}${p2}${p3 || ''}${p4 || ''}`;
-      return `${joined} ${p1} ${p2}${p3 ? ` ${p3}` : ''}${p4 ? ` ${p4}` : ''}`;
-    });
-
   const found = new Set<string>();
-  const tokens = lower.split(/\s+/).filter(Boolean);
+  const brandClean = brand ? brand.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
 
-  for (const rawTok of tokens) {
-    const tok = rawTok.replace(/[^a-z0-9]/g, '');
-    if (tok.length < 4 || tok.length > 24) continue;
-    if (!/[a-z]/.test(tok) || !/\d/.test(tok)) continue;
-    if (GENERIC_ALPHANUM_UNIT_OR_SPEC_RE.test(tok)) continue;
-    if (GENERIC_ALPHANUM_WORDS.has(tok)) continue;
-    if (/^spf\d+/i.test(tok) || /^ipx?\d+[a-z]*$/i.test(tok) || /^wifi\d+/i.test(tok) || /^bt\d+/i.test(tok)) {
-      continue;
+  // Strip slash-attached compressor/PCB revision suffixes after base model code (e.g. HSU-19HFAB/013WUSDC -> HSU-19HFAB)
+  const cleaned = title
+    .toLowerCase()
+    .replace(/([a-z]{2,5}-\d{2,}[a-z0-9]*)\s*\/\s*[0-9a-z()_-]+/gi, '$1')
+    .replace(/[()[\]/\\,_\s]+/g, ' ');
+
+  const rawTokens = cleaned.split(/\s+/).filter(Boolean);
+  for (const seg of rawTokens) {
+    const parts = seg.split('-').filter((p) => p && !['t3', 'dc', 'w', 'b', 'blk', 'wht', 'grey', 'gray'].includes(p));
+    if (parts.length === 0) continue;
+
+    if (parts.length > 1) {
+      // Progressive compact join: HSU-19HFAB -> hsu19hfab; TAC-24T3-Pro-C2 -> tac24t3proc2
+      const joined = parts.join('').replace(/[^a-z0-9]/g, '');
+      if (!isBlacklistedModelToken(joined)) {
+        found.add(joined);
+      }
+      // Emit clean alpha-prefix stripped stem when tail is strong (>=5 chars with letter+digit, e.g. hsu-19hfab -> 19hfab, wf-1000xm5 -> 1000xm5, sm-a075f -> a075f)
+      if (/^[a-z]{2,5}$/.test(parts[0]) && parts.length >= 2) {
+        const stem = parts.slice(1).join('').replace(/[^a-z0-9]/g, '');
+        if (stem.length >= 5 && !isBlacklistedModelToken(stem)) {
+          found.add(stem);
+        }
+      }
+    } else {
+      const tok = parts[0].replace(/[^a-z0-9]/g, '');
+      if (tok === brandClean) continue;
+      if (!isBlacklistedModelToken(tok)) {
+        found.add(tok);
+        // Handle fused hyphenless AC/Samsung codes like "hsu19hfab" -> also add core stem "19hfab"
+        const fusedMatch = tok.match(/^(?:hsu|hwm|gs|es|cs|dw|hrf|sm)(\d{2,}[a-z]{2,}\d*)$/);
+        if (fusedMatch && fusedMatch[1].length >= 5 && !isBlacklistedModelToken(fusedMatch[1])) {
+          found.add(fusedMatch[1]);
+        }
+      }
     }
-    if (/^\d+x\d+(?:mm|cm|m|ml|g)?$/i.test(tok) || /^\d+(?:in|x)\d+$/i.test(tok)) continue;
-    found.add(tok);
   }
 
   // Fold compact series+tier pairs (e.g. "S11 Ultra" -> "s11ultra", "S9 FE" -> "s9fe")
@@ -765,12 +869,86 @@ export function extractSpecificModelCodes(title: string): string[] {
   ];
   for (const m of seriesTierMatches) {
     const code = `${m[1]}${m[2].replace(/\s+/g, '')}`.toLowerCase();
-    if (code.length >= 4 && /[a-z]/.test(code) && /\d/.test(code)) {
+    if (!isBlacklistedModelToken(code)) {
       found.add(code);
     }
   }
 
   return Array.from(found);
+}
+
+/**
+ * Backward-compatible alias used across matching & indexing.
+ */
+export function extractSpecificModelCodes(title: string, brand?: string | null): string[] {
+  return extractCanonicalModelCodes(title, brand);
+}
+
+const CANONICAL_FILLER_PHRASES = [
+  /\bwith\s+official\s+(?:brand\s+)?warranty\b/gi,
+  /\bofficial\s+(?:brand\s+)?warranty\b/gi,
+  /\b(?:1|2)\s*years?\s+(?:official\s+)?warranty\b/gi,
+  /\bwith\s+free\s+shipping\b/gi,
+  /\bfree\s+shipping\b/gi,
+  /\bprice\s+in\s+pakistan\b/gi,
+  /\bpta\s+approved\b/gi,
+  /\bnon[\s-]?pta\b/gi,
+  /\b100%\s*original\b/gi,
+  /\bair\s+conditioner\b/gi,
+  /\bwashing\s+machine\b/gi,
+];
+
+const CANONICAL_STOPWORDS = new Set([
+  'with', 'for', 'and', 'the', 'of', 'in', 'by', 'on', 'to', 'a', 'an', 'or', 'from',
+  'smart', 'fhd', 'uhd', '4k', '8k', 'inches', 'inch', 'led', 'tv', 'qled', 'oled',
+  'inverter', 'split', 't3', 'dc', 'original', '100', 'new', 'latest', 'model', 'official',
+  'warranty', 'edition', 'series', 'dual', 'sim', 'pin', 'pack', 'best', 'quality', 'genuine',
+  'pakistan', 'ac',
+]);
+
+/**
+ * Build a filler-word and word-order agnostic canonical fingerprint for deduplicating
+ * retailer titles regardless of marketing token shuffling.
+ */
+export function buildCanonicalSignature(
+  title: string,
+  brand?: string | null,
+  _category?: string | null
+): { signature: string; coreTokens: string[] } {
+  let s = decodeHtmlEntities(title || '').toLowerCase();
+  for (const pat of CANONICAL_FILLER_PHRASES) {
+    s = s.replace(pat, ' ');
+  }
+  s = s
+    .replace(/([a-z]{2,5}-\d{2,}[a-z0-9]*)\s*\/\s*[0-9a-z()_-]+/gi, '$1')
+    .replace(/[″”]/g, '"')
+    .replace(/\b(\d{1,2}(?:\.\d{1,2})?)\s*(?:-?\s*inch(?:es)?|")/gi, '$1in')
+    .replace(/\b(\d(?:\.\d{1,2})?)\s*tons?\b/gi, '$1ton')
+    .replace(/\b(\d+(?:\.\d+)?)\s*(?:gms?|grams?)\b/gi, '$1g')
+    .replace(/\b(\d+(?:\.\d+)?)\s*(?:ltrs?|liters?|litres?)\b/gi, '$1l')
+    .replace(/\b(\d+)\s*(ml|gb|tb|mah|hz|w)\b/gi, '$1$2')
+    .replace(/\bsmart[\s-]watch\b/gi, 'smartwatch')
+    .replace(/\bpower\s*bank\b/gi, 'powerbank')
+    .replace(/([a-z0-9])-([a-z0-9])/gi, '$1$2')
+    .replace(/[^a-z0-9.+]+/g, ' ')
+    .trim();
+
+  const tokenSet = new Set<string>();
+  if (brand && brand.trim()) {
+    for (const bt of brand.toLowerCase().split(/\s+/)) {
+      const c = bt.replace(/[^a-z0-9]/g, '');
+      if (c && !CANONICAL_STOPWORDS.has(c)) tokenSet.add(c);
+    }
+  }
+  for (const raw of s.split(/\s+/)) {
+    const clean = raw.replace(/^\.+|\.+$/g, '');
+    if (!clean) continue;
+    if (CANONICAL_STOPWORDS.has(clean)) continue;
+    tokenSet.add(clean);
+  }
+
+  const coreTokens = Array.from(tokenSet).sort();
+  return { signature: coreTokens.join(' '), coreTokens };
 }
 
 /**
@@ -796,13 +974,80 @@ export function isConflictingProductFamily(nameA: string, nameB: string): boolea
   // Screen size (inches) isolation (43" vs 55")
   if (hasScreenSizeConflict(a, b)) return true;
 
+  // Refrigerator / freezer cubic-feet capacity isolation (18 CFT vs 20 CFT)
+  const cftA = a.match(/\b(\d{1,2}(?:\.\d+)?)\s*(?:cft|cu\.?\s*ft)\b/i);
+  const cftB = b.match(/\b(\d{1,2}(?:\.\d+)?)\s*(?:cft|cu\.?\s*ft)\b/i);
+  if (cftA && cftB && Math.abs(parseFloat(cftA[1]) - parseFloat(cftB[1])) >= 0.5) {
+    return true;
+  }
+
+  // Soundbar / Home Theater audio system vs Television isolation (e.g. Samsung Q70T Soundbar vs Q70T QLED TV)
+  const audioRe = /\b(?:sound\s*bar|home\s*theat(?:er|re)|subwoofer|\d\.\d(?:\.\d)?\s*channel)\b/i;
+  const tvRe = /\b(?:qled|oled|uhd|fhd|smart|led|android|google)\s+tv\b|\btelevision\b/i;
+  if ((audioRe.test(a) && tvRe.test(b)) || (audioRe.test(b) && tvRe.test(a))) {
+    return true;
+  }
+
   // Accessory vs standalone device isolation
   if (hasAccessoryCategoryConflict(a, b)) return true;
+
+  // Men vs Women fragrance/apparel isolation
+  const isMen = (s: string) => /\b(?:for\s+men|pour\s+homme|mens|men's)\b/i.test(s);
+  const isWomen = (s: string) => /\b(?:for\s+women|pour\s+femme|ladies|womens|women's)\b/i.test(s);
+  if ((isMen(a) && isWomen(b)) || (isWomen(a) && isMen(b))) return true;
+
+  // Explicit physical size-word isolation (Small vs Medium vs Large vs XL)
+  const szA = a.match(/\b(small|medium|large|x-?large|xxl|xl)\b/i)?.[1].toLowerCase().replace('-', '');
+  const szB = b.match(/\b(small|medium|large|x-?large|xxl|xl)\b/i)?.[1].toLowerCase().replace('-', '');
+  if (szA && szB && szA !== szB) return true;
+
+  // Printer ink / toner cartridge color isolation (Cyan vs Magenta vs Yellow)
+  if (/\b(?:ink|toner|cartridge|officejet|deskjet|laserjet|pixma|ecotank)\b/i.test(`${a} ${b}`)) {
+    const inkA = a.match(/\b(cyan|magenta|yellow|black|tri-?colou?r)\b/i)?.[1].toLowerCase();
+    const inkB = b.match(/\b(cyan|magenta|yellow|black|tri-?colou?r)\b/i)?.[1].toLowerCase();
+    if ((inkA || inkB) && inkA !== inkB) return true;
+  }
 
   // Multi-in-1 hub / appliance conflict (e.g. 6-in-1 vs 11-in-1)
   const in1A = a.match(/\b(\d+)\s*[-\s]?in\s*[-\s]?1\b/i);
   const in1B = b.match(/\b(\d+)\s*[-\s]?in\s*[-\s]?1\b/i);
   if (in1A && in1B && in1A[1] !== in1B[1]) return true;
+
+  // USB connector conflict on chargers/cables (Lightning vs USB-C / Micro USB)
+  const connA = a.match(/\b(lightning|type[\s-]?c|usb[\s-]?c|micro[\s-]?usb)\b/i)?.[1].toLowerCase().replace(/[\s-]+/g, '-');
+  const connB = b.match(/\b(lightning|type[\s-]?c|usb[\s-]?c|micro[\s-]?usb)\b/i)?.[1].toLowerCase().replace(/[\s-]+/g, '-');
+  const normConn = (c?: string) => (c === 'usb-c' ? 'type-c' : c);
+  if ((connA && !connB) || (!connA && connB) || (connA && connB && normConn(connA) !== normConn(connB))) {
+    return true;
+  }
+
+  // Explicit charger/appliance wattage isolation (e.g. 30W vs 65W, 20W vs 45W)
+  const wA = a.match(/\b(\d{2,4})\s*w(?:atts?)?\b/i);
+  const wB = b.match(/\b(\d{2,4})\s*w(?:atts?)?\b/i);
+  if (wA && wB) {
+    const valA = parseInt(wA[1], 10);
+    const valB = parseInt(wB[1], 10);
+    if (valA > 0 && valB > 0 && Math.max(valA, valB) / Math.min(valA, valB) > 1.25) return true;
+  }
+
+  // Fragrance concentration isolation (EDP vs EDT vs EDC vs Parfum Extrait)
+  const conc = (s: string): string | null => {
+    if (/\b(?:eau\s+de\s+parfum|edp)\b/i.test(s)) return 'edp';
+    if (/\b(?:eau\s+de\s+toilette|edt)\b/i.test(s)) return 'edt';
+    if (/\b(?:eau\s+de\s+cologne|edc)\b/i.test(s)) return 'edc';
+    if (/\b(?:extrait|parfum)\b/i.test(s)) return 'parfum';
+    return null;
+  };
+  const cA = conc(a);
+  const cB = conc(b);
+  if (cA && cB && cA !== cB) return true;
+
+  // Fragrance / FMCG variant flankers (intense, elixir, extreme, absolu, escape, infinite, noir, skincare)
+  for (const fk of ['intense', 'elixir', 'extreme', 'absolu', 'escape', 'infinite', 'noir', 'skincare']) {
+    const hasA = new RegExp(`\\b${fk}\\b`, 'i').test(a);
+    const hasB = new RegExp(`\\b${fk}\\b`, 'i').test(b);
+    if (hasA !== hasB) return true;
+  }
 
   // Roman numeral / generation marker isolation (e.g. Nikon Z6 vs Nikon Z6 II)
   const extractGenMarker = (s: string) => {
@@ -812,14 +1057,17 @@ export function isConflictingProductFamily(nameA: string, nameB: string): boolea
   if (extractGenMarker(a) !== extractGenMarker(b)) return true;
 
   // Specific alphanumeric model-code isolation when both titles specify distinct codes (e.g. 43s51k vs 43s59k)
-  const codesA = extractSpecificModelCodes(a);
-  const codesB = extractSpecificModelCodes(b);
+  const codesA = extractCanonicalModelCodes(a);
+  const codesB = extractCanonicalModelCodes(b);
   let hasExactSpecificModelCodeOverlap = false;
   if (codesA.length > 0 && codesB.length > 0) {
     const setB = new Set(codesB);
     hasExactSpecificModelCodeOverlap = codesA.some((c) => setB.has(c));
     if (!hasExactSpecificModelCodeOverlap) return true;
   }
+
+  // AC tonnage isolation: allow minor 1.5T vs 1.6T discrepancy ONLY when exact AC model code matches identically
+  if (hasAcTonnageConflict(a, b, hasExactSpecificModelCodeOverlap)) return true;
 
   const getTiers = (name: string): string[] => {
     const found: string[] = [];

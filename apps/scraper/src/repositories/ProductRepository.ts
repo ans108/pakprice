@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { scraperConfig } from '../config/scraperConfig';
-import { Product, ProductVariant, BrandWithNormalized, Category, normalizeProductName, specsCompatible, extractSpecificModelCodes } from '@pakprice/shared';
+import { Product, ProductVariant, BrandWithNormalized, Category, normalizeProductName, specsCompatible, extractCanonicalModelCodes, buildCanonicalSignature } from '@pakprice/shared';
 
 const supabase = createClient(scraperConfig.supabaseUrl, scraperConfig.supabaseServiceKey);
 
@@ -309,10 +309,11 @@ export class ProductRepository {
   ): Promise<Product[]> {
     const sanitizeToken = (t: string) => t.replace(/[,()*%]/g, '').trim();
     const rawTokens = normalizedName.split(' ').map(sanitizeToken).filter(Boolean);
-    const modelCodes = extractSpecificModelCodes(normalizedName);
+    const modelCodes = extractCanonicalModelCodes(normalizedName);
+    const sigTokens = buildCanonicalSignature(normalizedName).coreTokens;
     const first3Words = rawTokens.slice(0, 3).join('%');
     const firstWord = rawTokens[0] || '';
-    const modelTokens = Array.from(new Set([...modelCodes, ...rawTokens.filter((t) => /\d/.test(t))]));
+    const modelTokens = Array.from(new Set([...modelCodes, ...sigTokens.slice(0, 4), ...rawTokens.filter((t) => /\d/.test(t))]));
 
     const buildBaseQuery = () => {
       let q = supabase.from('products').select('*');

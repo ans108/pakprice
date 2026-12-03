@@ -8,7 +8,8 @@ import {
   isConflictingProductFamily,
   hasPackSizeConflict,
   specsCompatible,
-  extractSpecificModelCodes,
+  extractCanonicalModelCodes,
+  buildCanonicalSignature,
 } from '@pakprice/shared';
 import { Product, ProductVariant, MatchResult, MatchCandidate, MatchMethod } from '@pakprice/shared';
 import { logger } from '../scrapers/base/BaseScraper';
@@ -95,6 +96,16 @@ export class ProductMatcher {
     }
 
     const normalizedName = normalizeProductName(scraped.name);
+    const brand = scraped.brand
+      ? await this.productRepo.getBrandByNormalizedName(normalizeProductName(scraped.brand))
+      : null;
+    const brandId = brand ? brand.id : null;
+
+    // ── Tier 2C: Exact Normalized Title Match (eliminates exact duplicate products) ──
+    const exactTitleMatch = await this.findExactNormalizedTitleMatch(scraped, normalizedName, brandId);
+    if (exactTitleMatch) {
+      return exactTitleMatch;
+    }
 
     // ── Tier 3: Brand + Model Number → product family (NOT variant) ──
     // Brand + model identifies the product family. Variant identity
@@ -131,10 +142,13 @@ export class ProductMatcher {
       }
     }
 
-    // ── Tier 4: Exact product name + variant specs ────────────────────
-    const brand = scraped.brand ? await this.productRepo.getBrandByNormalizedName(normalizeProductName(scraped.brand)) : null;
-    const brandId = brand ? brand.id : null;
+    // ── Tier 2D: Deterministic Brand + Exact Base Model-Code Match (Increment 9A) ──
+    const modelCodeMatch = await this.findExactModelCodeMatch(scraped, normalizedName, brand);
+    if (modelCodeMatch) {
+      return modelCodeMatch;
+    }
 
+    // ── Tier 4: Exact product name + variant specs ────────────────────
     const rawMatchedProduct = await this.productRepo.fuzzySearchProduct(normalizedName, brandId);
     const matchedProduct =
       rawMatchedProduct && !hasPackSizeConflict(normalizedName, rawMatchedProduct.normalized_name || rawMatchedProduct.name)
@@ -215,10 +229,10 @@ export class ProductMatcher {
       }
     }
 
-    // ── Tier 5B: Deterministic Brand + Exact Model-Code Match (Increment 9A) ──
-    const modelCodeMatch = await this.findExactModelCodeMatch(scraped, normalizedName, brand);
-    if (modelCodeMatch) {
-      return modelCodeMatch;
+    // ── Tier 2E: Brand + Sorted Core Token Set Match (Jaccard >= 0.85) ──
+    const sortedTokensMatch = await this.findBrandSortedTokenMatch(scraped, normalizedName, brand);
+    if (sortedTokensMatch) {
+      return sortedTokensMatch;
     }
 
     // ── Tier 6: Fuzzy candidate evaluation ────────────────────────────
@@ -371,10 +385,55 @@ export class ProductMatcher {
   }
 
   /**
-   * Tier 5B (Increment 9A): Deterministic Brand + Exact Model-Code matching.
-   * Links identical products whose retail titles include different descriptive filler
-   * (e.g. "TCL 43S51K 43″ FHD QLED TV" vs "TCL 43 Inches Smart QLED TV 43S51K")
-   * ONLY when brand matches, a non-generic >=4-char alphanumeric model code matches
+   * Tier 2C (Increment 9A): Exact Normalized Title Match.
+   * Eliminates creating duplicate parent rows for identically normalized titles.
+   */
+  private async findExactNormalizedTitleMatch(
+    scraped: ScrapedProductSchemaType,
+    normalizedName: string,
+    brandId: string | null
+  ): Promise<MatchResult | null> {
+    let cand = await this.productRepo.fuzzySearchProduct(normalizedName, brandId);
+    if (!cand && brandId) {
+      cand = await this.productRepo.fuzzySearchProduct(normalizedName, null);
+    }
+    if (!cand) return null;
+
+    const candNorm = normalizeProductName(cand.normalized_name || cand.name);
+    if (candNorm !== normalizedName) return null;
+    if (brandId && cand.brand_id && cand.brand_id !== brandId) return null;
+    if (isConflictingProductFamily(normalizedName, candNorm)) return null;
+
+    const allVars = await this.productRepo.getAllVariants(cand.id);
+    const compatVar =
+      (await this.productRepo.findVariantBySpecsNullSafe(
+        cand.id,
+        scraped.ramGb || null,
+        scraped.storageGb || null,
+        scraped.color || null,
+        scraped.modelNumber ? normalizeModelNumber(scraped.modelNumber) : null
+      )) || allVars.find((v) => this.variantSpecsCompatible(scraped, v, allVars));
+
+    if (!compatVar) return null;
+    if (!this.variantSpecsCompatible(scraped, compatVar, allVars)) return null;
+
+    logger.info({ variantId: compatVar.id, strategy: 'ExactNormalizedTitle' }, 'Product matched by exact normalized title');
+    return {
+      status: 'matched',
+      method: 'exact_normalized_title',
+      confidence: 0.97,
+      product: cand,
+      variant: compatVar,
+      candidates: [],
+      reason: `Exact normalized title match: ${normalizedName}`,
+    };
+  }
+
+  /**
+   * Tier 2D / 5B (Increment 9A): Deterministic Brand + Exact Base Model-Code matching.
+   * Links identical products whose retail titles include different descriptive filler or color suffixes
+   * (e.g. "HSU-19HFAB/013WUSDC(W)-T3" vs "Haier 1.6 Ton Inverter Air Conditioner HSU-19HFAB T3")
+   * ONLY when brand matches, a non-generic >=4-char canonical model code matches
    * identically, and family/RAM/storage/screen-size/pack-size/accessory have 0 conflicts.
    */
   private async findExactModelCodeMatch(
@@ -382,7 +441,7 @@ export class ProductMatcher {
     normalizedName: string,
     knownBrand: { id: string; name: string } | null
   ): Promise<MatchResult | null> {
-    const scrapedCodes = extractSpecificModelCodes(scraped.name);
+    const scrapedCodes = extractCanonicalModelCodes(scraped.name, knownBrand?.name || scraped.brand);
     if (scrapedCodes.length === 0) return null;
 
     let resolvedBrand = knownBrand;
@@ -404,14 +463,14 @@ export class ProductMatcher {
       : null;
 
     const products = await this.productRepo.searchProductsByNameSimilarity(normalizedName, resolvedBrand.id, 30);
-    const codeSet = new Set(scrapedCodes);
+    const codeSet = new Set(extractCanonicalModelCodes(scraped.name, resolvedBrand.name));
 
     const eligibleProducts = products.filter((p) => {
       const sameBrandId = p.brand_id === resolvedBrand!.id;
       const inferredUnbranded = p.brand_id === null && Boolean(brandBoundaryRegex && brandBoundaryRegex.test(p.name));
       if (!sameBrandId && !inferredUnbranded) return false;
 
-      const candCodes = extractSpecificModelCodes(p.name);
+      const candCodes = extractCanonicalModelCodes(p.name, resolvedBrand!.name);
       if (candCodes.length === 0) return false;
       const exactOverlap = candCodes.filter((c) => codeSet.has(c));
       if (exactOverlap.length === 0) return false;
@@ -448,7 +507,7 @@ export class ProductMatcher {
       const chosenVariant = compatVars[0];
       const candNorm = normalizeProductName(p.normalized_name || p.name);
       const sim = calculateStringSimilarity(normalizedName, candNorm);
-      const overlap = extractSpecificModelCodes(p.name).filter((c) => codeSet.has(c));
+      const overlap = extractCanonicalModelCodes(p.name, resolvedBrand.name).filter((c) => codeSet.has(c));
 
       scoredMatches.push({
         product: p,
@@ -483,6 +542,109 @@ export class ProductMatcher {
         method: 'brand_model_code',
       })),
       reason: `Brand + exact model code match (${best.matchedCodes.join(', ')})`,
+    };
+  }
+
+  /**
+   * Tier 2E (Increment 9A): Brand + Sorted Core Token Set Match (Jaccard >= 0.85).
+   * Safely links non-model-code items (perfumes, cosmetics, groceries, accessories)
+   * when pack size / volume / weight / RAM / storage / family have zero conflict.
+   */
+  private async findBrandSortedTokenMatch(
+    scraped: ScrapedProductSchemaType,
+    normalizedName: string,
+    knownBrand: { id: string; name: string } | null
+  ): Promise<MatchResult | null> {
+    if (extractCanonicalModelCodes(scraped.name, knownBrand?.name || scraped.brand).length > 0) {
+      return null;
+    }
+
+    let resolvedBrand = knownBrand;
+    if (!resolvedBrand) {
+      const words = normalizedName.split(/\s+/).filter(Boolean);
+      for (const candidateWord of [words[0], words.slice(0, 2).join(' ')].filter(Boolean)) {
+        const b = await this.productRepo.getBrandByNormalizedName(candidateWord);
+        if (b) {
+          resolvedBrand = b;
+          break;
+        }
+      }
+    }
+    if (!resolvedBrand) return null;
+
+    const srcSig = buildCanonicalSignature(scraped.name, resolvedBrand.name);
+    if (srcSig.coreTokens.length < 3) return null;
+    const srcSet = new Set(srcSig.coreTokens);
+
+    const brandTokens = normalizeProductName(resolvedBrand.name).split(/\s+/).filter((w) => w.length >= 2);
+    const brandBoundaryRegex = brandTokens.length > 0
+      ? new RegExp(`\\b${brandTokens[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+      : null;
+
+    const products = await this.productRepo.searchProductsByNameSimilarity(normalizedName, resolvedBrand.id, 30);
+    const eligible: Array<{ product: Product; jaccard: number }> = [];
+
+    for (const p of products) {
+      const sameBrandId = p.brand_id === resolvedBrand.id;
+      const inferredUnbranded = p.brand_id === null && Boolean(brandBoundaryRegex && brandBoundaryRegex.test(p.name));
+      if (!sameBrandId && !inferredUnbranded) continue;
+      if (extractCanonicalModelCodes(p.name, resolvedBrand.name).length > 0) continue;
+
+      const candNorm = normalizeProductName(p.normalized_name || p.name);
+      if (hasPackSizeConflict(normalizedName, candNorm)) continue;
+      if (isConflictingProductFamily(normalizedName, candNorm)) continue;
+
+      const candSig = buildCanonicalSignature(p.name, resolvedBrand.name);
+      if (candSig.coreTokens.length < 3) continue;
+      const candSet = new Set(candSig.coreTokens);
+
+      let intersection = 0;
+      for (const t of srcSet) {
+        if (candSet.has(t)) intersection++;
+      }
+      if (intersection < 3) continue;
+      const union = srcSet.size + candSet.size - intersection;
+      const jaccard = union > 0 ? intersection / union : 0;
+      if (jaccard < 0.85) continue;
+
+      eligible.push({ product: p, jaccard });
+    }
+
+    if (eligible.length === 0) return null;
+
+    const variantsList = await Promise.all(eligible.map((e) => this.productRepo.getAllVariants(e.product.id)));
+    const matches: Array<{ product: Product; variant: ProductVariant; jaccard: number; confidence: number }> = [];
+
+    for (let i = 0; i < eligible.length; i++) {
+      const { product, jaccard } = eligible[i];
+      const allVars = variantsList[i];
+      const compat = allVars.filter((v) => this.variantSpecsCompatible(scraped, v, allVars));
+      if (compat.length === 0) continue;
+      const confidence = Math.min(0.96, Number((0.85 + 0.1 * jaccard).toFixed(3)));
+      matches.push({ product, variant: compat[0], jaccard, confidence });
+    }
+
+    if (matches.length === 0) return null;
+    if (matches.length > 1) {
+      matches.sort((a, b) => b.jaccard - a.jaccard);
+      if (matches[0].jaccard - matches[1].jaccard < 0.04 && matches[0].jaccard < 0.99) {
+        return null;
+      }
+    }
+
+    const best = matches[0];
+    logger.info(
+      { variantId: best.variant.id, strategy: 'BrandSortedTokens', jaccard: best.jaccard },
+      'Product matched via brand + sorted core tokens'
+    );
+    return {
+      status: 'matched',
+      method: 'brand_sorted_tokens',
+      confidence: best.confidence,
+      product: best.product,
+      variant: best.variant,
+      candidates: [],
+      reason: `Brand (${resolvedBrand.name}) + sorted core token match (Jaccard=${best.jaccard.toFixed(2)})`,
     };
   }
 }
