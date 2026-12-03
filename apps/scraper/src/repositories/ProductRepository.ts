@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { scraperConfig } from '../config/scraperConfig';
-import { Product, ProductVariant, BrandWithNormalized, Category, normalizeProductName, specsCompatible } from '@pakprice/shared';
+import { Product, ProductVariant, BrandWithNormalized, Category, normalizeProductName, specsCompatible, extractSpecificModelCodes } from '@pakprice/shared';
 
 const supabase = createClient(scraperConfig.supabaseUrl, scraperConfig.supabaseServiceKey);
 
@@ -308,17 +308,21 @@ export class ProductRepository {
     limit: number = 20
   ): Promise<Product[]> {
     const sanitizeToken = (t: string) => t.replace(/[,()*%]/g, '').trim();
-    const tokens = normalizedName.split(' ').map(sanitizeToken).filter(Boolean);
-    const first3Words = tokens.slice(0, 3).join('%');
-    const firstWord = tokens[0] || '';
-    const modelTokens = tokens.filter((t) => /\d/.test(t));
+    const rawTokens = normalizedName.split(' ').map(sanitizeToken).filter(Boolean);
+    const modelCodes = extractSpecificModelCodes(normalizedName);
+    const first3Words = rawTokens.slice(0, 3).join('%');
+    const firstWord = rawTokens[0] || '';
+    const modelTokens = Array.from(new Set([...modelCodes, ...rawTokens.filter((t) => /\d/.test(t))]));
 
     const buildBaseQuery = () => {
       let q = supabase.from('products').select('*');
       if (modelTokens.length > 0 && firstWord) {
         const orClauses = [`normalized_name.ilike.%${first3Words}%`];
-        for (const mt of modelTokens.slice(0, 4)) {
+        for (const mt of modelTokens.slice(0, 6)) {
           orClauses.push(`normalized_name.ilike.%${firstWord}%${mt}%`);
+          if (modelCodes.includes(mt)) {
+            orClauses.push(`normalized_name.ilike.%${mt}%`);
+          }
         }
         q = q.or(orClauses.join(','));
       } else if (first3Words) {

@@ -8,6 +8,7 @@ import {
   isConflictingProductFamily,
   hasPackSizeConflict,
   specsCompatible,
+  extractSpecificModelCodes,
 } from '@pakprice/shared';
 import { Product, ProductVariant, MatchResult, MatchCandidate, MatchMethod } from '@pakprice/shared';
 import { logger } from '../scrapers/base/BaseScraper';
@@ -54,8 +55,11 @@ export class ProductMatcher {
     }
 
     // ── Tier 2: Store Identifier ──────────────────────────────────────
-    if (scraped.sourceIdentifier) {
-      const match = await this.productRepo.getVariantByIdentifier(storeId, scraped.sourceIdentifierType, scraped.sourceIdentifier);
+    const rawSourceId = scraped.sourceIdentifier ? String(scraped.sourceIdentifier).trim() : '';
+    const isValidIdentifier =
+      rawSourceId.length >= 2 && !/^(?:n\/?a|na|none|null|undefined|-+|_+)$/i.test(rawSourceId);
+    if (isValidIdentifier) {
+      const match = await this.productRepo.getVariantByIdentifier(storeId, scraped.sourceIdentifierType, rawSourceId);
       if (match) {
         logger.info({ variantId: match.variant.id, strategy: 'StoreIdentifier' }, 'Product matched');
         return {
@@ -211,6 +215,12 @@ export class ProductMatcher {
       }
     }
 
+    // ── Tier 5B: Deterministic Brand + Exact Model-Code Match (Increment 9A) ──
+    const modelCodeMatch = await this.findExactModelCodeMatch(scraped, normalizedName, brand);
+    if (modelCodeMatch) {
+      return modelCodeMatch;
+    }
+
     // ── Tier 6: Fuzzy candidate evaluation ────────────────────────────
     // Search all products for name similarity. This is a last resort.
     // Ambiguous or conflicting candidates are strictly rejected.
@@ -358,5 +368,121 @@ export class ProductMatcher {
     }
 
     return candidates;
+  }
+
+  /**
+   * Tier 5B (Increment 9A): Deterministic Brand + Exact Model-Code matching.
+   * Links identical products whose retail titles include different descriptive filler
+   * (e.g. "TCL 43S51K 43″ FHD QLED TV" vs "TCL 43 Inches Smart QLED TV 43S51K")
+   * ONLY when brand matches, a non-generic >=4-char alphanumeric model code matches
+   * identically, and family/RAM/storage/screen-size/pack-size/accessory have 0 conflicts.
+   */
+  private async findExactModelCodeMatch(
+    scraped: ScrapedProductSchemaType,
+    normalizedName: string,
+    knownBrand: { id: string; name: string } | null
+  ): Promise<MatchResult | null> {
+    const scrapedCodes = extractSpecificModelCodes(scraped.name);
+    if (scrapedCodes.length === 0) return null;
+
+    let resolvedBrand = knownBrand;
+    if (!resolvedBrand) {
+      const words = normalizedName.split(/\s+/).filter(Boolean);
+      for (const candidateWord of [words[0], words.slice(0, 2).join(' ')].filter(Boolean)) {
+        const b = await this.productRepo.getBrandByNormalizedName(candidateWord);
+        if (b) {
+          resolvedBrand = b;
+          break;
+        }
+      }
+    }
+    if (!resolvedBrand) return null;
+
+    const brandTokens = normalizeProductName(resolvedBrand.name).split(/\s+/).filter((w) => w.length >= 2);
+    const brandBoundaryRegex = brandTokens.length > 0
+      ? new RegExp(`\\b${brandTokens[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+      : null;
+
+    const products = await this.productRepo.searchProductsByNameSimilarity(normalizedName, resolvedBrand.id, 30);
+    const codeSet = new Set(scrapedCodes);
+
+    const eligibleProducts = products.filter((p) => {
+      const sameBrandId = p.brand_id === resolvedBrand!.id;
+      const inferredUnbranded = p.brand_id === null && Boolean(brandBoundaryRegex && brandBoundaryRegex.test(p.name));
+      if (!sameBrandId && !inferredUnbranded) return false;
+
+      const candCodes = extractSpecificModelCodes(p.name);
+      if (candCodes.length === 0) return false;
+      const exactOverlap = candCodes.filter((c) => codeSet.has(c));
+      if (exactOverlap.length === 0) return false;
+
+      const candNorm = normalizeProductName(p.normalized_name || p.name);
+      if (isConflictingProductFamily(normalizedName, candNorm)) return false;
+
+      return true;
+    });
+
+    if (eligibleProducts.length === 0) return null;
+
+    const variantsList = await Promise.all(eligibleProducts.map((p) => this.productRepo.getAllVariants(p.id)));
+    const scoredMatches: Array<{
+      product: Product;
+      variant: ProductVariant;
+      brandExact: number;
+      similarity: number;
+      matchedCodes: string[];
+    }> = [];
+
+    for (let i = 0; i < eligibleProducts.length; i++) {
+      const p = eligibleProducts[i];
+      const allVars = variantsList[i];
+      const compatVars = allVars.filter((v) => this.variantSpecsCompatible(scraped, v, allVars));
+      if (compatVars.length === 0) continue;
+
+      // Guard: if multiple compatible variants disagree on RAM/storage while scraped omitted specs, don't guess
+      if (compatVars.length > 1 && scraped.ramGb == null && scraped.storageGb == null) {
+        const distinctTiers = new Set(compatVars.map((v) => `${v.ram_gb ?? 'null'}:${v.storage_gb ?? 'null'}`));
+        if (distinctTiers.size > 1) continue;
+      }
+
+      const chosenVariant = compatVars[0];
+      const candNorm = normalizeProductName(p.normalized_name || p.name);
+      const sim = calculateStringSimilarity(normalizedName, candNorm);
+      const overlap = extractSpecificModelCodes(p.name).filter((c) => codeSet.has(c));
+
+      scoredMatches.push({
+        product: p,
+        variant: chosenVariant,
+        brandExact: p.brand_id === resolvedBrand.id ? 1 : 0,
+        similarity: sim,
+        matchedCodes: overlap,
+      });
+    }
+
+    if (scoredMatches.length === 0) return null;
+
+    scoredMatches.sort((a, b) => b.brandExact - a.brandExact || b.similarity - a.similarity);
+    const best = scoredMatches[0];
+    logger.info(
+      { variantId: best.variant.id, strategy: 'BrandModelCode', codes: best.matchedCodes, sim: best.similarity },
+      'Product matched via deterministic brand + model code'
+    );
+
+    return {
+      status: 'matched',
+      method: 'brand_model_code',
+      confidence: 0.94,
+      product: best.product,
+      variant: best.variant,
+      candidates: scoredMatches.map((m) => ({
+        productId: m.product.id,
+        variantId: m.variant.id,
+        productName: m.product.name,
+        variantName: m.variant.name,
+        confidence: 0.94,
+        method: 'brand_model_code',
+      })),
+      reason: `Brand + exact model code match (${best.matchedCodes.join(', ')})`,
+    };
   }
 }

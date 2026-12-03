@@ -359,6 +359,31 @@ if (fs.existsSync(shophiveFixturePath)) {
   const emptyHtml = '<html><body></body></html>';
   const emptyRes = shophiveScraper.extractProductFromHtml(emptyHtml, 'https://www.shophive.com/test/', 'mobiles');
   assert(emptyRes === null, 'Shophive empty HTML returns null');
+
+  // Configurable data-price-amount & optionPrices edge cases (Increment 9A)
+  const configurableHtml = `<html><body>
+    <div class="product-info-main">
+      <h1 class="page-title"><span class="base">TCL 43S51K 43&quot; FHD QLED TV</span></h1>
+      <div class="product-info-price">
+        <div class="price-box" data-price-amount="83999" data-price-type="finalPrice"><span class="price">Rs 83,999.00</span></div>
+      </div>
+      <div class="stock available"><span>In stock</span></div>
+    </div>
+    <div class="block related"><span class="price">Rs 12,000.00</span></div>
+  </body></html>`;
+  const confProd = shophiveScraper.extractProductFromHtml(configurableHtml, 'https://www.shophive.com/tcl-43s51k-43-fhd-qled-tv/', 'tvs');
+  assert(confProd !== null && confProd.price === 83999, 'Shophive extracts configurable TCL 43S51K price as 83999', confProd?.price);
+
+  const jsonOptHtml = `<html><body>
+    <h1 class="page-title"><span>Sample Configurable Device</span></h1>
+    <div class="product-info-main">
+      <div class="stock available">In stock</div>
+    </div>
+    <div class="related"><span class="price">Rs 9,999.00</span></div>
+    <script type="text/x-magento-init">{"*":{"Magento_ConfigurableProduct/js/configurable":{"spConfig":{"optionPrices":{"1":{"finalPrice":{"amount":54500},"oldPrice":{"amount":60000}}}}}}}</script>
+  </body></html>`;
+  const optProd = shophiveScraper.extractProductFromHtml(jsonOptHtml, 'https://www.shophive.com/sample-configurable/', 'electronics');
+  assert(optProd !== null && optProd.price === 54500, 'Shophive falls back to spConfig optionPrices while ignoring related-item span.price', optProd?.price);
 } else {
   console.warn('⚠️ shophive_product.html fixture not found, skipping fixture extraction test');
 }
@@ -474,6 +499,79 @@ assert(minorProd?.price === 450, 'Al-Fatah minor_unit=2 divides price by 100 cor
 assert(minorProd?.originalPrice === 600, 'Al-Fatah minor_unit=2 divides regular_price by 100 correctly', minorProd?.originalPrice);
 assert(Boolean(minorProd?.description && minorProd.description.length <= 500), 'Al-Fatah strips HTML and caps description at <= 500 chars', minorProd?.description?.length);
 assert(minorProd?.name === 'Nivea Soft Cream & Lotion 100ml', 'Al-Fatah decodes HTML entities in product title', minorProd?.name);
+
+// Variable product price_range & scoped HTML fallback ignoring header mini-cart ₨0 (Increment 9A)
+const variableRangeJson = {
+  id: 174869,
+  type: 'variable',
+  name: 'Haier 1.2 Ton Inverter Air Conditioner HSU-14HFTEX T3',
+  slug: 'haier-1-2-ton-inverter-air-conditioner-hsu-14hftex-t3',
+  permalink: 'https://www.alfatah.com.pk/product/haier-1-2-ton-inverter-air-conditioner-hsu-14hftex-t3/',
+  prices: {
+    price: '0',
+    regular_price: '0',
+    sale_price: '0',
+    price_range: { min_amount: '135000', max_amount: '145000' },
+    currency_code: 'PKR',
+    currency_minor_unit: 0,
+  },
+  is_in_stock: true,
+  images: [{ src: 'https://www.alfatah.com.pk/wp-content/uploads/2026/10/ac.webp' }],
+  brands: [{ name: 'Haier' }],
+};
+const varProd = alfatahScraper.extractProductFromJson(variableRangeJson);
+assert(varProd !== null && varProd.price === 135000, 'Al-Fatah extracts variable product min_amount=135000', varProd?.price);
+assert(varProd?.originalPrice === 145000, 'Al-Fatah extracts variable product max_amount=145000 as originalPrice', varProd?.originalPrice);
+
+const miniCartTrapHtml = `<html><body>
+  <header><span class="woocommerce-Price-amount">₨0</span></header>
+  <aside><span class="price"><span class="woocommerce-Price-amount">₨55,000</span></span></aside>
+  <div class="product">
+    <div class="summary entry-summary">
+      <h1 class="product_title">Dawlance 20 Liters Solo Microwave Oven DW-MD-4-N</h1>
+      <p class="price"><del><span class="woocommerce-Price-amount">₨25,000</span></del> <ins><span class="woocommerce-Price-amount">₨20,500</span></ins></p>
+    </div>
+  </div>
+</body></html>`;
+const scopedHtmlProd = alfatahScraper.extractProductFromHtml(
+  miniCartTrapHtml,
+  'https://www.alfatah.com.pk/product/dawlance-20-liters-solo-microwave-oven-dw-md-4-n/'
+);
+assert(scopedHtmlProd !== null && scopedHtmlProd.price === 20500, 'Al-Fatah HTML parser ignores mini-cart ₨0 / sidebar filters and reads summary sale price 20500', scopedHtmlProd?.price);
+assert(scopedHtmlProd?.originalPrice === 25000, 'Al-Fatah HTML parser extracts summary del originalPrice 25000', scopedHtmlProd?.originalPrice);
+
+// Guard against placeholder "N/A" SKUs and "Text or Call for Special Price" upsell carousels inside div.summary
+const placeholderNaHtml = `<html><body>
+  <div class="product">
+    <div class="summary entry-summary">
+      <h1 class="product_title">Dawlance Chrome Fridge 9178</h1>
+      <p class="price"><span class="woocommerce-Price-amount">₨99,500</span></p>
+      <span class="sku_wrapper">SKU: <span class="sku">N/A</span></span>
+      <div class="yith-wfbt-section"><span class="price"><span class="woocommerce-Price-amount">₨442,500</span></span></div>
+    </div>
+  </div>
+</body></html>`;
+const naSkuProd = alfatahScraper.extractProductFromHtml(
+  placeholderNaHtml,
+  'https://www.alfatah.com.pk/product/dawlance-chrome-fridge-9178/'
+);
+assert(naSkuProd !== null && naSkuProd.sku === null, 'Al-Fatah HTML ignores placeholder SKU N/A');
+assert(naSkuProd !== null && naSkuProd.sourceIdentifier === 'dawlance-chrome-fridge-9178' && naSkuProd.sourceIdentifierType === 'url_slug', 'Al-Fatah HTML falls back to url_slug when SKU is N/A', naSkuProd?.sourceIdentifier);
+
+const callForPriceHtml = `<html><body>
+  <div class="product">
+    <div class="summary entry-summary">
+      <h1 class="product_title">Joyroom Charger S-IW004</h1>
+      <p class="price">Text or Call for Special Price</p>
+      <div class="products"><span class="price"><span class="woocommerce-Price-amount">₨442,500</span></span></div>
+    </div>
+  </div>
+</body></html>`;
+const unpricedRes = alfatahScraper.extractProductFromHtml(
+  callForPriceHtml,
+  'https://www.alfatah.com.pk/product/joyroom-charger-s-iw004/'
+);
+assert(unpricedRes === null, 'Al-Fatah returns null for Text or Call for Special Price even with nearby carousel price');
 
 // ============================================================
 // 9. Naheed Scraper Tests

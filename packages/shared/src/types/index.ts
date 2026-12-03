@@ -625,6 +625,7 @@ export type MatchMethod =
   | 'store_identifier'
   | 'store_url'
   | 'brand_model'
+  | 'brand_model_code'
   | 'exact_specs'
   | 'strong_specs'
   | 'fuzzy';

@@ -25,8 +25,13 @@ import {
   normalizeProductName,
   buildVariantName,
   buildNormalizedVariantName,
+  extractSpecificModelCodes,
+  extractScreenSizeInches,
+  hasScreenSizeConflict,
+  hasAccessoryCategoryConflict,
 } from '@pakprice/shared';
 import { Product, ProductVariant, MatchResult } from '@pakprice/shared';
+import { ProductMatcher } from '../src/services/ProductMatcher';
 
 // Simple test runner
 let passed = 0;
@@ -323,16 +328,362 @@ assert(!isConflictingProductFamily('Olpers Milk 1L', 'Olpers Milk 1000ml'), 'Gro
 assert(!isConflictingProductFamily('Samsung Galaxy A56 5G', 'samsung galaxy a56 5g'), 'Group G8: Cellular 5G is NOT confused with 5g weight');
 
 // ────────────────────────────────────────────────────────────────────────────
-// SUMMARY
+// GROUP H: Deterministic Model-Code Matching & Conflict Guards (Increment 9A)
 // ────────────────────────────────────────────────────────────────────────────
-console.log(`\n==================================================`);
-console.log(`TOTAL TESTS: ${passed + failed}`);
-console.log(`PASSED: ${passed}`);
-console.log(`FAILED: ${failed}`);
-console.log(`==================================================\n`);
+console.log('\n--- Group H: Deterministic Model-Code Cross-Store Matching (9A) ---');
 
-if (failed > 0) {
-  process.exit(1);
-} else {
-  process.exit(0);
+assert(extractSpecificModelCodes('TCL 43S51K 43″ FHD QLED TV').includes('43s51k'), 'Group H1a: Extracts 43s51k model code');
+assert(extractSpecificModelCodes('Haier 43 Inches QLED Google TV H43S80EUX').includes('h43s80eux'), 'Group H1b: Extracts h43s80eux model code');
+assert(extractSpecificModelCodes('Sony WF-1000XM5 Wireless Earbuds').includes('wf1000xm5'), 'Group H1c: Folds hyphenated WF-1000XM5 -> wf1000xm5');
+assertEqual(
+  extractSpecificModelCodes('Test TV 1080p 4K 5G 2025 128GB 500ml SPF50 13th IP68').length,
+  0,
+  'Group H1d: Generic specs/years/units (1080p, 4K, 5G, 2025, 128GB, 500ml, SPF50, 13th, IP68) ignored'
+);
+
+assertEqual(extractRamFromTitle('Samsung S11 Ultra 12/256 Wifi'), 12, 'Group H2a: Compact 12/256 extracts 12GB RAM');
+assertEqual(extractStorageFromTitle('Samsung S11 Ultra 12/256 Wifi'), 256, 'Group H2b: Compact 12/256 extracts 256GB storage');
+assertEqual(extractRamFromTitle('Service 24/7 Support Display 16/9'), null, 'Group H2c: Non-spec slash tokens 24/7 and 16/9 ignored');
+
+assertEqual(extractScreenSizeInches('TCL 43S51K 43″ FHD QLED TV'), 43, 'Group H3a: Extracts 43 inch Unicode prime');
+assertEqual(extractScreenSizeInches('TCL 43 Inches Smart QLED TV 43S51K'), 43, 'Group H3b: Extracts 43 Inches');
+assert(hasScreenSizeConflict('TCL 43S51K 43"', 'TCL 55S51K 55"'), 'Group H3c: 43" vs 55" CONFLICTS');
+assert(!hasScreenSizeConflict('TCL 43S51K 43″ FHD QLED TV', 'TCL 43 Inches Smart QLED TV 43S51K'), 'Group H3d: 43" == 43 Inches matches cleanly');
+
+assert(isConflictingProductFamily('TCL 43S51K 43"', 'TCL 43S59K 43" HDR10 FHD QLED TV'), 'Group H4a: Distinct model codes 43S51K vs 43S59K CONFLICT');
+assert(isConflictingProductFamily('TCL 43S51K 43"', 'TCL 55S51K 55"'), 'Group H4b: TCL 43S51K 43" vs TCL 55S51K 55" CONFLICTS');
+assert(isConflictingProductFamily('Nivea Lotion 200ml', 'Nivea Lotion 400ml'), 'Group H4c: Nivea Lotion 200ml vs 400ml CONFLICTS');
+assert(hasAccessoryCategoryConflict('Samsung Galaxy A08 Dual Sim', 'Samsung A08 Clear Silicone Back Cover'), 'Group H4d: Device vs back cover accessory CONFLICTS');
+assert(!isConflictingProductFamily('TCL 43S51K 43″ FHD QLED TV', 'TCL 43 Inches Smart QLED TV 43S51K'), 'Group H4e: TCL 43S51K Shophive vs Al-Fatah has ZERO conflict');
+
+async function runAsyncMatcherTests() {
+  const catalogProducts: Product[] = [
+    {
+      id: 'prod-tcl-43s51k',
+      name: 'TCL 43 Inches Smart QLED TV 43S51K',
+      slug: 'tcl-tcl-43-inches-smart-qled-tv-43s51k',
+      brand_id: 'brand-tcl',
+      category_id: 'cat-tvs',
+      description: null,
+      image_url: null,
+      default_variant_id: 'var-tcl-43s51k',
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+      normalized_name: normalizeProductName('TCL 43 Inches Smart QLED TV 43S51K'),
+    },
+    {
+      id: 'prod-a07',
+      name: 'Samsung Galaxy A07',
+      slug: 'samsung-galaxy-a07',
+      brand_id: 'brand-samsung',
+      category_id: 'cat-mobiles',
+      description: null,
+      image_url: null,
+      default_variant_id: 'var-a07-4-64',
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+      normalized_name: 'samsung galaxy a07',
+    },
+    {
+      id: 'prod-s11u-256',
+      name: 'Samsung Galaxy Tab S11 Ultra 14.6" 12GB 256GB Wifi',
+      slug: 'samsung-galaxy-tab-s11-ultra-146-12gb-256gb-wifi',
+      brand_id: 'brand-samsung',
+      category_id: 'cat-tablets',
+      description: null,
+      image_url: null,
+      default_variant_id: 'var-s11u-256',
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+      normalized_name: normalizeProductName('Samsung Galaxy Tab S11 Ultra 14.6" 12GB 256GB Wifi'),
+    },
+    {
+      id: 'prod-s11u-512',
+      name: 'Samsung Galaxy Tab S11 Ultra 14.6" 12GB 512GB Wifi',
+      slug: 'samsung-galaxy-tab-s11-ultra-146-12gb-512gb-wifi',
+      brand_id: 'brand-samsung',
+      category_id: 'cat-tablets',
+      description: null,
+      image_url: null,
+      default_variant_id: 'var-s11u-512',
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+      normalized_name: normalizeProductName('Samsung Galaxy Tab S11 Ultra 14.6" 12GB 512GB Wifi'),
+    },
+    {
+      id: 'prod-nivea-200',
+      name: 'Nivea Lotion 200ml',
+      slug: 'nivea-lotion-200ml',
+      brand_id: 'brand-nivea',
+      category_id: 'cat-beauty',
+      description: null,
+      image_url: null,
+      default_variant_id: 'var-nivea-200',
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+      normalized_name: 'nivea lotion 200ml',
+    },
+  ];
+
+  const catalogVariants: ProductVariant[] = [
+    {
+      id: 'var-tcl-43s51k',
+      product_id: 'prod-tcl-43s51k',
+      name: 'Default',
+      ram_gb: null,
+      storage_gb: null,
+      color: null,
+      model_number: null,
+      gtin: null,
+      normalized_name: 'default',
+      source_identifier: null,
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+    },
+    {
+      id: 'var-a07-4-64',
+      product_id: 'prod-a07',
+      name: '4GB / 64GB',
+      ram_gb: 4,
+      storage_gb: 64,
+      color: null,
+      model_number: null,
+      gtin: null,
+      normalized_name: '4gb 64gb',
+      source_identifier: null,
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+    },
+    {
+      id: 'var-s11u-256',
+      product_id: 'prod-s11u-256',
+      name: '12GB / 256GB',
+      ram_gb: 12,
+      storage_gb: 256,
+      color: null,
+      model_number: null,
+      gtin: null,
+      normalized_name: '12gb 256gb',
+      source_identifier: null,
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+    },
+    {
+      id: 'var-s11u-512',
+      product_id: 'prod-s11u-512',
+      name: '12GB / 512GB',
+      ram_gb: 12,
+      storage_gb: 512,
+      color: null,
+      model_number: null,
+      gtin: null,
+      normalized_name: '12gb 512gb',
+      source_identifier: null,
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+    },
+    {
+      id: 'var-nivea-200',
+      product_id: 'prod-nivea-200',
+      name: 'Default',
+      ram_gb: null,
+      storage_gb: null,
+      color: null,
+      model_number: null,
+      gtin: null,
+      normalized_name: 'default',
+      source_identifier: null,
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+    },
+  ];
+
+  const brandRows = new Map([
+    ['tcl', { id: 'brand-tcl', name: 'TCL', slug: 'tcl', normalized_name: 'tcl', logo_url: null, created_at: '' }],
+    ['samsung', { id: 'brand-samsung', name: 'Samsung', slug: 'samsung', normalized_name: 'samsung', logo_url: null, created_at: '' }],
+    ['nivea', { id: 'brand-nivea', name: 'Nivea', slug: 'nivea', normalized_name: 'nivea', logo_url: null, created_at: '' }],
+  ]);
+
+  const matcher = new ProductMatcher();
+  (matcher as any).productRepo = {
+    getVariantByGtin: async () => null,
+    getVariantByIdentifier: async () => null,
+    getVariantByStoreUrl: async () => null,
+    getVariantsByModelNumber: async () => [],
+    getBrandByNormalizedName: async (norm: string) => brandRows.get(norm.toLowerCase()) || null,
+    fuzzySearchProduct: async (norm: string, brandId: string | null) =>
+      catalogProducts.find((p) => p.normalized_name === norm && (!brandId || p.brand_id === brandId)) || null,
+    findVariantBySpecsNullSafe: async (productId: string, ramGb: number | null, storageGb: number | null) =>
+      catalogVariants.find(
+        (v) => v.product_id === productId && specsCompatible(ramGb, v.ram_gb) && specsCompatible(storageGb, v.storage_gb)
+      ) || null,
+    searchProductsByNameSimilarity: async (_norm: string, brandId: string | null) =>
+      catalogProducts.filter((p) => !brandId || p.brand_id === brandId),
+    getAllVariants: async (productId: string) => catalogVariants.filter((v) => v.product_id === productId),
+    getVariantById: async (vid: string) => catalogVariants.find((v) => v.id === vid) || null,
+    getProductById: async (pid: string) => catalogProducts.find((p) => p.id === pid) || null,
+  };
+
+  // 1. TCL 43S51K 43″ FHD QLED TV ↔ TCL 43 Inches Smart QLED TV 43S51K MATCHES cleanly via model code!
+  const tclMatch = await matcher.match(
+    {
+      storeSlug: 'shophive',
+      sourceUrl: 'https://www.shophive.com/tcl-43s51k-43-fhd-qled-tv/',
+      sourceIdentifier: 'tcl-43s51k',
+      sourceIdentifierType: 'url_slug',
+      name: 'TCL 43S51K 43″ FHD QLED TV',
+      brand: 'TCL',
+      modelNumber: null,
+      sku: null,
+      gtin: null,
+      description: null,
+      imageUrl: null,
+      price: 83999,
+      originalPrice: null,
+      discountPercent: null,
+      shippingFee: 0,
+      inStock: true,
+      stockCount: null,
+      ramGb: null,
+      storageGb: null,
+      color: null,
+    },
+    'store-shophive'
+  );
+  assertEqual(tclMatch.status, 'matched', 'Matcher 9A-1: TCL 43S51K 43″ FHD QLED TV matches Al-Fatah TCL 43S51K');
+  assertEqual(tclMatch.product?.id, 'prod-tcl-43s51k', 'Matcher 9A-1b: Resolves exact TCL 43S51K product');
+  assertEqual(tclMatch.method, 'brand_model_code', 'Matcher 9A-1c: Uses brand_model_code tier');
+
+  // 2. Samsung Galaxy A07 4GB 64GB ↔ Samsung Galaxy A07 6GB 128GB DOES NOT MATCH
+  const a07Conflict = await matcher.match(
+    {
+      storeSlug: 'telemart',
+      sourceUrl: 'https://www.telemart.pk/products/samsung-a07-6-128',
+      sourceIdentifier: 'tm-a07-6',
+      sourceIdentifierType: 'product_id',
+      name: 'Samsung Galaxy A07 6GB 128GB',
+      brand: 'Samsung',
+      modelNumber: null,
+      sku: null,
+      gtin: null,
+      description: null,
+      imageUrl: null,
+      price: 34000,
+      originalPrice: null,
+      discountPercent: null,
+      shippingFee: 0,
+      inStock: true,
+      stockCount: null,
+      ramGb: 6,
+      storageGb: 128,
+      color: null,
+    },
+    'store-telemart'
+  );
+  assertEqual(a07Conflict.status, 'no_match', 'Matcher 9A-2: Samsung Galaxy A07 6GB 128GB does NOT match 4GB 64GB variant');
+
+  // 3. TCL 55S51K 55" DOES NOT MATCH TCL 43S51K 43"
+  const tcl55Conflict = await matcher.match(
+    {
+      storeSlug: 'shophive',
+      sourceUrl: 'https://www.shophive.com/tcl-55s51k/',
+      sourceIdentifier: 'tcl-55s51k',
+      sourceIdentifierType: 'url_slug',
+      name: 'TCL 55S51K 55"',
+      brand: 'TCL',
+      modelNumber: null,
+      sku: null,
+      gtin: null,
+      description: null,
+      imageUrl: null,
+      price: 125000,
+      originalPrice: null,
+      discountPercent: null,
+      shippingFee: 0,
+      inStock: true,
+      stockCount: null,
+      ramGb: null,
+      storageGb: null,
+      color: null,
+    },
+    'store-shophive'
+  );
+  assertEqual(tcl55Conflict.status, 'no_match', 'Matcher 9A-3: TCL 55S51K 55" does NOT match TCL 43S51K 43"');
+
+  // 4. Nivea Lotion 400ml DOES NOT MATCH Nivea Lotion 200ml
+  const niveaConflict = await matcher.match(
+    {
+      storeSlug: 'al-fatah',
+      sourceUrl: 'https://www.alfatah.com.pk/product/nivea-lotion-400ml/',
+      sourceIdentifier: 'nivea-400',
+      sourceIdentifierType: 'sku',
+      name: 'Nivea Lotion 400ml',
+      brand: 'Nivea',
+      modelNumber: null,
+      sku: null,
+      gtin: null,
+      description: null,
+      imageUrl: null,
+      price: 1800,
+      originalPrice: null,
+      discountPercent: null,
+      shippingFee: 0,
+      inStock: true,
+      stockCount: null,
+      ramGb: null,
+      storageGb: null,
+      color: null,
+    },
+    'store-alfatah'
+  );
+  assertEqual(niveaConflict.status, 'no_match', 'Matcher 9A-4: Nivea Lotion 400ml does NOT match Nivea Lotion 200ml');
+
+  // 5. PriceOye Samsung S11 Ultra 12/256 Wifi matches Shophive 12GB 256GB (NOT 512GB) cleanly!
+  const s11Match = await matcher.match(
+    {
+      storeSlug: 'priceoye',
+      sourceUrl: 'https://priceoye.pk/tablets/samsung/samsung-s11-ultra-12-256-wifi',
+      sourceIdentifier: 'samsung-s11-ultra-12-256-wifi',
+      sourceIdentifierType: 'url_slug',
+      name: 'Samsung S11 Ultra 12/256 Wifi',
+      brand: null,
+      modelNumber: null,
+      sku: null,
+      gtin: null,
+      description: null,
+      imageUrl: null,
+      price: 323999,
+      originalPrice: null,
+      discountPercent: null,
+      shippingFee: 0,
+      inStock: true,
+      stockCount: null,
+      ramGb: extractRamFromTitle('Samsung S11 Ultra 12/256 Wifi'),
+      storageGb: extractStorageFromTitle('Samsung S11 Ultra 12/256 Wifi'),
+      color: null,
+    },
+    'store-priceoye'
+  );
+  assertEqual(s11Match.status, 'matched', 'Matcher 9A-5: Samsung S11 Ultra 12/256 Wifi matches 12GB 256GB variant');
+  assertEqual(s11Match.product?.id, 'prod-s11u-256', 'Matcher 9A-5b: Resolves 12GB 256GB (NOT 512GB)');
 }
+
+runAsyncMatcherTests().then(() => {
+  // ────────────────────────────────────────────────────────────────────────────
+  // SUMMARY
+  // ────────────────────────────────────────────────────────────────────────────
+  console.log(`\n==================================================`);
+  console.log(`TOTAL TESTS: ${passed + failed}`);
+  console.log(`PASSED: ${passed}`);
+  console.log(`FAILED: ${failed}`);
+  console.log(`==================================================\n`);
+
+  if (failed > 0) {
+    process.exit(1);
+  } else {
+    process.exit(0);
+  }
+}).catch((err) => {
+  console.error('Matcher async suite error:', err);
+  process.exit(1);
+});

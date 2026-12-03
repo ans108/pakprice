@@ -140,42 +140,83 @@ export class ShophiveScraper extends BaseScraper {
     const name = normalizeWhitespace(rawTitle);
     if (!name) return null;
 
-    // 2. Price extraction (Magento 2 finalPrice / special-price / regular-price)
-    const priceSelectors = [
-      '[data-price-type="finalPrice"] .price',
-      '.special-price .price',
-      '.regular-price .price',
-      '.price-box .price-wrapper .price',
-      'meta[property="product:price:amount"]',
-      'span.price',
+    // Optional JSON-LD product metadata
+    let ldProduct: any = null;
+    $('script[type="application/ld+json"]').each((_, el) => {
+      if (ldProduct) return;
+      try {
+        const parsed = JSON.parse($(el).html() || '{}');
+        const nodes = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed['@graph'])
+            ? parsed['@graph']
+            : [parsed];
+        for (const n of nodes) {
+          if (String(n?.['@type'] || '').includes('Product')) {
+            ldProduct = n;
+            break;
+          }
+        }
+      } catch {}
+    });
+
+    // 2. Price extraction scoped to main PDP info box (avoids product-info-main-top & related-product prices)
+    const infoPriceScope = $('.product-info-price').first();
+    const infoMainScope = $('.product-info-main')
+      .filter((_, el) => $(el).find('.price-box, [data-price-amount]').length > 0)
+      .first();
+    const findScoped = (sel: string) =>
+      infoPriceScope.length > 0 ? infoPriceScope.find(sel) : infoMainScope.length > 0 ? infoMainScope.find(sel) : $(sel);
+
+    const candidateRawPrices: string[] = [
+      findScoped('[data-price-type="finalPrice"] .price').first().text().trim(),
+      findScoped('[data-price-type="finalPrice"]').first().attr('data-price-amount') || '',
+      findScoped('.special-price .price').first().text().trim(),
+      findScoped('.regular-price .price').first().text().trim(),
+      findScoped('.price-box .price-wrapper .price').first().text().trim(),
+      findScoped('[data-price-amount]').first().attr('data-price-amount') || '',
+      $('meta[property="product:price:amount"]').attr('content') || '',
     ];
 
-    let rawPrice = '';
-    for (const sel of priceSelectors) {
-      if (sel.startsWith('meta')) {
-        rawPrice = $(sel).attr('content') || '';
-      } else {
-        rawPrice = $(sel).first().text().trim();
-      }
-      if (rawPrice) {
-        const p = parsePrice(rawPrice);
-        if (p !== null && p > 0) break;
+    if (ldProduct?.offers) {
+      const ldOffer = Array.isArray(ldProduct.offers) ? ldProduct.offers[0] : ldProduct.offers;
+      if (ldOffer?.price) candidateRawPrices.push(String(ldOffer.price));
+      else if (ldOffer?.lowPrice) candidateRawPrices.push(String(ldOffer.lowPrice));
+    }
+
+    let price: number | null = null;
+    for (const raw of candidateRawPrices) {
+      if (!raw) continue;
+      const p = parsePrice(raw);
+      if (p !== null && p > 0) {
+        price = p;
+        break;
       }
     }
 
-    const price = parsePrice(rawPrice);
+    // Fallback for Magento 2 JS-only ConfigurableProduct spConfig / jsonConfig optionPrices
+    if (!price || price <= 0) {
+      const optMatches = [...html.matchAll(/"finalPrice"\s*:\s*\{\s*"amount"\s*:\s*([0-9]+(?:\.[0-9]+)?)/g)];
+      const optPrices = optMatches
+        .map((m) => parsePrice(m[1]))
+        .filter((v): v is number => v !== null && v > 0);
+      if (optPrices.length > 0) {
+        price = Math.min(...optPrices);
+      }
+    }
+
     if (!price || price <= 0) return null;
 
     // 3. Original price extraction (was / old-price)
-    const oldPriceSelectors = [
-      '[data-price-type="oldPrice"] .price',
-      '.old-price .price',
-      '.old-price .price-wrapper .price',
+    const oldPriceCandidates: string[] = [
+      findScoped('[data-price-type="oldPrice"] .price').first().text().trim(),
+      findScoped('[data-price-type="oldPrice"]').first().attr('data-price-amount') || '',
+      findScoped('.old-price .price').first().text().trim(),
+      findScoped('.old-price .price-wrapper .price').first().text().trim(),
     ];
 
     let originalPrice: number | null = null;
-    for (const sel of oldPriceSelectors) {
-      const oldText = $(sel).first().text().trim();
+    for (const oldText of oldPriceCandidates) {
       if (oldText) {
         const parsed = parsePrice(oldText);
         if (parsed !== null && parsed > price) {
@@ -185,8 +226,11 @@ export class ShophiveScraper extends BaseScraper {
       }
     }
 
-    // 4. Stable source identifier (SKU preferred, fallback to product_id or url_slug)
-    const skuRaw = $('.product.attribute.sku .value, [itemprop="sku"]').first().text().trim();
+    // 4. Stable source identifier (SKU preferred, ignore placeholders like N/A, fallback to product_id or url_slug)
+    const rawSkuText = $('.product.attribute.sku .value, [itemprop="sku"]').first().text().trim();
+    const skuRaw = rawSkuText && rawSkuText.length >= 2 && !/^(?:n\/?a|na|none|null|undefined|-+|_+)$/i.test(rawSkuText)
+      ? rawSkuText
+      : '';
     const productIdInput = $('input[name="product"]').val() as string | undefined;
     const jsonProductIdMatch = html.match(/"productId":\s*(\d+)/);
     const productId = productIdInput || (jsonProductIdMatch ? jsonProductIdMatch[1] : null);

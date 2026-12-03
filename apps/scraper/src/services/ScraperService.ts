@@ -198,7 +198,9 @@ export class ScraperService {
               case 'store_identifier':
               case 'store_url':
                 metrics.storeIdentifierMatches++; break;
-              case 'brand_model': metrics.brandModelMatches++; break;
+              case 'brand_model':
+              case 'brand_model_code':
+                metrics.brandModelMatches++; break;
               case 'exact_specs': metrics.exactSpecsMatches++; break;
               case 'strong_specs': metrics.strongSpecsMatches++; break;
               case 'fuzzy': metrics.fuzzyCandidates++; break;

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { normalizeProductName, Product, ProductVariant } from '@pakprice/shared';
+import { extractSpecificModelCodes, normalizeProductName, Product, ProductVariant } from '@pakprice/shared';
 import { PriceIngestionService } from '../../apps/scraper/src/services/PriceIngestionService';
 import { ProductRepository } from '../../apps/scraper/src/repositories/ProductRepository';
 import { PriceRepository } from '../../apps/scraper/src/repositories/PriceRepository';
@@ -97,6 +97,14 @@ export async function createIndexedIngestionService(supabase: SupabaseClient): P
         if (!set) {
           set = new Set<string>();
           tokenToProductIds.set(tok, set);
+        }
+        set.add(p.id);
+      }
+      for (const mc of extractSpecificModelCodes(p.name)) {
+        let set = tokenToProductIds.get(mc);
+        if (!set) {
+          set = new Set<string>();
+          tokenToProductIds.set(mc, set);
         }
         set.add(p.id);
       }
@@ -267,15 +275,18 @@ export async function createIndexedIngestionService(supabase: SupabaseClient): P
         .split(/\s+/)
         .map((t) => t.replace(/[,()*%]/g, '').trim())
         .filter((t) => t.length >= 2);
-      if (tokens.length === 0) return [];
+      const modelCodes = extractSpecificModelCodes(normalizedName);
+      const searchTokens = Array.from(new Set([...tokens, ...modelCodes]));
+      if (searchTokens.length === 0) return [];
 
       // Score candidate products by token overlap via inverted index
       const scores = new Map<string, number>();
-      for (const tok of tokens) {
+      const codeSet = new Set(modelCodes);
+      for (const tok of searchTokens) {
         const ids = tokenToProductIds.get(tok);
         if (!ids) continue;
-        // Skip hyper-common noise tokens unless paired
-        const weight = /\d/.test(tok) ? 3 : 1;
+        // Weight specific model codes & numeric model tokens heavily
+        const weight = codeSet.has(tok) ? 6 : /\d/.test(tok) ? 3 : 1;
         for (const pid of ids) {
           scores.set(pid, (scores.get(pid) || 0) + weight);
         }
@@ -313,8 +324,12 @@ export async function createIndexedIngestionService(supabase: SupabaseClient): P
       identifier: string,
       identifierType: any
     ) => {
-      await realProductRepo.upsertIdentifier(variantId, storeId, identifier, identifierType);
-      variantByIdentifier.set(`${storeId}:${identifierType}:${identifier}`, variantId);
+      const cleanId = String(identifier || '').trim();
+      if (cleanId.length < 2 || /^(?:n\/?a|na|none|null|undefined|-+|_+)$/i.test(cleanId)) {
+        return;
+      }
+      await realProductRepo.upsertIdentifier(variantId, storeId, cleanId, identifierType);
+      variantByIdentifier.set(`${storeId}:${identifierType}:${cleanId}`, variantId);
     },
 
     updateProductImageIfMissing: async (productId: string, imageUrl: string) => {

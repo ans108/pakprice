@@ -664,8 +664,40 @@ export class ProductRepository {
     }
 
     const tokens = sanitized.split(' ').filter(Boolean);
+    const escPg = (pattern: string) =>
+      pattern.replace(/[%_]/g, '\\$&').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const tokenWildcard = tokens.map((t) => t.replace(/[%_]/g, '\\$&')).join('%');
     const escapedPostgrest = tokenWildcard.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+    const orClauses = [
+      `name.ilike."%${escapedPostgrest}%"`,
+      `normalized_name.ilike."%${escapedPostgrest}%"`,
+    ];
+
+    if (tokens.length === 2) {
+      const revWildcard = [tokens[1], tokens[0]].map((t) => t.replace(/[%_]/g, '\\$&')).join('%').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      orClauses.push(
+        `name.ilike."%${revWildcard}%"`,
+        `normalized_name.ilike."%${revWildcard}%"`
+      );
+    }
+
+    // Match hyphenated/compact model codes (e.g., "wf1000xm5" -> "wf%1000xm5", "wf-1000xm5" -> "wf%1000xm5")
+    for (const tok of tokens) {
+      if (tok.includes('-')) {
+        const dashParts = tok.split('-').filter(Boolean);
+        if (dashParts.length >= 2) {
+          const dashSplit = dashParts.map(escPg).join('%');
+          orClauses.push(`name.ilike."%${dashSplit}%"`, `normalized_name.ilike."%${dashSplit}%"`);
+        }
+      } else {
+        const m = tok.match(/^([a-z]{1,4})(\d[a-z0-9]{2,})$/i);
+        if (tok.length >= 5 && m) {
+          const boundarySplit = `${escPg(m[1])}%${escPg(m[2])}`;
+          orClauses.push(`name.ilike."%${boundarySplit}%"`, `normalized_name.ilike."%${boundarySplit}%"`);
+        }
+      }
+    }
 
     const { data, error } = await this.db
       .from('products')
@@ -678,7 +710,7 @@ export class ProductRepository {
         category:categories ( name, slug )
       `)
       .eq('is_active', true)
-      .or(`name.ilike."%${escapedPostgrest}%",normalized_name.ilike."%${escapedPostgrest}%"`)
+      .or(Array.from(new Set(orClauses)).join(','))
       .order('updated_at', { ascending: false })
       .limit(limit);
 

@@ -20,6 +20,14 @@ import {
   sanitizeTruncatedDescription,
 } from '@pakprice/shared';
 
+function cleanStoreSku(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = normalizeWhitespace(raw);
+  if (!trimmed || trimmed.length < 2) return null;
+  if (/^(?:n\/?a|na|none|null|undefined|-+|_+)$/i.test(trimmed)) return null;
+  return trimmed;
+}
+
 export class AlFatahScraper extends BaseScraper {
   private browser: Browser | null = null;
   private context: BrowserContext | null = null;
@@ -229,16 +237,20 @@ export class AlFatahScraper extends BaseScraper {
 
     const price =
       parseWooPrice(item.prices?.price) ||
+      parseWooPrice(item.prices?.price_range?.min_amount) ||
       parseWooPrice(item.prices?.sale_price) ||
-      parseWooPrice(item.prices?.regular_price);
+      parseWooPrice(item.prices?.regular_price) ||
+      parseWooPrice(item.prices?.price_range?.max_amount);
     if (!price || price <= 0) return null;
 
     let originalPrice: number | null = null;
-    const reg = parseWooPrice(item.prices?.regular_price);
+    const reg =
+      parseWooPrice(item.prices?.regular_price) ||
+      parseWooPrice(item.prices?.price_range?.max_amount);
     if (reg && reg > price) originalPrice = reg;
 
     const sourceUrl = item.permalink || `https://www.alfatah.com.pk/product/${item.slug}/`;
-    const sku = item.sku ? normalizeWhitespace(String(item.sku)) : null;
+    const sku = cleanStoreSku(item.sku ? String(item.sku) : null);
     const sourceIdentifier = sku || (item.id ? String(item.id) : item.slug);
     const sourceIdentifierType: 'sku' | 'product_id' | 'url_slug' = sku ? 'sku' : (item.id ? 'product_id' : 'url_slug');
 
@@ -283,47 +295,112 @@ export class AlFatahScraper extends BaseScraper {
   public extractProductFromHtml(html: string, url: string, categorySlug?: string): ScrapedProductSchemaType | null {
     const $ = cheerio.load(html);
 
-    // Check JSON-LD first
+    // Check JSON-LD first (supports object, @graph, or top-level array)
     let jsonLdProduct: any = null;
     $('script[type="application/ld+json"]').each((_, s) => {
+      if (jsonLdProduct) return;
       try {
         const parsed = JSON.parse($(s).html() || '{}');
-        if (parsed['@type'] === 'Product' || parsed['@graph']) {
-          const prod = parsed['@type'] === 'Product' ? parsed : parsed['@graph']?.find((g: any) => g['@type'] === 'Product');
-          if (prod) jsonLdProduct = prod;
+        const candidates = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed['@graph'])
+            ? parsed['@graph']
+            : [parsed];
+        for (const node of candidates) {
+          const t = String(node?.['@type'] || '');
+          if (t === 'Product' || t.includes('Product')) {
+            jsonLdProduct = node;
+            break;
+          }
         }
       } catch {}
     });
 
     const rawTitle = jsonLdProduct?.name || $('h1.product_title, h1.page-title, h1').first().text();
-    const name = normalizeWhitespace(rawTitle);
+    const name = normalizeWhitespace(decodeHtmlEntities(String(rawTitle || '')));
     if (!name) return null;
 
-    // Price
+    // Price: JSON-LD Offer / AggregateOffer / priceSpecification -> scoped summary DOM ONLY (avoid mini-cart ₨0 / sidebar filters)
     let rawPrice = '';
-    if (jsonLdProduct?.offers) {
-      const offer = Array.isArray(jsonLdProduct.offers) ? jsonLdProduct.offers[0] : jsonLdProduct.offers;
-      if (offer?.price) rawPrice = String(offer.price);
+    let ldListPrice: number | null = null;
+    const ldOffers = jsonLdProduct?.offers;
+    const offerObj = Array.isArray(ldOffers) ? ldOffers[0] : ldOffers;
+    if (offerObj) {
+      if (offerObj.price) rawPrice = String(offerObj.price);
+      else if (offerObj.lowPrice) rawPrice = String(offerObj.lowPrice);
+      else if (Array.isArray(offerObj.priceSpecification)) {
+        const mainSpec = offerObj.priceSpecification.find(
+          (sp: any) => sp?.price && !String(sp?.priceType || '').includes('ListPrice')
+        );
+        if (mainSpec?.price) rawPrice = String(mainSpec.price);
+      }
+      if (Array.isArray(offerObj.priceSpecification)) {
+        const listSpec = offerObj.priceSpecification.find((sp: any) =>
+          String(sp?.priceType || '').includes('ListPrice')
+        );
+        if (listSpec?.price) ldListPrice = parsePrice(String(listSpec.price));
+      }
     }
-    if (!rawPrice) {
-      rawPrice = $('.price ins .amount, .price .woocommerce-Price-amount, span.amount').first().text().trim();
+
+    const summaryScope = $('div.summary, div.entry-summary, .product-summary, .product-info').first();
+    const priceRoot = summaryScope.length > 0 ? summaryScope : $('div.product').first();
+
+    let price = parsePrice(rawPrice);
+    if (!price || price <= 0) {
+      const cleanSummary = priceRoot.clone();
+      cleanSummary
+        .find('.products, .product-grid-item, .related, .upsells, .cross-sells, .yith-wfbt-section, .fbt-section, .wd-products-element, .widget')
+        .remove();
+
+      const mainPriceText = cleanSummary.find('p.price').first().text().trim();
+      if (mainPriceText && /(?:call\s+for|text\s+or\s+call|coming\s+soon)/i.test(mainPriceText)) {
+        return null;
+      }
+
+      const candidates = [
+        cleanSummary.find('p.price ins .woocommerce-Price-amount, p.price ins .amount').first().text(),
+        cleanSummary.find('.woocommerce-variation-price .price ins .amount, .woocommerce-variation-price .price .amount').first().text(),
+        cleanSummary.find('p.price .woocommerce-Price-amount, p.price .amount').first().text(),
+        cleanSummary.find('.woocommerce-Price-amount').first().text(),
+      ];
+      for (const c of candidates) {
+        const parsed = parsePrice(c);
+        if (parsed && parsed > 0) {
+          price = parsed;
+          break;
+        }
+      }
     }
-    const price = parsePrice(rawPrice);
     if (!price || price <= 0) return null;
 
     // Original price
     let originalPrice: number | null = null;
-    const oldPriceText = $('.price del .amount, .price del .woocommerce-Price-amount').first().text().trim();
+    const oldPriceText = priceRoot
+      .find('p.price del .woocommerce-Price-amount, p.price del .amount, .price del .amount, .price del .woocommerce-Price-amount')
+      .first()
+      .text()
+      .trim();
     if (oldPriceText) {
       const parsed = parsePrice(oldPriceText);
       if (parsed && parsed > price) originalPrice = parsed;
     }
+    if (!originalPrice && ldListPrice && ldListPrice > price) {
+      originalPrice = ldListPrice;
+    }
 
-    // SKU
-    const sku = jsonLdProduct?.sku || $('.sku_wrapper .sku, [itemprop="sku"]').first().text().trim() || null;
+    // SKU & reliable identifier fallback (ignore WooCommerce "N/A" placeholders!)
+    const rawSkuDom = $('.sku_wrapper .sku, [itemprop="sku"]').first().text();
+    const sku = cleanStoreSku(jsonLdProduct?.sku) || cleanStoreSku(rawSkuDom);
+    const wooId =
+      cleanStoreSku(String($('button[name="add-to-cart"], input[name="product_id"]').first().val() || '')) ||
+      null;
     const urlSlug = url.split('/').filter(Boolean).pop()?.replace('.html', '') || null;
-    const sourceIdentifier = sku || urlSlug;
-    const sourceIdentifierType: 'sku' | 'url_slug' = sku ? 'sku' : 'url_slug';
+    const sourceIdentifier = sku || wooId || urlSlug;
+    const sourceIdentifierType: 'sku' | 'product_id' | 'url_slug' = sku
+      ? 'sku'
+      : wooId
+        ? 'product_id'
+        : 'url_slug';
     if (!sourceIdentifier) return null;
 
     // Image
@@ -332,15 +409,20 @@ export class AlFatahScraper extends BaseScraper {
 
     // Stock
     let inStock = true;
-    if (jsonLdProduct?.offers) {
-      const offer = Array.isArray(jsonLdProduct.offers) ? jsonLdProduct.offers[0] : jsonLdProduct.offers;
-      if (offer?.availability) inStock = String(offer.availability).toLowerCase().includes('instock');
-    } else {
-      const stockEl = $('.stock.out-of-stock');
-      if (stockEl.length > 0) inStock = false;
+    if (offerObj?.availability) {
+      inStock = String(offerObj.availability).toLowerCase().includes('instock');
+    } else if ($('.stock.out-of-stock, p.out-of-stock').length > 0) {
+      inStock = false;
     }
 
-    const brand = jsonLdProduct?.brand?.name || $('.posted_in a').first().text().trim() || null;
+    const rawBrand = jsonLdProduct?.brand?.name || $('.posted_in a').first().text().trim() || null;
+    const brand = rawBrand ? normalizeWhitespace(decodeHtmlEntities(String(rawBrand))) : null;
+    const description = sanitizeTruncatedDescription(
+      jsonLdProduct?.description ||
+        $('.woocommerce-product-details__short-description').first().text() ||
+        $('meta[property="og:description"]').attr('content'),
+      500
+    );
     const ramGb = extractRamFromTitle(name);
     const storageGb = extractStorageFromTitle(name);
 
@@ -350,11 +432,11 @@ export class AlFatahScraper extends BaseScraper {
       sourceIdentifier: String(sourceIdentifier),
       sourceIdentifierType,
       name,
-      brand: brand ? normalizeWhitespace(brand) : null,
+      brand,
       modelNumber: null,
       sku,
       gtin: null,
-      description: null,
+      description,
       imageUrl,
       price,
       originalPrice,

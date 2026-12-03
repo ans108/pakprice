@@ -370,6 +370,29 @@ export function extractRamFromTitle(title: string): number | null {
     if (val > 0 && val <= 128) return val;
   }
 
+  // Compact Pakistani retailer shorthand without explicit "GB", e.g. "12/256", "8/128"
+  const compactSlash = extractCompactRamStorageSlash(s);
+  if (compactSlash) return compactSlash.ram;
+
+  return null;
+}
+
+const COMPACT_SLASH_RAMS = new Set([2, 3, 4, 6, 8, 12, 16, 24, 32]);
+const COMPACT_SLASH_STORAGES = new Set([16, 32, 64, 128, 256, 512, 1024]);
+
+function extractCompactRamStorageSlash(s: string): { ram: number; storage: number } | null {
+  const matches = [
+    ...s.matchAll(
+      /(?<![\d/])\b(\d{1,2})\s*\/\s*(\d{2,4})\b(?!\s*(?:(?:hz|fps|w|watts?|mah|ml|l|ltrs?|g|gm|kg|kgs|mm|cm|in|inch(?:es)?)\b|["″]))/gi
+    ),
+  ];
+  for (const m of matches) {
+    const ram = parseInt(m[1], 10);
+    const storage = parseInt(m[2], 10);
+    if (COMPACT_SLASH_RAMS.has(ram) && COMPACT_SLASH_STORAGES.has(storage) && storage > ram) {
+      return { ram, storage };
+    }
+  }
   return null;
 }
 
@@ -414,6 +437,9 @@ export function extractStorageFromTitle(title: string): number | null {
     if (/\d+\s*MP\s*$/i.test(prefix)) continue;
     if (VALID_STORAGE.includes(val)) return val;
   }
+
+  const compactSlash = extractCompactRamStorageSlash(s);
+  if (compactSlash) return compactSlash.storage;
 
   return null;
 }
@@ -633,6 +659,120 @@ export function hasPackSizeConflict(nameA: string, nameB: string): boolean {
   return false;
 }
 
+const GENERIC_ALPHANUM_UNIT_OR_SPEC_RE =
+  /^\d+(?:\.\d+)?(?:gb|tb|mb|kb|mah|wh|w|watt|watts|hz|khz|mhz|ghz|mp|px|p|k|ml|l|ltr|ltrs|litre|litres|liter|liters|g|gm|gms|gram|grams|kg|kgs|mg|mcg|iu|oz|floz|lb|lbs|mm|cm|m|in|inch|inches|ft|cft|ton|tons|btu|rpm|db|fps|v|volt|volts|a|amp|amps|hrs|hr|h|s|min|mins|pc|pcs|pk|pack|packs|sheets|x|st|nd|rd|th)$/i;
+
+const GENERIC_ALPHANUM_WORDS = new Set([
+  '1080p', '720p', '1440p', '2160p', '4k', '8k', '4kuhd', 'hdr10', 'hdr10plus',
+  '2g', '3g', '4g', '5g', 'wifi5', 'wifi6', 'wifi6e', 'wifi7',
+  'bt5', 'bt50', 'bt51', 'bt52', 'bt53', 'bt54', 'usb2', 'usb3', 'usb4', 'usbc',
+  'hdmi2', 'hdmi20', 'hdmi21', 'ddr3', 'ddr4', 'ddr5', 'lpddr4', 'lpddr5', 'lpddr5x',
+  'gen1', 'gen2', 'gen3', 'gen4', 'gen5', 'series8', 'series9', 'series10', 'series11',
+  '2in1', '3in1', '4in1', '5in1', '6in1', '7in1', '8in1', '9in1', '10in1', '11in1', '12in1',
+  'x86', 'x64', 'ps4', 'ps5', 'uv400', 'ph55', 'cat5', 'cat5e', 'cat6', 'cat6a', 'dot3', 'dot4',
+]);
+
+const ACCESSORY_NOUN_GROUPS: Array<{ label: string; pattern: RegExp }> = [
+  { label: 'case', pattern: /\b(?:back\s*cover|silicone?\s*cover|silicone?\s*case|flip\s*cover|phone\s*case|tablet\s*case|book\s*cover|protective\s*case|case|cover|pouch|sleeve)\b/i },
+  { label: 'protector', pattern: /\b(?:tempered\s*glass|screen\s*guard|screen\s*protector|privacy\s*glass|lens\s*protector|protector)\b/i },
+  { label: 'remote', pattern: /\b(?:remote\s*control|smart\s*remote|tv\s*remote|voice\s*remote|remote)\b/i },
+  { label: 'strap', pattern: /\b(?:watch\s*strap|watch\s*band|replacement\s*strap|milanese\s*loop|strap)\b/i },
+  { label: 'mount', pattern: /\b(?:wall\s*mount|tv\s*bracket|wall\s*bracket|stand\s*mount|holder|stand)\b/i },
+  { label: 'skin', pattern: /\b(?:vinyl\s*skin|skin|sticker|decal)\b/i },
+  { label: 'cable', pattern: /\b(?:data\s*cable|charging\s*cable|usb\s*cable|cable)\b/i },
+  { label: 'charger', pattern: /\b(?:charger|charging\s*adapter|power\s*adapter|wall\s*adapter)\b/i },
+  { label: 'eartips', pattern: /\b(?:ear\s*tips|eartips|ear\s*pads|earpads|cushion)\b/i },
+];
+
+/**
+ * Extract display/TV/monitor diagonal size in inches (e.g. 43" / 43 Inches / 14.6").
+ */
+export function extractScreenSizeInches(title: string): number | null {
+  if (!title) return null;
+  const s = title.toLowerCase().replace(/[″”]/g, '"').replace(/''/g, '"');
+  const m = s.match(/\b(\d{1,2}(?:\.\d{1,2})?)\s*(?:-?\s*inch(?:es)?|\s*in\b|\s*")/i);
+  if (!m) return null;
+  const val = parseFloat(m[1]);
+  if (!Number.isFinite(val) || val < 4 || val > 120) return null;
+  return Math.round(val * 100) / 100;
+}
+
+/**
+ * True when both titles explicitly specify screen sizes in inches and differ by > 0.25".
+ */
+export function hasScreenSizeConflict(nameA: string, nameB: string): boolean {
+  const sA = extractScreenSizeInches(nameA);
+  const sB = extractScreenSizeInches(nameB);
+  if (sA === null || sB === null) return false;
+  return Math.abs(sA - sB) > 0.25;
+}
+
+/**
+ * Prevent merging standalone devices with device-specific accessories
+ * (e.g. "Samsung Galaxy A08" vs "Samsung A08 Clear Cover").
+ */
+export function hasAccessoryCategoryConflict(nameA: string, nameB: string): boolean {
+  const matchesA = new Set<string>();
+  const matchesB = new Set<string>();
+  for (const grp of ACCESSORY_NOUN_GROUPS) {
+    if (grp.pattern.test(nameA)) matchesA.add(grp.label);
+    if (grp.pattern.test(nameB)) matchesB.add(grp.label);
+  }
+  if (matchesA.size === 0 && matchesB.size === 0) return false;
+  if (matchesA.size === 0 || matchesB.size === 0) return true;
+  for (const tag of matchesA) {
+    if (matchesB.has(tag)) return false;
+  }
+  return true;
+}
+
+/**
+ * Extract specific alphanumeric model codes (length >= 4, containing both letters and digits)
+ * suitable for deterministic cross-store product linking while ignoring generic specs/units
+ * (e.g. 1080p, 2025, 4k, 5g, 128gb, 500ml, spf50).
+ */
+export function extractSpecificModelCodes(title: string): string[] {
+  if (!title) return [];
+  const lower = title
+    .toLowerCase()
+    .replace(/[()[\],/\\|]+/g, ' ')
+    .replace(/([a-z0-9]+)-([a-z0-9]+)(?:-([a-z0-9]+))?(?:-([a-z0-9]+))?/g, (_, p1, p2, p3, p4) => {
+      const joined = `${p1}${p2}${p3 || ''}${p4 || ''}`;
+      return `${joined} ${p1} ${p2}${p3 ? ` ${p3}` : ''}${p4 ? ` ${p4}` : ''}`;
+    });
+
+  const found = new Set<string>();
+  const tokens = lower.split(/\s+/).filter(Boolean);
+
+  for (const rawTok of tokens) {
+    const tok = rawTok.replace(/[^a-z0-9]/g, '');
+    if (tok.length < 4 || tok.length > 24) continue;
+    if (!/[a-z]/.test(tok) || !/\d/.test(tok)) continue;
+    if (GENERIC_ALPHANUM_UNIT_OR_SPEC_RE.test(tok)) continue;
+    if (GENERIC_ALPHANUM_WORDS.has(tok)) continue;
+    if (/^spf\d+/i.test(tok) || /^ipx?\d+[a-z]*$/i.test(tok) || /^wifi\d+/i.test(tok) || /^bt\d+/i.test(tok)) {
+      continue;
+    }
+    if (/^\d+x\d+(?:mm|cm|m|ml|g)?$/i.test(tok) || /^\d+(?:in|x)\d+$/i.test(tok)) continue;
+    found.add(tok);
+  }
+
+  // Fold compact series+tier pairs (e.g. "S11 Ultra" -> "s11ultra", "S9 FE" -> "s9fe")
+  const seriesTierMatches = [
+    ...title
+      .toLowerCase()
+      .matchAll(/\b([asmgzf]\d{1,2})\s+(ultra|pro\s*max|pro|plus|fe|lite|mini|max)\b/gi),
+  ];
+  for (const m of seriesTierMatches) {
+    const code = `${m[1]}${m[2].replace(/\s+/g, '')}`.toLowerCase();
+    if (code.length >= 4 && /[a-z]/.test(code) && /\d/.test(code)) {
+      found.add(code);
+    }
+  }
+
+  return Array.from(found);
+}
+
 /**
  * Detect whether two normalised product names represent conflicting
  * product families. Returns true if they should NOT be merged.
@@ -653,6 +793,34 @@ export function isConflictingProductFamily(nameA: string, nameB: string): boolea
   // Strict pack size / volume / weight isolation
   if (hasPackSizeConflict(a, b)) return true;
 
+  // Screen size (inches) isolation (43" vs 55")
+  if (hasScreenSizeConflict(a, b)) return true;
+
+  // Accessory vs standalone device isolation
+  if (hasAccessoryCategoryConflict(a, b)) return true;
+
+  // Multi-in-1 hub / appliance conflict (e.g. 6-in-1 vs 11-in-1)
+  const in1A = a.match(/\b(\d+)\s*[-\s]?in\s*[-\s]?1\b/i);
+  const in1B = b.match(/\b(\d+)\s*[-\s]?in\s*[-\s]?1\b/i);
+  if (in1A && in1B && in1A[1] !== in1B[1]) return true;
+
+  // Roman numeral / generation marker isolation (e.g. Nikon Z6 vs Nikon Z6 II)
+  const extractGenMarker = (s: string) => {
+    const m = s.match(/\b(?:(ii|iii|iv|v)|(mk\s*[2-5])|(gen\s*[2-5]))\b/i);
+    return m ? m[0].replace(/\s+/g, '').toLowerCase() : null;
+  };
+  if (extractGenMarker(a) !== extractGenMarker(b)) return true;
+
+  // Specific alphanumeric model-code isolation when both titles specify distinct codes (e.g. 43s51k vs 43s59k)
+  const codesA = extractSpecificModelCodes(a);
+  const codesB = extractSpecificModelCodes(b);
+  let hasExactSpecificModelCodeOverlap = false;
+  if (codesA.length > 0 && codesB.length > 0) {
+    const setB = new Set(codesB);
+    hasExactSpecificModelCodeOverlap = codesA.some((c) => setB.has(c));
+    if (!hasExactSpecificModelCodeOverlap) return true;
+  }
+
   const getTiers = (name: string): string[] => {
     const found: string[] = [];
     for (const mod of TIER_MODIFIERS) {
@@ -671,12 +839,21 @@ export function isConflictingProductFamily(nameA: string, nameB: string): boolea
   const sortedB = [...tiersB].sort().join(',');
   if (sortedA !== sortedB) return true;
 
+  if (hasExactSpecificModelCodeOverlap) {
+    return false;
+  }
+
   const getModelNumbers = (name: string): string[] => {
-    // Strip known merchandising, technical specs, and already-verified metric pack/volume/weight units
+    // Strip known merchandising, technical specs, screen sizes, resolutions, and metric pack units
     const cleaned = name
       .toLowerCase()
+      .replace(/[″”]/g, '"')
+      .replace(/''/g, '"')
       .replace(/\bipx?\d+\b/gi, ' ')
-      .replace(/\b\d+(?:\.\d+)?\s*(?:w|watt|mah|db|hours?|h|hrs?|meter|m|mm|cm|in|inch|inches)\b/gi, ' ')
+      .replace(/\b\d{1,2}(?:\.\d{1,2})?\s*(?:-?\s*inch(?:es)?|\s*in\b|\s*")/gi, ' ')
+      .replace(/\b\d+\s*x\s*\d+\b/gi, ' ')
+      .replace(/(?<![\d/])\b(?:2|3|4|6|8|12|16|24|32)\s*\/\s*(?:16|32|64|128|256|512|1024)\b/gi, ' ')
+      .replace(/\b\d+(?:\.\d+)?\s*(?:w|watt|watts|mah|db|hours?|h|hrs?|hz|khz|nits|fps|cft|ton|btu|meter|m|mm|cm|in|inch|inches|gb|tb)\b/gi, ' ')
       .replace(/\b\d+(?:\.\d+)?\s*(?:ml|ltrs?|liters?|litres?|kgs?|gms?|grams?|mg|fl\.?\s*oz|oz|lbs?)\b/gi, ' ')
       .replace(/\b(?:0?\.\d+|[1789]|\d{2,4})\s*(?:l|g)\b/gi, ' ')
       .replace(/\b\d+\s*(?:day|days|month|months|year|years)\b/gi, ' ')
