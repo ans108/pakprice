@@ -81,7 +81,7 @@ export default async function StoresPage() {
           Trusted Pakistani Stores
         </h1>
         <p className="text-base sm:text-lg text-[#57534E] mt-3 leading-relaxed">
-          Every PKR price and stock status on PakPrice is sourced directly from live catalog feeds and product pages — never synthetic or outdated marketplace listings.
+          Every PKR price and stock status on PakPrice comes directly from live store catalogs and product pages — updated regularly so you can shop with confidence.
         </p>
       </div>
 

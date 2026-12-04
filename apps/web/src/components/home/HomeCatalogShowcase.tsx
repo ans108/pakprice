@@ -151,7 +151,7 @@ export default function HomeCatalogShowcase({
                 : `Top ${activeTab.label} Offers`}
             </h2>
             <p className="text-sm text-[#57534E] mt-1">
-              Canonical products compared across PriceOye, Telemart, Shophive, Naheed &amp; Al-Fatah.
+              Same exact model compared side-by-side across PriceOye, Telemart, Shophive, Naheed &amp; Al-Fatah.
             </p>
           </div>
 

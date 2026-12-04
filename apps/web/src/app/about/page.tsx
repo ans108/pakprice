@@ -71,10 +71,10 @@ export default function AboutPage() {
             PakPrice was born out of a frustration familiar to every Pakistani shopper: opening ten different tabs to check who actually has stock and the fairest PKR price, only to find mismatched variants or outdated listings.
           </p>
           <p className="text-[#57534E] leading-relaxed mb-4">
-            We solved that problem by unifying canonical products across Pakistan&apos;s 5 core verified retailers — PriceOye, Telemart, Shophive, Naheed, and Al-Fatah — in one crisp, distraction-free interface.
+            We solved that problem by bringing exact matching products together across Pakistan&apos;s 5 leading retailers — PriceOye, Telemart, Shophive, Naheed, and Al-Fatah — in one crisp, distraction-free interface.
           </p>
           <p className="text-[#57534E] leading-relaxed">
-            Today, PakPrice indexes over 67,800 verified canonical products and live in-stock store offers across those 5 leading online retailers — complete with sub-second search, variant-isolated spec matching, price intelligence analytics, and instant price-drop alerts.
+            Today, PakPrice tracks over 67,800 verified products and live in-stock store offers across those 5 leading online retailers — complete with fast search, exact configuration matching, price comparison analytics, and instant price-drop alerts.
           </p>
         </div>
       </div>

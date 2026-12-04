@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import {
-  Clock,
   Tag,
   Cpu,
   HardDrive,
@@ -10,14 +9,11 @@ import {
   Hash,
   Barcode,
   Bell,
-  Store,
   Monitor,
   Battery,
   Zap,
   Wifi,
   Layers,
-  TrendingDown,
-  Sparkles,
   Share2,
   Check,
 } from 'lucide-react';
@@ -240,13 +236,13 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
 
   return (
     <div className="flex flex-col gap-10">
-      {/* ── Top Zone: Balanced 2-Column Grid (Zero Empty Space) ── */}
+      {/* ── Top Zone: Balanced 5/7 Grid ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-        {/* ── Left Column (Col 5): Image + Specs + Deal Summary ── */}
+        {/* ── Left Column (Col 5): Pure-White Gallery + Key Specifications ── */}
         <div className="lg:col-span-5 flex flex-col gap-6">
-          {/* Main Product Image Card */}
-          <div className="flex flex-col gap-3">
-            <div className="relative w-full aspect-square rounded-2xl border border-[#E7E5E4] overflow-hidden bg-[#F5F5F4] p-6">
+          {/* Product Gallery Card */}
+          <div className="rounded-2xl border border-[#E7E5E4] bg-white p-4">
+            <div className="relative w-full aspect-square rounded-xl overflow-hidden bg-[#F5F5F4] p-4">
               <ProductImage
                 product={{ ...product, image_url: currentDisplayUrl }}
                 variant={selected ? { ...selected, image_url: currentDisplayUrl } : null}
@@ -256,9 +252,8 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
               />
             </div>
 
-            {/* Interactive Thumbnail Gallery Strip */}
             {galleryImages.length > 0 && (
-              <div className="flex items-center gap-2 overflow-x-auto py-1 px-0.5 no-scrollbar">
+              <div className="flex items-center gap-2.5 overflow-x-auto pt-3 px-0.5 no-scrollbar">
                 {galleryImages.map((imgUrl, idx) => {
                   const isSelected = currentDisplayUrl === imgUrl;
                   return (
@@ -269,7 +264,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                       className={cn(
                         'relative w-14 h-14 rounded-xl border bg-[#F5F5F4] overflow-hidden shrink-0 transition-all p-1.5 flex items-center justify-center cursor-pointer',
                         isSelected
-                          ? 'border-[#111111] ring-2 ring-[#111111]/15'
+                          ? 'border-[#16A34A] ring-2 ring-[#16A34A]/20'
                           : 'border-[#E7E5E4] hover:border-[#111111]/40 opacity-75 hover:opacity-100'
                       )}
                       title={`View image ${idx + 1}`}
@@ -288,13 +283,12 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
             )}
           </div>
 
-          {/* Specifications Card */}
+          {/* Key Specifications Card */}
           {selected && (
-            <div className="rounded-2xl border border-[#E7E5E4] bg-white p-5">
-              <div className="flex items-center justify-between pb-3 border-b border-[#F5F5F4] mb-3.5">
-                <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-[#111111]" />
-                  Product Specifications
+            <div className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="font-display text-base font-bold text-[#111111]">
+                  Key Specifications
                 </h2>
                 {product.category && (
                   <span className="text-xs text-[#78716C] font-medium">
@@ -303,212 +297,180 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                 )}
               </div>
               {richSpecs.length > 0 ? (
-                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5">
+                <dl className="divide-y divide-[#F1F5F9]">
                   {richSpecs.map((spec, i) => (
-                    <SpecRow key={i} icon={spec.icon} label={spec.label} value={spec.value} />
+                    <SpecRow key={i} label={spec.label} value={spec.value} />
                   ))}
                 </dl>
               ) : (
-                <dl className="space-y-2">
+                <dl className="divide-y divide-[#F1F5F9]">
                   {selected.ram_gb !== null && (
-                    <SpecRow icon={<Cpu className="w-3.5 h-3.5" />} label="RAM" value={`${selected.ram_gb}GB`} />
+                    <SpecRow label="RAM" value={`${selected.ram_gb} GB`} />
                   )}
                   {selected.storage_gb !== null && (
                     <SpecRow
-                      icon={<HardDrive className="w-3.5 h-3.5" />}
                       label="Storage"
-                      value={selected.storage_gb >= 1024 ? `${selected.storage_gb / 1024}TB` : `${selected.storage_gb}GB`}
+                      value={selected.storage_gb >= 1024 ? `${selected.storage_gb / 1024} TB` : `${selected.storage_gb} GB`}
                     />
                   )}
                   {selected.color && (
-                    <SpecRow icon={<Palette className="w-3.5 h-3.5" />} label="Color" value={selected.color} />
+                    <SpecRow label="Color" value={selected.color} />
                   )}
                   {selected.model_number && (
-                    <SpecRow icon={<Hash className="w-3.5 h-3.5" />} label="Model" value={selected.model_number} />
+                    <SpecRow label="Model" value={selected.model_number} />
                   )}
                   {selected.sku && (
-                    <SpecRow icon={<Barcode className="w-3.5 h-3.5" />} label="SKU" value={selected.sku} />
+                    <SpecRow label="SKU" value={selected.sku} />
                   )}
                 </dl>
-              )}
-            </div>
-          )}
-
-          {/* Quick Deal Summary Box */}
-          {selected && (lowestPrice || lowestStalePrice) && (
-            <div className="rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/60 p-5 space-y-3">
-              <div className="flex items-center justify-between pb-2.5 border-b border-[#E7E5E4]">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] flex items-center gap-1.5">
-                  <TrendingDown className="w-3.5 h-3.5 text-[#16A34A]" />
-                  Market Deal Summary
-                </span>
-                {dealSavings.pct > 0 && (
-                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/15 tabular-nums">
-                    Save {dealSavings.pct}%
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <span className="text-[#78716C] block text-[11px]">Best Verified</span>
-                  <span className="font-price font-extrabold text-[#111111] text-sm sm:text-base tabular-nums">
-                    Rs. {(lowestPrice || lowestStalePrice)?.toLocaleString('en-PK')}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[#78716C] block text-[11px]">Highest / Retail MRP</span>
-                  <span className="font-price font-extrabold text-[#111111] text-sm sm:text-base tabular-nums">
-                    Rs. {dealSavings.highest.toLocaleString('en-PK')}
-                  </span>
-                </div>
-              </div>
-
-              {dealSavings.savingsRs > 0 && (
-                <div className="pt-2.5 border-t border-[#E7E5E4] flex items-center justify-between text-xs">
-                  <span className="text-[#57534E]">Max Potential Savings</span>
-                  <span className="font-price font-extrabold text-[#16A34A] tabular-nums">
-                    Rs. {dealSavings.savingsRs.toLocaleString('en-PK')}
-                  </span>
-                </div>
               )}
             </div>
           )}
         </div>
 
-        {/* ── Right Column (Col 7): Title + Best Price + Offers ── */}
+        {/* ── Right Column (Col 7): Header + Best Verified Price + Variants + Compare Store Offers ── */}
         <div className="lg:col-span-7 flex flex-col gap-6">
-          {/* Brand + Category */}
-          <div className="flex flex-wrap items-center gap-2">
-            {product.brand && (
-              <span className="text-xs font-semibold text-[#78716C] uppercase tracking-wider">
-                {product.brand.name}
-              </span>
-            )}
-            {product.category && (
-              <span className="flex items-center gap-1 px-3 py-0.5 rounded-full border border-[#E7E5E4] bg-[#F5F5F4] text-xs font-medium text-[#57534E]">
-                <Tag className="w-3 h-3" aria-hidden="true" />
-                {product.category.name}
-              </span>
-            )}
-          </div>
+          {/* Brand, Title & Utility Pills */}
+          <div className="space-y-3.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {product.brand && (
+                <span className="text-xs font-bold uppercase tracking-wider text-[#16A34A]">
+                  {product.brand.name}
+                </span>
+              )}
+              {product.brand && product.category && (
+                <span className="text-xs text-[#D6D3D1]">&middot;</span>
+              )}
+              {product.category && (
+                <span className="text-xs font-medium text-[#78716C]">
+                  {product.category.name}
+                </span>
+              )}
+            </div>
 
-          {/* Product Name & Actions */}
-          <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-4">
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight leading-tight">
+            <h1 className="font-display text-[28px] sm:text-[32px] font-extrabold text-[#111111] tracking-tight leading-tight">
               {product.name}
             </h1>
-            <div className="flex items-center gap-2 shrink-0">
+
+            {/* White-bordered utility pills */}
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <CompareButton product={product} variant="labeled" className="h-9" />
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setAlertModalOpen(true)}
-                className="gap-1.5 text-xs font-medium h-9 rounded-full border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#F5F5F4]"
+                className="gap-1.5 text-xs font-medium h-9 px-3.5 rounded-full border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#F5F5F4]"
                 disabled={!selected}
                 title="Set price drop alert"
               >
-                <Bell className="w-3.5 h-3.5 text-[#111111]" />
-                <span className="hidden sm:inline">Price Alert</span>
+                <Bell className="w-3.5 h-3.5" />
+                <span>Price Alert</span>
               </Button>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleShare}
                 className={cn(
-                  'gap-1.5 text-xs font-medium h-9 rounded-full border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#F5F5F4] transition-colors',
-                  copied && 'text-[#16A34A] border-[#16A34A]/40 bg-[#F0FDF4]'
+                  'gap-1.5 text-xs font-medium h-9 px-3.5 rounded-full border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#F5F5F4] transition-colors',
+                  copied && 'text-[#15803D] border-[#BBF7D0] bg-[#F0FDF4]'
                 )}
                 title={copied ? 'Link copied to clipboard!' : 'Share deal'}
                 aria-label="Share deal"
               >
                 {copied ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-[#16A34A]" />
+                    <Check className="w-3.5 h-3.5 text-[#15803D]" />
                     <span>Copied!</span>
                   </>
                 ) : (
                   <>
-                    <Share2 className="w-3.5 h-3.5 text-[#111111]" />
-                    <span className="hidden sm:inline">Share</span>
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Share</span>
                   </>
                 )}
               </Button>
-              <FavoriteButton variantId={selectedId} />
+              <FavoriteButton variantId={selectedId} className="w-9 h-9" />
             </div>
           </div>
 
-          {/* Best Price Highlight Summary Card */}
-          <div className="flex flex-wrap items-center justify-between gap-4 p-5 rounded-2xl bg-[#F5F5F4]/80 border border-[#E7E5E4]">
-            <div>
-              {lowestPrice ? (
+          {/* Best Verified Price Banner (Soft Mint) */}
+          {(() => {
+            const verifiedOffers = selected?.prices?.filter((p: any) => {
+              if (!p.in_stock || !p.price || p.price <= 0 || !p.product_url) return false;
+              const isStale = p.last_scraped_at
+                ? Date.now() - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
+                : false;
+              return !isStale;
+            }) ?? [];
+            const verifiedStoreCount = new Set(verifiedOffers.map((p: any) => p.store_id || p.store?.id || p.store?.slug)).size;
+
+            const staleOffers = selected?.prices?.filter((p: any) => {
+              if (!p.in_stock || !p.price || p.price <= 0) return false;
+              const isStale = p.last_scraped_at
+                ? Date.now() - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
+                : false;
+              return isStale;
+            }) ?? [];
+            const staleStoreCount = new Set(staleOffers.map((p: any) => p.store_id || p.store?.id || p.store?.slug)).size;
+
+            return (
+              <div
+                className={cn(
+                  'rounded-2xl border px-6 py-5 flex flex-wrap items-center justify-between gap-4',
+                  lowestPrice
+                    ? 'bg-[#F0FDF4] border-[#BBF7D0]'
+                    : 'bg-[#F5F5F4] border-[#E7E5E4]'
+                )}
+              >
                 <div>
-                  <span className="text-[11px] uppercase font-semibold text-[#78716C] tracking-wider block mb-0.5">
-                    Best Verified Price
-                  </span>
-                  <span className="font-price text-3xl sm:text-4xl font-extrabold text-[#111111] tracking-tight tabular-nums">
-                    Rs. {lowestPrice.toLocaleString('en-PK')}
-                  </span>
+                  {lowestPrice ? (
+                    <>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#15803D] block mb-1">
+                        Best Verified Price
+                      </span>
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <span className="font-price text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight tabular-nums">
+                          Rs. {lowestPrice.toLocaleString('en-PK')}
+                        </span>
+                        <span className="text-xs sm:text-sm font-medium text-[#15803D]">
+                          &mdash; Best price across {verifiedStoreCount} {verifiedStoreCount === 1 ? 'store' : 'stores'}
+                        </span>
+                      </div>
+                    </>
+                  ) : lowestStalePrice ? (
+                    <>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#D97706] block mb-1">
+                        Last Recorded Price (Stale &gt;72h)
+                      </span>
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <span className="font-price text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight tabular-nums">
+                          Rs. {lowestStalePrice.toLocaleString('en-PK')}
+                        </span>
+                        <span className="text-xs sm:text-sm font-medium text-[#78716C]">
+                          &mdash; {staleStoreCount} {staleStoreCount === 1 ? 'stale offer' : 'stale offers'}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#78716C] block mb-1">
+                        Availability Status
+                      </span>
+                      <span className="font-display text-lg font-bold text-[#111111]">
+                        Currently out of stock across tracked stores
+                      </span>
+                    </>
+                  )}
                 </div>
-              ) : lowestStalePrice ? (
-                <div>
-                  <span className="text-[11px] uppercase font-semibold text-[#D97706] tracking-wider block mb-0.5">
-                    Last Recorded Price (Stale &gt;72h)
-                  </span>
-                  <span className="font-price text-3xl sm:text-4xl font-extrabold text-[#111111] tracking-tight tabular-nums">
-                    Rs. {lowestStalePrice.toLocaleString('en-PK')}
-                  </span>
-                </div>
-              ) : (
-                <span className="text-base font-semibold text-[#78716C]">Out of stock</span>
-              )}
-            </div>
-            {(() => {
-              const verifiedOffers = selected?.prices?.filter((p: any) => {
-                if (!p.in_stock || !p.price || p.price <= 0 || !p.product_url) return false;
-                const isStale = p.last_scraped_at
-                  ? Date.now() - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
-                  : false;
-                return !isStale;
-              }) ?? [];
-              const verifiedStoreCount = new Set(verifiedOffers.map((p: any) => p.store_id || p.store?.id || p.store?.slug)).size;
 
-              const staleOffers = selected?.prices?.filter((p: any) => {
-                if (!p.in_stock || !p.price || p.price <= 0) return false;
-                const isStale = p.last_scraped_at
-                  ? Date.now() - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
-                  : false;
-                return isStale;
-              }) ?? [];
-              const staleStoreCount = new Set(staleOffers.map((p: any) => p.store_id || p.store?.id || p.store?.slug)).size;
-
-              if (verifiedStoreCount > 0) {
-                return (
-                  <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F0FDF4] border border-[#16A34A]/20 text-[#16A34A] text-xs font-semibold tabular-nums">
-                    <Store className="w-3.5 h-3.5" />
-                    Best across {verifiedStoreCount} {verifiedStoreCount === 1 ? 'store' : 'stores'}
-                    {staleStoreCount > 0 && ` (+${staleStoreCount} stale)`}
+                {lowestPrice && dealSavings.savingsRs > 0 && (
+                  <span className="bg-white border border-[#BBF7D0] text-[#15803D] rounded-full px-3.5 py-1 text-xs font-semibold font-price tabular-nums whitespace-nowrap">
+                    Save up to Rs. {dealSavings.savingsRs.toLocaleString('en-PK')}
                   </span>
-                );
-              }
-
-              if (staleStoreCount > 0) {
-                return (
-                  <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FEF3C7] border border-[#D97706]/25 text-[#D97706] text-xs font-semibold tabular-nums">
-                    <Clock className="w-3.5 h-3.5" />
-                    {staleStoreCount} {staleStoreCount === 1 ? 'stale offer' : 'stale offers'}
-                  </span>
-                );
-              }
-
-              return (
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-[#E7E5E4] text-[#78716C] text-xs font-medium">
-                  <Store className="w-3.5 h-3.5" />
-                  0 verified offers
-                </span>
-              );
-            })()}
-          </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Description */}
           {product.description && (
@@ -516,7 +478,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
           )}
 
           {/* Variant Selector */}
-          {variants.length > 0 && (
+          {variants.length > 1 && (
             <div>
               <h2 className="font-display text-sm font-bold text-[#111111] mb-3">
                 Select Configuration
@@ -569,21 +531,15 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
 // ── Spec row helper ───────────────────────────────────────────
 
 interface SpecRowProps {
-  icon: React.ReactNode;
   label: string;
   value: string;
 }
 
-function SpecRow({ icon, label, value }: SpecRowProps) {
+function SpecRow({ label, value }: SpecRowProps) {
   return (
-    <div className="flex items-center gap-2 text-xs sm:text-sm">
-      <dt className="flex items-center gap-1.5 text-[#78716C] min-w-[76px]">
-        <span className="text-[#78716C]" aria-hidden="true">
-          {icon}
-        </span>
-        {label}
-      </dt>
-      <dd className="text-[#111111] font-medium truncate">{value}</dd>
+    <div className="py-2.5 flex items-center justify-between gap-4 text-xs sm:text-sm">
+      <dt className="text-[#78716C] shrink-0">{label}</dt>
+      <dd className="text-[#111111] font-medium text-right truncate">{value}</dd>
     </div>
   );
 }

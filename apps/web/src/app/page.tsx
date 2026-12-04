@@ -1,13 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import {
-  ArrowRight,
-  CreditCard,
-  Search,
-  ShieldCheck,
-  Store,
-  Tag,
-} from 'lucide-react';
+import { ArrowRight, CreditCard, Tag } from 'lucide-react';
 import SearchBox from '@/components/common/SearchBox';
 import ProductCard from '@/components/products/ProductCard';
 import HomeCatalogShowcase from '@/components/home/HomeCatalogShowcase';
@@ -18,7 +11,7 @@ import type { Category, ProductWithRelations } from '@/types';
 export const revalidate = 300;
 
 export const metadata: Metadata = {
-  title: 'PakPrice — Pure-White Price Comparison Across Pakistan',
+  title: 'PakPrice — Compare Prices Across Pakistan\'s Top Stores',
   description:
     'Search any phone, AC, LED TV, laptop, or everyday essential across PriceOye, Telemart, Shophive, Naheed, and Al-Fatah in seconds.',
   alternates: { canonical: '/' },
@@ -26,35 +19,11 @@ export const metadata: Metadata = {
 };
 
 const CORE_STORES = [
-  { name: 'PriceOye', slug: 'priceoye', tagline: 'Phones, Audio & Gadgets' },
-  { name: 'Telemart', slug: 'telemart', tagline: 'Electronics & Appliances' },
-  { name: 'Shophive', slug: 'shophive', tagline: 'Computing, TVs & AC' },
-  { name: 'Naheed', slug: 'naheed', tagline: 'Supermarket, Beauty & Care' },
-  { name: 'Al-Fatah', slug: 'al-fatah', tagline: 'Department Store & Home' },
-];
-
-const HOW_IT_WORKS = [
-  {
-    step: '01',
-    icon: Search,
-    title: 'Search Any Product or Model',
-    description:
-      'Type a model code like HSU-19HFAB, 43S51K, or Galaxy A08 — sub-second SQL search across 67,800+ products.',
-  },
-  {
-    step: '02',
-    icon: Store,
-    title: 'Compare Verified Stores Side-by-Side',
-    description:
-      'Matched specs stay isolated by RAM, storage, size, and pack weight so every Rs. comparison is apples-to-apples.',
-  },
-  {
-    step: '03',
-    icon: ShieldCheck,
-    title: 'Jump Straight to the Lowest Price',
-    description:
-      'Verified live PKR links go directly to PriceOye, Telemart, Shophive, Naheed, or Al-Fatah with zero markup.',
-  },
+  { name: 'PriceOye', slug: 'priceoye' },
+  { name: 'Telemart', slug: 'telemart' },
+  { name: 'Shophive', slug: 'shophive' },
+  { name: 'Naheed', slug: 'naheed' },
+  { name: 'Al-Fatah', slug: 'al-fatah' },
 ];
 
 async function getHomeData(): Promise<{
@@ -109,7 +78,10 @@ export default async function HomePage() {
   return (
     <div className="bg-white">
       {/* ── Centered Search-First Hero ───────────────────────── */}
-      <section className="pt-10 pb-12 md:pt-14 md:pb-16 border-b border-[#F5F5F4]" aria-label="Search PakPrice catalog">
+      <section
+        className="pt-10 pb-12 md:pt-14 md:pb-16 border-b border-[#F5F5F4]"
+        aria-label="Search PakPrice catalog"
+      >
         <div className="container-section">
           <div className="max-w-3xl mx-auto text-center">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#F5F5F4] border border-[#E7E5E4] text-xs font-medium text-[#57534E] mb-5">
@@ -123,7 +95,7 @@ export default async function HomePage() {
             </h1>
 
             <p className="text-base sm:text-lg text-[#57534E] max-w-2xl mx-auto mb-7 leading-relaxed">
-              Search once to compare live PKR prices, stock availability, and exact specs across Pakistan&apos;s top 5 verified stores.
+              Search once to compare live PKR prices, stock availability, and exact specs across Pakistan&apos;s top 5 trusted online stores.
             </p>
 
             {/* Pill Search Bar */}
@@ -158,18 +130,21 @@ export default async function HomePage() {
 
       {/* ── Trending Across Pakistan (4-column Grid) ─────────── */}
       {trendingProducts.length > 0 && (
-        <section className="py-12 lg:py-16 border-t border-[#F5F5F4] bg-white" aria-label="Trending across Pakistan">
+        <section
+          className="py-12 lg:py-16 border-t border-[#F5F5F4] bg-white"
+          aria-label="Trending across Pakistan"
+        >
           <div className="container-section">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-1.5">
-                  Freshly Refreshed
+                  Freshly Updated
                 </p>
                 <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight">
                   Trending Across Pakistan
                 </h2>
                 <p className="text-sm text-[#57534E] mt-1">
-                  Latest priced listings and newly synchronized stock from all 5 core stores.
+                  Latest priced listings and live stock updates across Pakistan&apos;s top stores.
                 </p>
               </div>
               <Link
@@ -194,89 +169,45 @@ export default async function HomePage() {
         </section>
       )}
 
-      {/* ── Cross-Store Verified Carousel ────────────────────── */}
+      {/* ── Cross-Store Verified Showcase ("One Product. Every Store Price.") ── */}
       <CrossStoreCarousel deals={multiStoreDeals} />
 
-      {/* ── 5 Core Verified Stores & How It Works ────────────── */}
-      <section id="stores" className="py-14 lg:py-16 bg-[#F5F5F4]/60 border-t border-[#E7E5E4]" aria-label="Verified Pakistani retailers">
-        <div className="container-section space-y-14">
-          {/* Stores Row */}
-          <div>
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#16A34A] mb-1.5">
-                  100% Zero-Fabrication Sources
-                </p>
-                <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight">
-                  5 Core Pakistani Retailers
-                </h2>
-              </div>
+      {/* ── Sleek Single-Row 5-Store Bar ─────────────────────── */}
+      <section
+        id="stores"
+        className="py-5 border-t border-[#E7E5E4] bg-[#F5F5F4]/50"
+        aria-label="Shop by verified retailer"
+      >
+        <div className="container-section flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[#78716C] mr-1">
+              Shop by Store:
+            </span>
+            {CORE_STORES.map((store) => (
               <Link
-                href="/stores"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#111111] hover:underline shrink-0"
+                key={store.slug}
+                href={`/search?store=${encodeURIComponent(store.slug)}`}
+                className="px-3.5 py-1.5 rounded-full bg-white border border-[#E7E5E4] text-xs font-semibold text-[#111111] hover:bg-[#111111] hover:text-white hover:border-[#111111] transition-colors"
               >
-                <span>Store Directory</span>
-                <ArrowRight className="w-4 h-4" />
+                {store.name}
               </Link>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-              {CORE_STORES.map((store) => (
-                <Link
-                  key={store.slug}
-                  href={`/search?store=${encodeURIComponent(store.slug)}`}
-                  className="group rounded-2xl border border-[#E7E5E4] bg-white p-5 hover:border-[#111111]/40 hover:shadow-[0_10px_28px_-12px_rgba(17,17,17,0.12)] transition-all flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="w-10 h-10 rounded-xl bg-[#F5F5F4] border border-[#E7E5E4] flex items-center justify-center font-display font-bold text-sm text-[#111111] mb-4">
-                      {store.name.slice(0, 2).toUpperCase()}
-                    </div>
-                    <h3 className="font-display font-bold text-base text-[#111111]">
-                      {store.name}
-                    </h3>
-                    <p className="text-xs text-[#78716C] mt-1">{store.tagline}</p>
-                  </div>
-                  <div className="mt-4 pt-3 border-t border-[#F5F5F4] flex items-center justify-between text-xs font-medium text-[#57534E] group-hover:text-[#111111]">
-                    <span>Browse offers</span>
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                  </div>
-                </Link>
-              ))}
-            </div>
+            ))}
           </div>
-
-          {/* 3-Step Editorial Value Strip */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {HOW_IT_WORKS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div
-                  key={item.step}
-                  className="rounded-2xl border border-[#E7E5E4] bg-white p-6"
-                >
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="w-10 h-10 rounded-xl bg-[#F5F5F4] text-[#111111] flex items-center justify-center">
-                      <Icon className="w-5 h-5" aria-hidden="true" />
-                    </div>
-                    <span className="font-price text-xs font-bold text-[#78716C] tabular-nums">
-                      STEP {item.step}
-                    </span>
-                  </div>
-                  <h3 className="font-display font-bold text-base text-[#111111] mb-1.5">
-                    {item.title}
-                  </h3>
-                  <p className="text-sm text-[#57534E] leading-relaxed">
-                    {item.description}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
+          <Link
+            href="/stores"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#111111] hover:underline shrink-0"
+          >
+            <span>All 5 Stores</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
       </section>
 
       {/* ── Compact Bank Offers & Store Coupons Strip ─────────── */}
-      <section className="py-12 lg:py-14 bg-white border-t border-[#E7E5E4]" aria-label="Bank offers and store coupons">
+      <section
+        className="py-12 lg:py-14 bg-white border-t border-[#E7E5E4]"
+        aria-label="Bank offers and store coupons"
+      >
         <div className="container-section">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <Link
@@ -299,7 +230,7 @@ export default async function HomePage() {
                     )}
                   </div>
                   <p className="text-sm text-[#57534E]">
-                    Verified store promo codes ready to apply at checkout on top of lowest PKR offers.
+                    Verified promo codes you can copy and apply at checkout for extra savings.
                   </p>
                 </div>
               </div>
@@ -326,7 +257,7 @@ export default async function HomePage() {
                     )}
                   </div>
                   <p className="text-sm text-[#57534E]">
-                    Save with debit card deals, cashback promos, and zero-markup plans from major Pakistani banks.
+                    Save with debit and credit card discounts and cashback from major Pakistani banks.
                   </p>
                 </div>
               </div>
