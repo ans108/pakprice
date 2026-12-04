@@ -121,7 +121,7 @@ export function ContactForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="p-6 sm:p-8 rounded-2xl border border-[#E7E5E4] bg-white" noValidate>
+    <form onSubmit={handleSubmit} className="p-5 sm:p-8 rounded-2xl border border-[#E7E5E4] bg-white" noValidate>
       <div className="flex items-center gap-2 mb-6">
         <h2 className="font-display text-xl font-bold text-[#111111]">Send a Message</h2>
       </div>
@@ -152,7 +152,7 @@ export function ContactForm() {
               }}
               placeholder="e.g. Ali Ahmed"
               className={cn(
-                'w-full px-3.5 py-2.5 rounded-xl border bg-white text-sm text-[#111111] placeholder:text-[#78716C] transition-colors focus:outline-none focus:ring-2 focus:ring-[#111111]/10',
+                'w-full px-3.5 py-2.5 rounded-xl border bg-white text-base sm:text-sm text-[#111111] placeholder:text-[#78716C] transition-colors focus:outline-none focus:ring-2 focus:ring-[#111111]/10',
                 errors.name ? 'border-rose-500 focus:border-rose-500' : 'border-[#E7E5E4] focus:border-[#111111]'
               )}
             />
@@ -178,7 +178,7 @@ export function ContactForm() {
               }}
               placeholder="e.g. ali@example.pk"
               className={cn(
-                'w-full px-3.5 py-2.5 rounded-xl border bg-white text-sm text-[#111111] placeholder:text-[#78716C] transition-colors focus:outline-none focus:ring-2 focus:ring-[#111111]/10',
+                'w-full px-3.5 py-2.5 rounded-xl border bg-white text-base sm:text-sm text-[#111111] placeholder:text-[#78716C] transition-colors focus:outline-none focus:ring-2 focus:ring-[#111111]/10',
                 errors.email ? 'border-rose-500 focus:border-rose-500' : 'border-[#E7E5E4] focus:border-[#111111]'
               )}
             />
@@ -199,7 +199,7 @@ export function ContactForm() {
             id="contact-topic"
             value={topic}
             onChange={(e) => setTopic(e.target.value as ContactTopic)}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-[#E7E5E4] bg-white text-sm text-[#111111] transition-colors focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-[#E7E5E4] bg-white text-base sm:text-sm text-[#111111] transition-colors focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10"
           >
             {TOPIC_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -219,7 +219,7 @@ export function ContactForm() {
             value={productUrlOrStore}
             onChange={(e) => setProductUrlOrStore(e.target.value)}
             placeholder="e.g. https://priceoye.pk/... or Telemart"
-            className="w-full px-3.5 py-2.5 rounded-xl border border-[#E7E5E4] bg-white text-sm text-[#111111] placeholder:text-[#78716C] transition-colors focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-[#E7E5E4] bg-white text-base sm:text-sm text-[#111111] placeholder:text-[#78716C] transition-colors focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10"
           />
         </div>
 
@@ -237,7 +237,7 @@ export function ContactForm() {
             }}
             placeholder="Describe the issue, requested product, or your message in detail..."
             className={cn(
-              'w-full px-3.5 py-2.5 rounded-xl border bg-white text-sm text-[#111111] placeholder:text-[#78716C] transition-colors resize-y focus:outline-none focus:ring-2 focus:ring-[#111111]/10',
+              'w-full px-3.5 py-2.5 rounded-xl border bg-white text-base sm:text-sm text-[#111111] placeholder:text-[#78716C] transition-colors resize-y focus:outline-none focus:ring-2 focus:ring-[#111111]/10',
               errors.message ? 'border-rose-500 focus:border-rose-500' : 'border-[#E7E5E4] focus:border-[#111111]'
             )}
           />

@@ -25,6 +25,10 @@ interface FilterSidebarProps {
   onInStockChange: (inStock?: boolean) => void;
   onMinStoresChange: (minStores?: number) => void;
   onClearAll: () => void;
+  mobileOpen?: boolean;
+  onMobileOpenChange?: (open: boolean) => void;
+  totalCount?: number;
+  hideMobileTrigger?: boolean;
 }
 
 const STORES = [
@@ -52,8 +56,14 @@ export default function FilterSidebar({
   onInStockChange,
   onMinStoresChange,
   onClearAll,
+  mobileOpen: controlledMobileOpen,
+  onMobileOpenChange,
+  totalCount,
+  hideMobileTrigger = false,
 }: FilterSidebarProps) {
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [internalMobileOpen, setInternalMobileOpen] = useState(false);
+  const mobileOpen = controlledMobileOpen !== undefined ? controlledMobileOpen : internalMobileOpen;
+  const setMobileOpen = onMobileOpenChange ?? setInternalMobileOpen;
   const [categoriesExpanded, setCategoriesExpanded] = useState(true);
   const [brandsExpanded, setBrandsExpanded] = useState(true);
   const [priceExpanded, setPriceExpanded] = useState(true);
@@ -97,8 +107,8 @@ export default function FilterSidebar({
 
   const content = (
     <div className="space-y-5">
-      {/* Header row */}
-      <div className="flex items-center justify-between">
+      {/* Desktop header row */}
+      <div className="hidden lg:flex items-center justify-between">
         <h2 className="font-display text-sm font-bold text-[#111111]">Filters</h2>
         {hasFilters && (
           <button
@@ -116,23 +126,23 @@ export default function FilterSidebar({
       </div>
 
       {/* Availability & Multi-Store Toggles */}
-      <div className="space-y-2.5">
-        <label className="flex items-center gap-2.5 cursor-pointer text-sm font-medium text-[#111111] select-none">
+      <div className="space-y-1.5 sm:space-y-2.5">
+        <label className="flex items-center gap-2.5 min-h-[40px] sm:min-h-0 py-1 sm:py-0 cursor-pointer text-sm font-medium text-[#111111] select-none">
           <input
             type="checkbox"
             checked={inStockOnly}
             onChange={(e) => onInStockChange(e.target.checked || undefined)}
-            className="w-4 h-4 rounded border-[#D6D3D1] accent-[#111111] cursor-pointer"
+            className="w-5 h-5 sm:w-4 sm:h-4 rounded border-[#D6D3D1] accent-[#111111] cursor-pointer shrink-0"
           />
           <span>In Stock Only</span>
         </label>
 
-        <label className="flex items-center gap-2.5 cursor-pointer text-sm font-medium text-[#111111] select-none">
+        <label className="flex items-center gap-2.5 min-h-[40px] sm:min-h-0 py-1 sm:py-0 cursor-pointer text-sm font-medium text-[#111111] select-none">
           <input
             type="checkbox"
             checked={minStores === 2}
             onChange={(e) => onMinStoresChange(e.target.checked ? 2 : undefined)}
-            className="w-4 h-4 rounded border-[#D6D3D1] accent-[#111111] cursor-pointer"
+            className="w-5 h-5 sm:w-4 sm:h-4 rounded border-[#D6D3D1] accent-[#111111] cursor-pointer shrink-0"
           />
           <span className="flex items-center gap-1.5">
             <Store className="w-3.5 h-3.5 text-[#16A34A]" aria-hidden="true" />
@@ -167,7 +177,7 @@ export default function FilterSidebar({
                 placeholder="Min"
                 value={localMin}
                 onChange={(e) => setLocalMin(e.target.value)}
-                className="h-9 text-xs px-2.5 rounded-xl font-price tabular-nums"
+                className="h-11 sm:h-9 text-base sm:text-xs px-3 sm:px-2.5 rounded-xl font-price tabular-nums"
                 min="0"
               />
               <span className="text-[#78716C] text-xs">&ndash;</span>
@@ -176,14 +186,14 @@ export default function FilterSidebar({
                 placeholder="Max"
                 value={localMax}
                 onChange={(e) => setLocalMax(e.target.value)}
-                className="h-9 text-xs px-2.5 rounded-xl font-price tabular-nums"
+                className="h-11 sm:h-9 text-base sm:text-xs px-3 sm:px-2.5 rounded-xl font-price tabular-nums"
                 min="0"
               />
             </div>
             <Button
               type="submit"
               size="sm"
-              className="w-full h-8 text-xs rounded-full bg-[#111111] text-white hover:bg-[#27272A]"
+              className="w-full h-10 sm:h-8 text-xs rounded-full bg-[#111111] text-white hover:bg-[#27272A]"
             >
               Apply Price
             </Button>
@@ -315,26 +325,30 @@ export default function FilterSidebar({
 
   return (
     <>
-      {/* Mobile toggle button */}
-      <div className="lg:hidden mb-4">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setMobileOpen((v) => !v)}
-          id="filter-toggle-button"
-          aria-expanded={mobileOpen}
-          className="rounded-full border-[#E7E5E4] bg-white text-[#111111]"
-        >
-          <SlidersHorizontal className="w-4 h-4 mr-2" aria-hidden="true" />
-          Filters
-          {hasFilters && (
-            <span className="ml-2 w-5 h-5 rounded-full bg-[#111111] text-white text-xs flex items-center justify-center font-bold tabular-nums">
-              {activeFilterCount}
-            </span>
-          )}
-        </Button>
+      {/* Mobile toggle button & slide-over drawer */}
+      <div className="lg:hidden">
+        {!hideMobileTrigger && (
+          <div className="mb-4">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setMobileOpen(!mobileOpen)}
+              id="filter-toggle-button"
+              aria-expanded={mobileOpen}
+              className="h-11 px-4 rounded-full border-[#E7E5E4] bg-white text-[#111111] font-medium"
+            >
+              <SlidersHorizontal className="w-4 h-4 mr-2" aria-hidden="true" />
+              Filters
+              {hasFilters && (
+                <span className="ml-2 w-5 h-5 rounded-full bg-[#111111] text-white text-xs flex items-center justify-center font-bold tabular-nums">
+                  {activeFilterCount}
+                </span>
+              )}
+            </Button>
+          </div>
+        )}
 
-        {/* Mobile drawer */}
+        {/* Mobile slide-over drawer */}
         {mobileOpen && (
           <>
             <div
@@ -343,23 +357,66 @@ export default function FilterSidebar({
               aria-hidden="true"
             />
             <div
-              className="fixed inset-y-0 left-0 w-72 bg-white border-r border-[#E7E5E4] z-50 overflow-y-auto p-6 animate-slide-up"
+              className="fixed inset-y-0 left-0 w-full max-w-sm bg-white border-r border-[#E7E5E4] z-50 flex flex-col animate-slide-up"
               role="dialog"
+              aria-modal="true"
               aria-label="Product discovery filters"
             >
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="font-display font-bold text-[#111111]">Discovery Filters</h2>
+              {/* Sticky Header */}
+              <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#E7E5E4] bg-white shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <h2 className="font-display text-base font-bold text-[#111111]">
+                    Filters
+                  </h2>
+                  {hasFilters && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#111111] text-white text-xs font-bold tabular-nums">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {hasFilters && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocalMin('');
+                        setLocalMax('');
+                        onClearAll();
+                      }}
+                      className="text-xs text-[#57534E] hover:text-[#111111] underline underline-offset-2 font-medium px-2 py-2"
+                    >
+                      Clear all
+                    </button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setMobileOpen(false)}
+                    aria-label="Close filters"
+                    className="w-11 h-11 rounded-full"
+                  >
+                    <X className="w-5 h-5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+
+              {/* Scrollable Filter Controls */}
+              <div className="flex-1 overflow-y-auto px-5 py-5">
+                {content}
+              </div>
+
+              {/* Sticky Bottom CTA */}
+              <div className="px-5 py-4 border-t border-[#E7E5E4] bg-white shrink-0">
                 <Button
-                  variant="ghost"
-                  size="icon"
+                  type="button"
                   onClick={() => setMobileOpen(false)}
-                  aria-label="Close filters"
-                  className="rounded-full"
+                  className="w-full h-12 rounded-full bg-[#111111] text-white hover:bg-[#27272A] font-semibold text-sm font-price tabular-nums"
                 >
-                  <X className="w-4 h-4" aria-hidden="true" />
+                  {totalCount !== undefined
+                    ? `Show ${totalCount.toLocaleString()} Results`
+                    : 'Show Results'}
                 </Button>
               </div>
-              {content}
             </div>
           </>
         )}
@@ -389,7 +446,7 @@ function FilterOption({ label, isActive, onClick, isParent, indent }: FilterOpti
       type="button"
       onClick={onClick}
       className={cn(
-        'w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors flex items-center justify-between',
+        'w-full text-left px-3 py-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg text-sm transition-colors flex items-center justify-between',
         indent ? 'pl-5 text-xs' : '',
         isParent ? 'font-medium' : 'font-normal',
         isActive

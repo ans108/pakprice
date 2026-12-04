@@ -163,10 +163,10 @@ export default function SearchBox({
         <form onSubmit={handleSearch} role="search" aria-label="Product search">
           <div
             className={cn(
-              'flex items-center gap-2 rounded-full border-[1.5px] border-[#E7E5E4] bg-white shadow-[0_8px_30px_-12px_rgba(17,17,17,0.08)]',
+              'flex items-center gap-1.5 sm:gap-2 rounded-full border-[1.5px] border-[#E7E5E4] bg-white shadow-[0_8px_30px_-12px_rgba(17,17,17,0.08)]',
               'hover:border-[#D6D3D1] focus-within:border-[#111111] focus-within:ring-2 focus-within:ring-[#111111]/10',
               'transition-all duration-200',
-              size === 'lg' ? 'h-14 pl-5 pr-1.5' : 'h-11 pl-4 pr-1.5'
+              size === 'lg' ? 'h-12 sm:h-14 pl-4 sm:pl-5 pr-1.5' : 'h-12 sm:h-11 pl-4 pr-1.5'
             )}
           >
             {isLoading ? (
@@ -199,8 +199,8 @@ export default function SearchBox({
               onKeyDown={handleKeyDown}
               placeholder={placeholder}
               className={cn(
-                'border-0 shadow-none focus-visible:ring-0 focus-visible:border-transparent bg-transparent flex-1 px-2 text-[#111111] placeholder:text-[#78716C]',
-                size === 'lg' ? 'text-base h-12' : 'text-sm h-9'
+                'border-0 shadow-none focus-visible:ring-0 focus-visible:border-transparent bg-transparent flex-1 min-w-0 px-1.5 sm:px-2 text-base text-[#111111] placeholder:text-[#78716C]',
+                size === 'lg' ? 'h-10 sm:h-12' : 'h-10 sm:h-9'
               )}
               autoComplete="off"
               aria-label="Search for products"
@@ -214,7 +214,7 @@ export default function SearchBox({
                 type="button"
                 id="search-clear-button"
                 onClick={handleClear}
-                className="p-1.5 rounded-full text-[#78716C] hover:text-[#111111] hover:bg-[#F5F5F4] transition-colors flex-shrink-0"
+                className="w-8 h-8 flex items-center justify-center rounded-full text-[#78716C] hover:text-[#111111] hover:bg-[#F5F5F4] transition-colors flex-shrink-0"
                 aria-label="Clear search input"
               >
                 <X className="w-4 h-4" />
@@ -225,8 +225,8 @@ export default function SearchBox({
               type="submit"
               id="search-submit-button"
               className={cn(
-                'flex-shrink-0 rounded-full bg-[#111111] text-white hover:bg-[#27272A] font-medium transition-colors',
-                size === 'lg' ? 'h-11 px-6 text-sm' : 'h-8 px-4 text-xs'
+                'flex-shrink-0 rounded-full bg-[#111111] text-white hover:bg-[#27272A] font-medium transition-colors text-sm',
+                size === 'lg' ? 'h-9 sm:h-11 px-4 sm:px-6' : 'h-9 px-4'
               )}
             >
               Search
@@ -239,10 +239,10 @@ export default function SearchBox({
           <div
             id="search-suggestions-dropdown"
             className={cn(
-              'absolute left-0 right-0 top-full mt-2 z-50',
+              'absolute left-0 right-0 top-full mt-2 z-50 w-full',
               'rounded-2xl border border-[#E7E5E4] bg-white shadow-2xl',
               'animate-in fade-in-0 zoom-in-95 duration-150',
-              'max-h-[380px] overflow-y-auto overscroll-contain'
+              'max-h-[55vh] overflow-y-auto overscroll-contain'
             )}
             style={{ zIndex: 9999 }}
             role="listbox"
@@ -323,17 +323,17 @@ export default function SearchBox({
         )}
       </div>
 
-      {/* Popular search tags */}
+      {/* Popular search tags — swipeable single row on mobile */}
       {showPopular && (
-        <div className="mt-4 flex flex-wrap gap-2 items-center justify-center">
-          <span className="text-xs text-[#78716C] font-medium">Popular:</span>
+        <div className="mt-4 flex flex-nowrap sm:flex-wrap gap-1.5 sm:gap-2 items-center sm:justify-center overflow-x-auto no-scrollbar max-w-full pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
+          <span className="text-xs text-[#78716C] font-medium shrink-0 mr-0.5">Popular:</span>
           {popularSearches.map((term) => (
             <button
               key={term}
               type="button"
               onClick={() => handlePopularClick(term)}
               className={cn(
-                'text-xs px-3.5 py-1.5 rounded-full border border-[#E7E5E4]',
+                'text-xs px-3 py-1.5 rounded-full border border-[#E7E5E4] shrink-0 whitespace-nowrap',
                 'bg-[#F5F5F4] text-[#57534E]',
                 'hover:bg-[#111111] hover:text-white hover:border-[#111111]',
                 'transition-colors duration-150 cursor-pointer font-medium'

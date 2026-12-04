@@ -49,11 +49,11 @@ export default function CrossStoreCarousel({ deals }: CrossStoreCarouselProps) {
     >
       <div className="container-section">
         {/* Centered Editorial Header */}
-        <div className="relative text-center max-w-2xl mx-auto mb-9">
+        <div className="relative text-center max-w-2xl mx-auto mb-7 sm:mb-9">
           <span className="inline-flex items-center px-3.5 py-1 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#BBF7D0] text-[11px] font-semibold uppercase tracking-wider mb-3">
             CROSS-STORE VERIFIED
           </span>
-          <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-[#111111] tracking-tight">
+          <h2 className="font-display text-2xl sm:text-4xl font-extrabold text-[#111111] tracking-tight">
             One Product.{' '}
             <span className="text-[#16A34A]">Every Store Price.</span>
           </h2>
@@ -72,7 +72,7 @@ export default function CrossStoreCarousel({ deals }: CrossStoreCarouselProps) {
               type="button"
               onClick={() => scrollBy('left')}
               aria-label="Scroll products left"
-              className="w-9 h-9 rounded-full border border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#111111] hover:text-white hover:border-[#111111] flex items-center justify-center transition-colors"
+              className="w-10 h-10 rounded-full border border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#111111] hover:text-white hover:border-[#111111] flex items-center justify-center transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -80,7 +80,7 @@ export default function CrossStoreCarousel({ deals }: CrossStoreCarouselProps) {
               type="button"
               onClick={() => scrollBy('right')}
               aria-label="Scroll products right"
-              className="w-9 h-9 rounded-full border border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#111111] hover:text-white hover:border-[#111111] flex items-center justify-center transition-colors"
+              className="w-10 h-10 rounded-full border border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#111111] hover:text-white hover:border-[#111111] flex items-center justify-center transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -90,7 +90,7 @@ export default function CrossStoreCarousel({ deals }: CrossStoreCarouselProps) {
         {/* Horizontal Carousel Row */}
         <div
           ref={scrollRef}
-          className="flex gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory no-scrollbar pb-2"
+          className="flex gap-3 sm:gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory no-scrollbar pb-2 -mx-4 px-4 sm:mx-0 sm:px-0"
         >
           {liveDeals.map((product) => {
             const storeCount = product.store_count ?? 2;
@@ -102,7 +102,7 @@ export default function CrossStoreCarousel({ deals }: CrossStoreCarouselProps) {
               <Link
                 key={product.id}
                 href={`/products/${product.slug}`}
-                className="group w-[280px] sm:w-[300px] shrink-0 snap-start rounded-2xl border border-[#E7E5E4] bg-white p-5 hover:border-[#D6D3D1] hover:shadow-[0_12px_32px_-12px_rgba(17,17,17,0.12)] transition-all flex flex-col"
+                className="group w-[82vw] max-w-[300px] sm:w-[300px] shrink-0 snap-start rounded-2xl border border-[#E7E5E4] bg-white p-4 sm:p-5 hover:border-[#D6D3D1] hover:shadow-[0_12px_32px_-12px_rgba(17,17,17,0.12)] transition-all flex flex-col"
               >
                 {/* Badge + Product Thumbnail */}
                 <div className="flex items-center justify-between gap-2 mb-3">

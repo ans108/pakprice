@@ -102,12 +102,12 @@ export default function BankOffersPage() {
       </div>
 
       {/* Filter controls */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-8">
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 no-scrollbar flex-1">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-6 sm:mb-8">
+        <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar flex-1">
           <button
             onClick={() => setSelectedStoreId('all')}
             className={cn(
-              'px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all border',
+              'px-4 py-2 min-h-[40px] rounded-full text-xs font-medium whitespace-nowrap transition-all border shrink-0',
               selectedStoreId === 'all'
                 ? 'bg-[#111111] text-white border-[#111111]'
                 : 'bg-[#F5F5F4] border-transparent text-[#57534E] hover:bg-[#E7E5E4] hover:text-[#111111]'
@@ -120,7 +120,7 @@ export default function BankOffersPage() {
               key={store.id}
               onClick={() => setSelectedStoreId(store.id)}
               className={cn(
-                'px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 border',
+                'px-4 py-2 min-h-[40px] rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 border shrink-0',
                 selectedStoreId === store.id
                   ? 'bg-[#111111] text-white border-[#111111]'
                   : 'bg-[#F5F5F4] border-transparent text-[#57534E] hover:bg-[#E7E5E4] hover:text-[#111111]'
@@ -135,7 +135,7 @@ export default function BankOffersPage() {
           <select
             value={selectedBank}
             onChange={(e) => setSelectedBank(e.target.value)}
-            className="h-9 px-4 bg-white border border-[#E7E5E4] rounded-full text-xs font-medium text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10"
+            className="h-11 sm:h-9 px-4 bg-white border border-[#E7E5E4] rounded-full text-base sm:text-xs font-medium text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10"
           >
             <option value="all">All Banks</option>
             {uniqueBanks.map((b) => (
@@ -164,7 +164,7 @@ export default function BankOffersPage() {
           </Button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
           {activeOffers.map((offer) => {
             const discountLabel = offer.discount_percent
               ? `${offer.discount_percent}% OFF`

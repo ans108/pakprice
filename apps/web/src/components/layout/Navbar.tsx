@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, X, TrendingDown } from 'lucide-react';
+import { Menu, X, TrendingDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/utils/cn';
 import { useAuth } from '@/contexts/AuthContext';
@@ -36,7 +36,7 @@ export default function Navbar() {
   return (
     <header className="fixed top-0 inset-x-0 z-50 bg-white/95 backdrop-blur-md border-b border-[#F1F5F9]">
       <nav
-        className="container-section flex items-center justify-between h-16"
+        className="container-section flex items-center justify-between h-14 sm:h-16"
         aria-label="Main navigation"
       >
         {/* Wordmark */}
@@ -94,8 +94,15 @@ export default function Navbar() {
           )}
         </div>
 
-        {/* Mobile menu toggle */}
-        <div className="flex md:hidden items-center">
+        {/* Mobile quick search + menu toggle */}
+        <div className="flex md:hidden items-center gap-1">
+          <Link
+            href="/search"
+            aria-label="Search products"
+            className="w-11 h-11 rounded-full flex items-center justify-center text-[#111111] hover:bg-[#F5F5F4] transition-colors"
+          >
+            <Search className="w-5 h-5" aria-hidden="true" />
+          </Link>
           <Button
             variant="ghost"
             size="icon"
@@ -103,7 +110,7 @@ export default function Navbar() {
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={mobileOpen}
             id="mobile-menu-toggle"
-            className="rounded-full text-[#111111] hover:bg-[#F5F5F4]"
+            className="w-11 h-11 rounded-full text-[#111111] hover:bg-[#F5F5F4]"
           >
             {mobileOpen ? (
               <X className="h-5 w-5" aria-hidden="true" />
@@ -117,7 +124,7 @@ export default function Navbar() {
       {/* Mobile drawer */}
       {mobileOpen && (
         <div
-          className="md:hidden bg-white border-b border-[#E7E5E4] animate-fade-in"
+          className="md:hidden bg-white border-b border-[#E7E5E4] shadow-lg animate-fade-in"
           id="mobile-menu"
         >
           <div className="container-section py-4 flex flex-col gap-1">
@@ -128,7 +135,7 @@ export default function Navbar() {
                   key={link.href}
                   href={link.href}
                   className={cn(
-                    'px-4 py-2.5 rounded-xl text-sm font-medium transition-colors',
+                    'min-h-[48px] flex items-center px-4 rounded-xl text-sm font-medium transition-colors',
                     active
                       ? 'bg-[#111111] text-white'
                       : 'text-[#57534E] hover:text-[#111111] hover:bg-[#F5F5F4]'
@@ -139,21 +146,21 @@ export default function Navbar() {
                 </Link>
               );
             })}
-            <div className="pt-3 mt-2 border-t border-[#E7E5E4] flex flex-col gap-2">
+            <div className="pt-3 mt-2 border-t border-[#E7E5E4] flex flex-col gap-2.5">
               {user ? (
-                <Button variant="outline" className="w-full justify-center rounded-full" asChild>
+                <Button variant="outline" className="w-full h-12 justify-center rounded-full" asChild>
                   <Link href="/account" onClick={() => setMobileOpen(false)}>
                     Account Dashboard
                   </Link>
                 </Button>
               ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <Button variant="outline" className="w-full rounded-full" asChild>
+                <div className="flex flex-col gap-2.5">
+                  <Button variant="outline" className="w-full h-12 rounded-full" asChild>
                     <Link href="/login" onClick={() => setMobileOpen(false)}>
                       Log in
                     </Link>
                   </Button>
-                  <Button className="w-full rounded-full" asChild>
+                  <Button className="w-full h-12 rounded-full" asChild>
                     <Link href="/signup" onClick={() => setMobileOpen(false)}>
                       Sign up
                     </Link>

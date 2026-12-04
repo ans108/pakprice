@@ -246,12 +246,12 @@ export function PriceHistoryChart({
   const endCoord = svgGeometry.coords[svgGeometry.coords.length - 1];
 
   return (
-    <div className="rounded-2xl border border-[#E7E5E4] bg-white p-6 grid grid-cols-1 lg:grid-cols-2 gap-8">
+    <div className="rounded-2xl border border-[#E7E5E4] bg-white p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
       {/* ── Left Column: Price Intelligence + Minimalist SVG Sparkline ── */}
-      <div className="flex flex-col justify-between gap-5">
+      <div className="flex flex-col justify-between gap-4 sm:gap-5 min-w-0">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold text-[#111111]">
+            <h2 className="font-display text-base sm:text-lg font-bold text-[#111111]">
               Price Intelligence
             </h2>
             <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] text-xs font-semibold font-price tabular-nums">
@@ -259,12 +259,12 @@ export function PriceHistoryChart({
             </span>
           </div>
 
-          <p className="text-sm text-[#57534E] leading-relaxed">
+          <p className="text-xs sm:text-sm text-[#57534E] leading-relaxed">
             {series.summary}
           </p>
 
           {/* Soft-Surface Minimalist Sparkline Container */}
-          <div className="rounded-xl bg-[#F8FAFC] border border-[#F1F5F9] px-5 py-4">
+          <div className="rounded-xl bg-[#F8FAFC] border border-[#F1F5F9] px-3.5 sm:px-5 py-3.5 sm:py-4 overflow-hidden">
             <div className="flex items-center justify-between gap-2 mb-2 min-h-[20px]">
               <span className="text-[11px] font-medium text-[#64748B]">
                 {activePoint ? activePoint.label : series.caption}
@@ -347,7 +347,7 @@ export function PriceHistoryChart({
             </svg>
 
             {/* Consistent Tabular Footer (matches Store Comparison table) */}
-            <div className="flex items-center justify-between text-xs pt-3 mt-1 border-t border-[#E2E8F0]/70 font-price tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] sm:text-xs pt-3 mt-1 border-t border-[#E2E8F0]/70 font-price tabular-nums">
               <span className="text-[#64748B]">
                 High:{' '}
                 <strong className="font-semibold text-[#111111]">
@@ -369,9 +369,9 @@ export function PriceHistoryChart({
       </div>
 
       {/* ── Right Column: Hairline-Divided Store Comparison Table ─ */}
-      <div className="lg:border-l lg:border-[#F1F5F9] lg:pl-8">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="font-display text-lg font-bold text-[#111111]">
+      <div className="lg:border-l lg:border-[#F1F5F9] lg:pl-8 min-w-0">
+        <div className="flex items-center justify-between mb-3 sm:mb-4">
+          <h2 className="font-display text-base sm:text-lg font-bold text-[#111111]">
             Store Comparison
           </h2>
           <span className="text-xs text-[#78716C] font-price tabular-nums">
@@ -379,15 +379,15 @@ export function PriceHistoryChart({
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
           <table className="w-full text-left border-collapse text-xs sm:text-sm">
             <thead>
               <tr className="border-b border-[#E7E5E4] text-[11px] font-semibold uppercase tracking-wider text-[#78716C]">
-                <th className="pb-2.5 pr-3 font-semibold">Store</th>
-                <th className="pb-2.5 px-3 font-semibold">Stock</th>
-                <th className="pb-2.5 px-3 font-semibold">vs. Lowest</th>
-                <th className="pb-2.5 px-3 font-semibold">Verified</th>
-                <th className="pb-2.5 pl-3 text-right font-semibold">Price</th>
+                <th className="pb-2.5 pr-2 sm:pr-3 font-semibold">Store</th>
+                <th className="pb-2.5 px-2 sm:px-3 font-semibold">Stock</th>
+                <th className="pb-2.5 px-2 sm:px-3 font-semibold">vs. Lowest</th>
+                <th className="hidden sm:table-cell pb-2.5 px-3 font-semibold">Verified</th>
+                <th className="pb-2.5 pl-2 sm:pl-3 text-right font-semibold">Price</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F1F5F9]">
@@ -403,7 +403,7 @@ export function PriceHistoryChart({
 
                 return (
                   <tr key={offer.id || idx} className="hover:bg-[#FAFAFA] transition-colors">
-                    <td className="py-3 pr-3 font-semibold text-[#111111] whitespace-nowrap">
+                    <td className="py-3 pr-2 sm:pr-3 font-semibold text-[#111111] whitespace-nowrap">
                       {offer.productUrl ? (
                         <a
                           href={offer.productUrl}
@@ -418,7 +418,7 @@ export function PriceHistoryChart({
                         offer.storeName
                       )}
                     </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
+                    <td className="py-3 px-2 sm:px-3 whitespace-nowrap">
                       <span
                         className={cn(
                           'text-xs font-medium',
@@ -428,7 +428,7 @@ export function PriceHistoryChart({
                         {offer.isStale ? 'Stale' : 'In Stock'}
                       </span>
                     </td>
-                    <td className="py-3 px-3 whitespace-nowrap font-price tabular-nums">
+                    <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-price tabular-nums">
                       {isLowest ? (
                         <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#F0FDF4] text-[#15803D] text-[11px] font-semibold">
                           Lowest
@@ -439,10 +439,10 @@ export function PriceHistoryChart({
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-xs text-[#78716C] whitespace-nowrap">
+                    <td className="hidden sm:table-cell py-3 px-3 text-xs text-[#78716C] whitespace-nowrap">
                       {verifiedDate}
                     </td>
-                    <td className="py-3 pl-3 text-right font-price font-bold text-[#111111] tabular-nums whitespace-nowrap">
+                    <td className="py-3 pl-2 sm:pl-3 text-right font-price font-bold text-[#111111] tabular-nums whitespace-nowrap">
                       Rs. {offer.price.toLocaleString('en-PK')}
                     </td>
                   </tr>

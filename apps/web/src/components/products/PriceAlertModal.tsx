@@ -82,7 +82,7 @@ export function PriceAlertModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[2px] animate-in fade-in">
-      <div className="relative w-full max-w-md p-6 bg-white border border-[#E7E5E4] rounded-2xl shadow-2xl">
+      <div className="relative w-full max-w-md p-5 sm:p-6 bg-white border border-[#E7E5E4] rounded-2xl shadow-2xl">
         <button
           onClick={onClose}
           className="absolute top-4 right-4 p-1.5 rounded-full text-[#78716C] hover:text-[#111111] hover:bg-[#F5F5F4] transition-colors"
@@ -154,7 +154,7 @@ export function PriceAlertModal({
                     setError(null);
                   }}
                   placeholder="e.g. 250000"
-                  className="w-full pl-10 pr-4 py-2.5 bg-white border border-[#E7E5E4] rounded-xl text-sm font-price font-medium text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all tabular-nums"
+                  className="w-full pl-10 pr-4 py-2.5 bg-white border border-[#E7E5E4] rounded-xl text-base sm:text-sm font-price font-medium text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all tabular-nums"
                 />
               </div>
             </div>
@@ -162,13 +162,13 @@ export function PriceAlertModal({
             {currentPrice && currentPrice > 0 && (
               <div>
                 <span className="block text-[11px] text-[#78716C] mb-1.5">Quick discount presets:</span>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[5, 10, 15].map((pct) => (
                     <button
                       key={pct}
                       type="button"
                       onClick={() => applyPreset(pct)}
-                      className="py-1.5 text-xs font-medium rounded-full border border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111] hover:bg-[#F5F5F4] transition-colors font-price tabular-nums"
+                      className="py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 px-3 text-xs font-medium rounded-full border border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111] hover:bg-[#F5F5F4] transition-colors font-price tabular-nums"
                     >
                       -{pct}% (Rs. {Math.round(currentPrice * (1 - pct / 100)).toLocaleString('en-PK')})
                     </button>

@@ -86,9 +86,9 @@ export default function CouponsPage() {
   });
 
   return (
-    <div className="container-section py-10 lg:py-14">
+    <div className="container-section py-8 sm:py-10 lg:py-14">
       {/* Header */}
-      <div className="mb-8 max-w-2xl">
+      <div className="mb-6 sm:mb-8 max-w-2xl">
         <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/20 text-xs font-semibold mb-3.5">
           <Tag className="w-3.5 h-3.5" />
           Verified Store Vouchers
@@ -102,11 +102,11 @@ export default function CouponsPage() {
       </div>
 
       {/* Store Filter Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-8 no-scrollbar">
+      <div className="flex items-center gap-2 overflow-x-auto pb-3 sm:pb-4 mb-6 sm:mb-8 -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar">
         <button
           onClick={() => setSelectedStoreId('all')}
           className={cn(
-            'px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all border',
+            'px-4 py-2 min-h-[40px] rounded-full text-xs font-medium whitespace-nowrap transition-all border shrink-0',
             selectedStoreId === 'all'
               ? 'bg-[#111111] text-white border-[#111111]'
               : 'bg-[#F5F5F4] border-transparent text-[#57534E] hover:bg-[#E7E5E4] hover:text-[#111111]'
@@ -119,7 +119,7 @@ export default function CouponsPage() {
             key={store.id}
             onClick={() => setSelectedStoreId(store.id)}
             className={cn(
-              'px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-2 border',
+              'px-4 py-2 min-h-[40px] rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-2 border shrink-0',
               selectedStoreId === store.id
                 ? 'bg-[#111111] text-white border-[#111111]'
                 : 'bg-[#F5F5F4] border-transparent text-[#57534E] hover:bg-[#E7E5E4] hover:text-[#111111]'
@@ -150,7 +150,7 @@ export default function CouponsPage() {
           </Button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
           {activeCoupons.map((coupon) => {
             const isCopied = copiedCode === coupon.code;
             const discountLabel =

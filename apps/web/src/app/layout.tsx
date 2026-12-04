@@ -65,11 +65,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${outfit.variable} ${dmSans.variable}`}>
-      <body className="bg-white text-[#111111] font-sans antialiased">
+      <body className="bg-white text-[#111111] font-sans antialiased overflow-x-clip">
         <AppProviders>
-          <div className="flex flex-col min-h-screen bg-white">
+          <div className="flex flex-col min-h-screen bg-white overflow-x-clip">
             <Navbar />
-            <main className="flex-1 pt-16">{children}</main>
+            <main className="flex-1 pt-14 sm:pt-16 overflow-x-clip">{children}</main>
             <Footer />
           </div>
         </AppProviders>

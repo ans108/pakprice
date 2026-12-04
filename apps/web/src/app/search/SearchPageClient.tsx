@@ -2,7 +2,7 @@
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Search, PackageSearch, AlertCircle, Sparkles, Loader2, X } from 'lucide-react';
+import { Search, PackageSearch, AlertCircle, Sparkles, Loader2, X, SlidersHorizontal } from 'lucide-react';
 import type { ProductWithRelations, Category, Brand, Pagination, SearchSortOption } from '@/types';
 import { productService } from '@/services/productService';
 import { recordRecentQuery } from '@/lib/recentActivity';
@@ -98,6 +98,7 @@ export default function SearchPageClient({
   const [error, setError] = useState<string | null>(null);
   const [recommendedProducts, setRecommendedProducts] = useState<ProductWithRelations[]>([]);
   const [recommendedCategory, setRecommendedCategory] = useState<string>('');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const lastRecordedQueryRef = useRef<string>('');
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -316,29 +317,29 @@ export default function SearchPageClient({
   const totalPages = pagination?.totalPages ?? 0;
 
   return (
-    <div className="container-section py-8 lg:py-10">
+    <div className="container-section py-5 sm:py-8 lg:py-10">
       {/* ── Page header & toolbar ──── */}
-      <div className="mb-6 pb-6 border-b border-[#F5F5F4] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="mb-4 sm:mb-6 pb-4 sm:pb-6 border-b border-[#F5F5F4] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
           {q ? (
             <>
               <p className="text-xs font-medium uppercase tracking-wider text-[#78716C] mb-1">
                 Search results
               </p>
-              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight flex flex-wrap items-baseline gap-2.5">
+              <h1 className="font-display text-xl sm:text-3xl font-extrabold text-[#111111] tracking-tight flex flex-wrap items-baseline gap-2.5">
                 <span className="truncate">&ldquo;{q}&rdquo;</span>
                 {!loading && pagination && (
-                  <span className="text-sm font-medium text-[#78716C] font-price tabular-nums">
+                  <span className="text-xs sm:text-sm font-medium text-[#78716C] font-price tabular-nums">
                     {total.toLocaleString()} {total === 1 ? 'product' : 'products'}
                   </span>
                 )}
               </h1>
             </>
           ) : (
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight flex flex-wrap items-baseline gap-2.5">
+            <h1 className="font-display text-xl sm:text-3xl font-extrabold text-[#111111] tracking-tight flex flex-wrap items-baseline gap-2.5">
               <span>All Products</span>
               {!loading && pagination && (
-                <span className="text-sm font-medium text-[#78716C] font-price tabular-nums">
+                <span className="text-xs sm:text-sm font-medium text-[#78716C] font-price tabular-nums">
                   {total.toLocaleString()} {total === 1 ? 'product' : 'products'}
                 </span>
               )}
@@ -346,8 +347,8 @@ export default function SearchPageClient({
           )}
         </div>
 
-        <form onSubmit={handleSearchSubmit} className="relative flex-1 max-w-md w-full lg:mx-4">
-          <div className="flex items-center gap-1.5 h-11 pl-4 pr-1.5 rounded-full border border-[#E7E5E4] bg-white focus-within:border-[#111111] focus-within:ring-2 focus-within:ring-[#111111]/10 transition-all">
+        <form onSubmit={handleSearchSubmit} className="relative flex-1 lg:max-w-md w-full lg:mx-4">
+          <div className="flex items-center gap-1.5 h-12 sm:h-11 pl-3.5 sm:pl-4 pr-1.5 rounded-full border border-[#E7E5E4] bg-white focus-within:border-[#111111] focus-within:ring-2 focus-within:ring-[#111111]/10 transition-all">
             {loading ? (
               <Loader2 className="w-4 h-4 text-[#111111] animate-spin shrink-0" aria-hidden="true" />
             ) : (
@@ -364,34 +365,53 @@ export default function SearchPageClient({
               }}
               onChange={(e) => handleSearchInputChange(e.target.value)}
               placeholder="Search products, brands, models..."
-              className="border-0 shadow-none focus-visible:ring-0 bg-transparent text-sm h-9 px-1.5 text-[#111111] placeholder:text-[#78716C]"
+              className="border-0 shadow-none focus-visible:ring-0 bg-transparent text-base sm:text-sm h-10 sm:h-9 px-1.5 text-[#111111] placeholder:text-[#78716C]"
               aria-label="Search catalog"
             />
             {searchInput && (
               <button
                 type="button"
                 onClick={handleClearSearch}
-                className="p-1.5 rounded-full text-[#78716C] hover:text-[#111111] hover:bg-[#F5F5F4] transition-colors shrink-0"
+                className="w-9 h-9 flex items-center justify-center rounded-full text-[#78716C] hover:text-[#111111] hover:bg-[#F5F5F4] transition-colors shrink-0"
                 title="Clear search"
                 aria-label="Clear search"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             )}
             <Button
               type="submit"
               size="sm"
-              className="h-8 px-4 text-xs shrink-0 rounded-full bg-[#111111] text-white hover:bg-[#27272A]"
+              className="h-9 sm:h-8 px-3.5 sm:px-4 text-xs shrink-0 rounded-full bg-[#111111] text-white hover:bg-[#27272A]"
             >
               Search
             </Button>
           </div>
         </form>
 
-        <SortSelect value={sort} onChange={handleSortChange} className="shrink-0" />
+        <div className="flex items-center gap-2.5 w-full lg:w-auto">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setMobileFiltersOpen(true)}
+            id="filter-toggle-button"
+            aria-expanded={mobileFiltersOpen}
+            className="lg:hidden h-11 px-4 rounded-full border-[#E7E5E4] bg-white text-[#111111] font-medium shrink-0"
+          >
+            <SlidersHorizontal className="w-4 h-4 mr-2" aria-hidden="true" />
+            <span>Filters</span>
+            {activeFilters.length > 0 && (
+              <span className="ml-2 w-5 h-5 rounded-full bg-[#111111] text-white text-xs flex items-center justify-center font-bold tabular-nums">
+                {activeFilters.length}
+              </span>
+            )}
+          </Button>
+
+          <SortSelect value={sort} onChange={handleSortChange} className="flex-1 lg:flex-initial min-w-0" />
+        </div>
       </div>
 
-      <div className="flex flex-col lg:flex-row gap-8">
+      <div className="flex flex-col lg:flex-row gap-6 lg:gap-8">
         {/* ── Sidebar ─────────────────────────────────────── */}
         <FilterSidebar
           categories={initialCategories}
@@ -410,6 +430,10 @@ export default function SearchPageClient({
           onInStockChange={handleInStockChange}
           onMinStoresChange={handleMinStoresChange}
           onClearAll={handleClearAll}
+          mobileOpen={mobileFiltersOpen}
+          onMobileOpenChange={setMobileFiltersOpen}
+          totalCount={!loading && pagination ? total : undefined}
+          hideMobileTrigger
         />
 
         {/* ── Main content ────────────────────────────────── */}
@@ -454,7 +478,7 @@ export default function SearchPageClient({
                 <span>Searching{q ? ` for "${q}"` : ' products'} across Pakistan&apos;s verified stores...</span>
               </div>
               <div
-                className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5"
+                className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-5"
                 aria-busy="true"
                 aria-label="Loading products"
               >
@@ -510,7 +534,7 @@ export default function SearchPageClient({
           {/* Product grid */}
           {!loading && !error && products.length > 0 && (
             <>
-              <div className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5">
+              <div className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-5">
                 {products.map((product) => (
                   <ProductCard
                     key={product.id}
@@ -523,7 +547,7 @@ export default function SearchPageClient({
               {/* Pagination */}
               {totalPages > 1 && (
                 <nav
-                  className="flex items-center justify-center gap-2 mt-10"
+                  className="flex items-center justify-center gap-2 sm:gap-2 mt-8 sm:mt-10"
                   aria-label="Search results pagination"
                 >
                   <Button
@@ -532,12 +556,16 @@ export default function SearchPageClient({
                     disabled={page <= 1}
                     onClick={() => handlePageChange(page - 1)}
                     aria-label="Previous page"
-                    className="rounded-full px-4"
+                    className="min-h-[44px] h-11 sm:h-9 rounded-full px-4 shrink-0"
                   >
                     Previous
                   </Button>
 
-                  <div className="flex items-center gap-1">
+                  <span className="sm:hidden px-3 text-xs font-semibold text-[#57534E] font-price tabular-nums whitespace-nowrap">
+                    Page {page} of {totalPages}
+                  </span>
+
+                  <div className="hidden sm:flex items-center gap-1">
                     {buildPageNumbers(page, totalPages).map((p, i) =>
                       p === '...' ? (
                         <span key={`ellipsis-${i}`} className="px-2 text-[#78716C] text-sm">
@@ -569,7 +597,7 @@ export default function SearchPageClient({
                     disabled={page >= totalPages}
                     onClick={() => handlePageChange(page + 1)}
                     aria-label="Next page"
-                    className="rounded-full px-4"
+                    className="min-h-[44px] h-11 sm:h-9 rounded-full px-4 shrink-0"
                   >
                     Next
                   </Button>
@@ -594,7 +622,7 @@ export default function SearchPageClient({
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
                     {recommendedProducts.map((p) => (
                       <ProductCard key={p.id} product={p} variantCount={p.variant_count ?? 1} />
                     ))}

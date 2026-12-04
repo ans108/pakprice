@@ -287,10 +287,14 @@ export default function PersonalizedDealsSection({
         : `/search?q=${encodeURIComponent(activeTab.fallbackQuery ?? activeTab.label)}`;
 
   return (
-    <section className="py-10 lg:py-14 bg-white" aria-label="Best Multi-Store Deals by Category">
+    <section
+      id="explore-deals"
+      className="py-10 lg:py-14 bg-white scroll-mt-14 sm:scroll-mt-16"
+      aria-label="Best Multi-Store Deals by Category"
+    >
       <div className="container-section">
         {/* Scrollable Category Pill Strip */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2 mb-8">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap mb-7">
           {CATEGORY_TABS.map((tab) => {
             const active = tab.id === activeTabId;
             return (
@@ -299,7 +303,7 @@ export default function PersonalizedDealsSection({
                 type="button"
                 onClick={() => setActiveTabId(tab.id)}
                 className={cn(
-                  'px-4 py-2 rounded-full text-sm font-medium border whitespace-nowrap transition-all shrink-0',
+                  'min-h-[40px] px-4 py-2 rounded-full text-sm font-medium border whitespace-nowrap transition-all shrink-0',
                   active
                     ? 'bg-[#111111] text-white border-[#111111]'
                     : 'bg-[#F5F5F4] text-[#57534E] border-transparent hover:bg-[#E7E5E4] hover:text-[#111111]'
@@ -363,13 +367,13 @@ export default function PersonalizedDealsSection({
 
         {/* 4-Col Desktop / 2-Col Mobile Unified ProductCard Grid */}
         {loading ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+          <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
             {Array.from({ length: 8 }).map((_, i) => (
               <ProductCardSkeleton key={i} />
             ))}
           </div>
         ) : products.length > 0 ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+          <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
             {products.slice(0, 8).map((product) => (
               <ProductCard
                 key={product.id}

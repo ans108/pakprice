@@ -100,7 +100,7 @@ export function StoreOfferMatrix({
       className="rounded-2xl border border-[#E7E5E4] bg-white overflow-hidden"
     >
       {/* Card Header */}
-      <div className="px-5 sm:px-6 py-4 border-b border-[#F1F5F9] flex items-center justify-between gap-3">
+      <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#F1F5F9] flex items-center justify-between gap-3">
         <h2 className="font-display text-base sm:text-lg font-bold text-[#111111]">
           Compare Store Offers
         </h2>
@@ -151,7 +151,7 @@ export function StoreOfferMatrix({
 
       {/* Honest Muted Footer for Other Monitored Stores */}
       {unavailableStores.length > 0 && (
-        <div className="px-5 sm:px-6 py-3.5 bg-[#FAFAFA] border-t border-[#F1F5F9] flex flex-wrap items-center justify-between gap-2.5">
+        <div className="px-4 sm:px-6 py-3.5 bg-[#FAFAFA] border-t border-[#F1F5F9] flex flex-wrap items-center justify-between gap-2.5">
           <span className="text-xs text-[#78716C]">
             Not listed at remaining tracked stores:
           </span>
@@ -162,7 +162,7 @@ export function StoreOfferMatrix({
                 href={searchUrl}
                 target="_blank"
                 rel="noopener noreferrer nofollow"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#E7E5E4] bg-white text-[11px] font-medium text-[#57534E] hover:text-[#111111] hover:border-[#111111]/40 transition-colors"
+                className="inline-flex items-center gap-1 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-full border border-[#E7E5E4] bg-white text-[11px] font-medium text-[#57534E] hover:text-[#111111] hover:border-[#111111]/40 transition-colors"
               >
                 <span>{store.name}</span>
                 <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />

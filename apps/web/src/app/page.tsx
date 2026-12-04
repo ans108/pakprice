@@ -48,31 +48,41 @@ export default async function HomePage() {
 
   return (
     <div className="bg-white">
-      {/* ── Crisp Centered Search-First Hero (No Top Pill Badge) ── */}
+      {/* ── Full-Viewport Centered Search-First Hero ────────── */}
       <section
-        className="pt-12 pb-12 md:pt-16 md:pb-16 border-b border-[#F5F5F4]"
+        className="min-h-[calc(100svh-56px)] sm:min-h-[calc(100svh-64px)] flex flex-col items-center justify-between px-4 pt-8 pb-5 sm:py-10 relative border-b border-[#F5F5F4]"
         aria-label="Search PakPrice catalog"
       >
-        <div className="container-section">
-          <div className="max-w-3xl mx-auto text-center">
-            <h1 className="font-display text-4xl sm:text-5xl md:text-[56px] font-extrabold tracking-tight text-[#111111] leading-[1.08] mb-4">
-              What product are you{' '}
-              <span className="text-[#16A34A]">looking for?</span>
-            </h1>
+        <div className="h-2 sm:h-4" aria-hidden="true" />
 
-            <p className="text-base sm:text-lg text-[#57534E] max-w-2xl mx-auto mb-7 leading-relaxed">
-              Search once to compare live PKR prices, stock availability, and exact specs across Pakistan&apos;s top 5 trusted online stores.
-            </p>
+        <div className="w-full max-w-3xl mx-auto text-center my-auto py-4">
+          <h1 className="font-display text-[32px] leading-[1.12] sm:text-5xl lg:text-[56px] sm:leading-[1.08] font-extrabold tracking-tight text-[#111111] mb-4">
+            What product are you{' '}
+            <br className="hidden sm:block" />
+            <span className="text-[#16A34A] whitespace-nowrap">looking for?</span>
+          </h1>
 
-            {/* Pill Search Bar + Popular Chips */}
-            <div className="max-w-2xl mx-auto">
-              <SearchBox
-                size="lg"
-                placeholder="Search Haier 1.5 Ton AC, TCL 43 QLED, Galaxy A08..."
-              />
-            </div>
+          <p className="text-sm sm:text-lg text-[#57534E] max-w-2xl mx-auto mb-6 sm:mb-7 leading-relaxed">
+            Search once to compare live PKR prices, stock availability, and exact specs across Pakistan&apos;s top 5 trusted online stores.
+          </p>
+
+          {/* Pill Search Bar + Popular Chips */}
+          <div className="max-w-2xl mx-auto">
+            <SearchBox
+              size="lg"
+              placeholder="Search Haier 1.5 Ton AC, TCL 43 QLED, Galaxy A08..."
+            />
           </div>
         </div>
+
+        {/* Subtle Bottom Scroll Cue */}
+        <a
+          href="#explore-deals"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#78716C] hover:text-[#111111] transition-colors py-2 px-3 min-h-[44px]"
+        >
+          <span>Scroll to explore deals</span>
+          <span aria-hidden="true">&darr;</span>
+        </a>
       </section>
 
       {/* ── Category Pill Strip + Personalized / Best Multi-Store Deals ── */}
@@ -106,7 +116,7 @@ export default async function HomePage() {
               </Link>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+            <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
               {trendingProducts.slice(0, 8).map((product) => (
                 <ProductCard
                   key={product.id}

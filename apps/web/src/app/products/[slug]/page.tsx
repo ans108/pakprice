@@ -147,32 +147,32 @@ export default async function ProductPage({ params }: ProductPageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <div className="container-section py-8 lg:py-12">
+      <div className="container-section py-5 sm:py-8 lg:py-12">
       {/* ── Breadcrumb ──────────────────────────────────────── */}
       <nav
-        className="flex items-center gap-1.5 text-xs text-[#78716C] mb-7"
+        className="flex items-center gap-1.5 text-xs text-[#78716C] mb-4 sm:mb-7 overflow-hidden min-w-0"
         aria-label="Breadcrumb"
       >
-        <Link href="/" className="hover:text-[#111111] transition-colors">
+        <Link href="/" className="hover:text-[#111111] transition-colors shrink-0">
           Home
         </Link>
-        <ChevronRight className="w-3 h-3" aria-hidden="true" />
-        <Link href="/search" className="hover:text-[#111111] transition-colors">
+        <ChevronRight className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <Link href="/search" className="hover:text-[#111111] transition-colors shrink-0">
           Products
         </Link>
         {product.category && (
           <>
-            <ChevronRight className="w-3 h-3" aria-hidden="true" />
+            <ChevronRight className="w-3 h-3 shrink-0" aria-hidden="true" />
             <Link
               href={`/search?category=${product.category.slug}`}
-              className="hover:text-[#111111] transition-colors"
+              className="hover:text-[#111111] transition-colors shrink-0"
             >
               {product.category.name}
             </Link>
           </>
         )}
-        <ChevronRight className="w-3 h-3" aria-hidden="true" />
-        <span className="text-[#111111] font-medium truncate max-w-[220px]" aria-current="page">
+        <ChevronRight className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <span className="text-[#111111] font-medium truncate min-w-0" aria-current="page">
           {product.name}
         </span>
       </nav>
@@ -182,7 +182,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
       {/* ── Similar & Recommended Products Section ────────── */}
       {similarProducts.length > 0 && (
-        <section className="mt-16 pt-10 border-t border-[#E7E5E4]" aria-label="Similar Products">
+        <section className="mt-10 sm:mt-16 pt-8 sm:pt-10 border-t border-[#E7E5E4]" aria-label="Similar Products">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
             <div>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F0FDF4] border border-[#16A34A]/20 text-[#16A34A] text-xs font-semibold mb-2.5">
@@ -219,7 +219,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
             {similarProducts.map((item) => (
               <ProductCard
                 key={item.id}

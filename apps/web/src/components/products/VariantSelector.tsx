@@ -90,7 +90,7 @@ export default function VariantSelector({
                   disabled={!available}
                   onClick={() => handleRamClick(ram)}
                   className={cn(
-                    'px-4 py-1.5 rounded-full border text-sm font-medium transition-all',
+                    'px-4 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-full border text-sm font-medium transition-all',
                     isActive
                       ? 'border-[#111111] bg-[#111111] text-white'
                       : 'border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111]',
@@ -125,7 +125,7 @@ export default function VariantSelector({
                   disabled={!available}
                   onClick={() => handleStorageClick(storage)}
                   className={cn(
-                    'px-4 py-1.5 rounded-full border text-sm font-medium transition-all',
+                    'px-4 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-full border text-sm font-medium transition-all',
                     isActive
                       ? 'border-[#111111] bg-[#111111] text-white'
                       : 'border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111]',
@@ -164,7 +164,7 @@ export default function VariantSelector({
                   disabled={!available}
                   onClick={() => handleColorClick(color)}
                   className={cn(
-                    'px-4 py-1.5 rounded-full border text-sm transition-all',
+                    'px-4 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-full border text-sm transition-all',
                     isActive
                       ? 'border-[#111111] bg-[#111111] text-white font-medium'
                       : 'border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111]',

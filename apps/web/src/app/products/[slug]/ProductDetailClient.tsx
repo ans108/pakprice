@@ -241,14 +241,14 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
   }, [product, selected]);
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex flex-col gap-6 sm:gap-10">
       {/* ── Top Zone: Balanced 5/7 Grid ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
         {/* ── Left Column (Col 5): Pure-White Gallery + Key Specifications ── */}
-        <div className="lg:col-span-5 flex flex-col gap-6">
+        <div className="lg:col-span-5 flex flex-col gap-4 sm:gap-6 min-w-0">
           {/* Product Gallery Card */}
-          <div className="rounded-2xl border border-[#E7E5E4] bg-white p-4">
-            <div className="relative w-full aspect-square rounded-xl overflow-hidden bg-[#F5F5F4] p-4">
+          <div className="rounded-2xl border border-[#E7E5E4] bg-white p-3 sm:p-4">
+            <div className="relative w-full aspect-[4/3] sm:aspect-square max-h-[300px] sm:max-h-none rounded-xl overflow-hidden bg-[#F5F5F4] p-3 sm:p-4">
               <ProductImage
                 product={{ ...product, image_url: currentDisplayUrl }}
                 variant={selected ? { ...selected, image_url: currentDisplayUrl } : null}
@@ -290,7 +290,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
 
           {/* Key Specifications Card */}
           {selected && (
-            <div className="rounded-2xl border border-[#E7E5E4] bg-white p-6">
+            <div className="rounded-2xl border border-[#E7E5E4] bg-white p-4 sm:p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-display text-base font-bold text-[#111111]">
                   Key Specifications
@@ -334,9 +334,9 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
         </div>
 
         {/* ── Right Column (Col 7): Header + Best Verified Price + Variants + Compare Store Offers ── */}
-        <div className="lg:col-span-7 flex flex-col gap-6">
+        <div className="lg:col-span-7 flex flex-col gap-5 sm:gap-6 min-w-0">
           {/* Brand, Title & Utility Pills */}
-          <div className="space-y-3.5">
+          <div className="space-y-3 sm:space-y-3.5">
             <div className="flex flex-wrap items-center gap-2">
               {product.brand && (
                 <span className="text-xs font-bold uppercase tracking-wider text-[#16A34A]">
@@ -353,18 +353,18 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
               )}
             </div>
 
-            <h1 className="font-display text-[28px] sm:text-[32px] font-extrabold text-[#111111] tracking-tight leading-tight">
+            <h1 className="font-display text-xl sm:text-[32px] font-extrabold text-[#111111] tracking-tight leading-tight">
               {product.name}
             </h1>
 
             {/* White-bordered utility pills */}
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <CompareButton product={product} variant="labeled" className="h-9" />
+              <CompareButton product={product} variant="labeled" className="h-10 sm:h-9" />
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setAlertModalOpen(true)}
-                className="gap-1.5 text-xs font-medium h-9 px-3.5 rounded-full border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#F5F5F4]"
+                className="gap-1.5 text-xs font-medium h-10 sm:h-9 px-3.5 rounded-full border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#F5F5F4]"
                 disabled={!selected}
                 title="Set price drop alert"
               >
@@ -376,7 +376,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                 size="sm"
                 onClick={handleShare}
                 className={cn(
-                  'gap-1.5 text-xs font-medium h-9 px-3.5 rounded-full border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#F5F5F4] transition-colors',
+                  'gap-1.5 text-xs font-medium h-10 sm:h-9 px-3.5 rounded-full border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#F5F5F4] transition-colors',
                   copied && 'text-[#15803D] border-[#BBF7D0] bg-[#F0FDF4]'
                 )}
                 title={copied ? 'Link copied to clipboard!' : 'Share deal'}
@@ -394,7 +394,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                   </>
                 )}
               </Button>
-              <FavoriteButton variantId={selectedId} className="w-9 h-9" />
+              <FavoriteButton variantId={selectedId} className="w-10 h-10 sm:w-9 sm:h-9" />
             </div>
           </div>
 
@@ -421,7 +421,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
             return (
               <div
                 className={cn(
-                  'rounded-2xl border px-6 py-5 flex flex-wrap items-center justify-between gap-4',
+                  'rounded-2xl border px-4 py-4 sm:px-6 sm:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4',
                   lowestPrice
                     ? 'bg-[#F0FDF4] border-[#BBF7D0]'
                     : 'bg-[#F5F5F4] border-[#E7E5E4]'
@@ -469,7 +469,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                 </div>
 
                 {lowestPrice && dealSavings.savingsRs > 0 && (
-                  <span className="bg-white border border-[#BBF7D0] text-[#15803D] rounded-full px-3.5 py-1 text-xs font-semibold font-price tabular-nums whitespace-nowrap">
+                  <span className="self-start sm:self-auto bg-white border border-[#BBF7D0] text-[#15803D] rounded-full px-3.5 py-1 text-xs font-semibold font-price tabular-nums whitespace-nowrap">
                     Save up to Rs. {dealSavings.savingsRs.toLocaleString('en-PK')}
                   </span>
                 )}

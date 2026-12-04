@@ -61,21 +61,21 @@ export default function CompareClient({ initialData }: { initialData: CompareRes
 
   // ── Comparison table ───────────────────────────────────────────
   return (
-    <div className="container mx-auto max-w-7xl px-4 py-8">
+    <div className="container-section py-6 sm:py-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-8">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 sm:mb-8">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">Compare Products</h1>
-          <p className="text-sm text-muted-foreground mt-1">
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight">Compare Products</h1>
+          <p className="text-sm text-[#57534E] mt-1">
             Comparing {products.length} product{products.length !== 1 ? 's' : ''}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           {/* Out-of-stock toggle */}
           <button
             onClick={() => setShowOutOfStock(prev => !prev)}
             className={cn(
-              'text-xs font-medium px-4 py-2 rounded-full border transition-colors',
+              'text-xs font-medium px-4 py-2 min-h-[40px] sm:min-h-0 rounded-full border transition-colors',
               showOutOfStock
                 ? 'bg-[#111111] text-white border-[#111111]'
                 : 'bg-[#F5F5F4] text-[#57534E] border-[#E7E5E4] hover:border-[#111111]'
@@ -84,7 +84,7 @@ export default function CompareClient({ initialData }: { initialData: CompareRes
             {showOutOfStock ? 'Showing all offers' : 'In-stock only'}
           </button>
           {products.length < 4 && (
-            <Button variant="outline" size="sm" asChild className="rounded-full">
+            <Button variant="outline" size="sm" asChild className="h-10 sm:h-9 rounded-full">
               <Link href="/search" className="flex items-center gap-2">
                 <Plus className="w-4 h-4" />
                 Add another product
@@ -108,7 +108,7 @@ export default function CompareClient({ initialData }: { initialData: CompareRes
       )}
 
       {/* Comparison grid */}
-      <div className="overflow-x-auto pb-4 -mx-4 px-4">
+      <div className="overflow-x-auto pb-4 -mx-4 px-4 sm:mx-0 sm:px-0">
         <table className="w-full text-sm text-left border-collapse min-w-[640px] border border-[#E7E5E4] rounded-2xl overflow-hidden">
           <thead>
             <tr>
