@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { TrendingUp, Target, Users, Heart } from 'lucide-react';
+import { TrendingDown, Target, Users, Heart } from 'lucide-react';
 
 export const metadata: Metadata = {
   title: 'About PakPrice — Pakistan\'s Price Comparison Platform',
@@ -16,7 +16,7 @@ export default function AboutPage() {
         {/* Header */}
         <div className="text-center mb-16">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#F0FDF4] border border-[#16A34A]/20 mb-6">
-            <TrendingUp className="w-7 h-7 text-[#16A34A]" aria-hidden="true" />
+            <TrendingDown className="w-7 h-7 text-[#16A34A]" aria-hidden="true" />
           </div>
           <h1 className="font-display text-4xl md:text-5xl font-extrabold tracking-tight text-[#111111] mb-4">
             About PakPrice

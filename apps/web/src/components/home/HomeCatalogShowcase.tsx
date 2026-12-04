@@ -47,7 +47,7 @@ export default function HomeCatalogShowcase({
   );
 
   useEffect(() => {
-    if (activeTab.id === 'all') {
+    if (activeTab.id === 'all' && initialDeals.length > 0) {
       setProducts(initialDeals);
       setLoading(false);
       return;
@@ -59,6 +59,17 @@ export default function HomeCatalogShowcase({
     async function loadTabProducts() {
       setLoading(true);
       try {
+        if (activeTab.id === 'all') {
+          const res = await productService.getProducts({
+            minStores: 2,
+            sort: 'store_count_desc',
+            limit: 8,
+          });
+          if (!cancelled) {
+            setProducts(res.data);
+          }
+          return;
+        }
         if (matchedCategory) {
           const res = await productService.getProducts({
             category: matchedCategory.slug,
@@ -184,13 +195,13 @@ export default function HomeCatalogShowcase({
         ) : (
           <div className="rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/50 p-10 text-center">
             <p className="text-sm text-[#57534E] mb-4">
-              Explore all available {activeTab.label.toLowerCase()} in our full catalog search.
+              Explore {activeTab.id === 'all' ? 'all verified deals' : `all ${activeTab.label.toLowerCase()}`} in our catalog search.
             </p>
             <Link
               href={viewAllHref}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#111111] text-white text-sm font-medium hover:bg-[#27272A] transition-colors"
             >
-              <span>Browse {activeTab.label}</span>
+              <span>{activeTab.id === 'all' ? 'Browse All Deals' : `Browse ${activeTab.label}`}</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

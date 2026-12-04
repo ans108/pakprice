@@ -127,18 +127,14 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
 
   const currentDisplayUrl = activeImageUrl || selected?.image_url || product.image_url;
 
-  // Market Deal Savings computation for left column summary box
+  // Cross-store savings strictly from listed active offer prices (matches Price Intelligence)
   const dealSavings = React.useMemo(() => {
     const active = (selected?.prices || []).filter((p: any) => p.in_stock && p.price > 0);
     const lowest = lowestPrice || lowestStalePrice || 0;
     if (active.length === 0 || lowest === 0) {
       return { highest: lowest, savingsRs: 0, pct: 0 };
     }
-    const maxListed = Math.max(...active.map((p: any) => p.price));
-    const mrpList = active
-      .map((p: any) => p.original_price)
-      .filter((p: any) => typeof p === 'number' && p > lowest);
-    const highest = mrpList.length > 0 ? Math.max(...mrpList, maxListed) : maxListed;
+    const highest = Math.max(...active.map((p: any) => p.price));
     const savingsRs = Math.max(0, highest - lowest);
     const pct = highest > 0 ? Math.round((savingsRs / highest) * 100) : 0;
     return { highest, savingsRs, pct };
@@ -252,7 +248,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
               />
             </div>
 
-            {galleryImages.length > 0 && (
+            {galleryImages.length > 1 && (
               <div className="flex items-center gap-2.5 overflow-x-auto pt-3 px-0.5 no-scrollbar">
                 {galleryImages.map((imgUrl, idx) => {
                   const isSelected = currentDisplayUrl === imgUrl;
@@ -274,7 +270,6 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                         src={imgUrl}
                         alt={`${product.name} thumbnail ${idx + 1}`}
                         className="w-full h-full object-contain mix-blend-multiply"
-                        loading="lazy"
                       />
                     </button>
                   );

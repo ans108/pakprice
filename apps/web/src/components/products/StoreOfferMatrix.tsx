@@ -92,7 +92,7 @@ export function StoreOfferMatrix({
     });
 
   const unavailableStores = storeStatuses.filter((s) => s.priceRow === null);
-  const verifiedCount = activeOffers.length;
+  const freshVerifiedCount = activeOffers.filter((s) => s.status === 'verified').length;
 
   return (
     <div
@@ -105,7 +105,9 @@ export function StoreOfferMatrix({
           Compare Store Offers
         </h2>
         <span className="text-xs font-medium text-[#78716C] font-price tabular-nums">
-          {verifiedCount} {verifiedCount === 1 ? 'verified store' : 'verified stores'}
+          {freshVerifiedCount > 0
+            ? `${freshVerifiedCount} ${freshVerifiedCount === 1 ? 'verified store' : 'verified stores'}`
+            : `${activeOffers.length} ${activeOffers.length === 1 ? 'store offer' : 'store offers'}`}
         </span>
       </div>
 

@@ -107,13 +107,11 @@ export function StoreOfferCard({
             <span>&middot;</span>
             <span>{shippingLabel}</span>
             {timeAgo && (
-              <>
-                <span className="hidden sm:inline">&middot;</span>
-                <span className="hidden sm:inline-flex items-center gap-1">
-                  <Clock className="w-3 h-3" />
-                  {timeAgo}
-                </span>
-              </>
+              <span className="hidden sm:inline-flex items-center gap-1 whitespace-nowrap">
+                <span>&middot;</span>
+                <Clock className="w-3 h-3" />
+                {timeAgo}
+              </span>
             )}
           </div>
         </div>

@@ -47,9 +47,46 @@ export default function SearchPageClient({
   // ── Debounced Search Input state ─────────────────────────────
   const [searchInput, setSearchInput] = useState(q);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const isInputFocusedRef = useRef(false);
+  const lastCommittedQueryRef = useRef(q);
+  const pendingQueriesRef = useRef<Set<string>>(new Set());
+  const externalPopNavRef = useRef(false);
 
-  // Sync search input when q changes externally
+  // Track browser Back/Forward so external history navigation updates input cleanly
   useEffect(() => {
+    const onPopState = () => {
+      externalPopNavRef.current = true;
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Sync search input ONLY on external navigation (Back/Forward, Popular pills, Clear),
+  // never clobbering active user keystrokes while debounced URL sync is in flight.
+  useEffect(() => {
+    if (externalPopNavRef.current) {
+      externalPopNavRef.current = false;
+      pendingQueriesRef.current.clear();
+      lastCommittedQueryRef.current = q;
+      setSearchInput(q);
+      return;
+    }
+
+    if (q === lastCommittedQueryRef.current) {
+      pendingQueriesRef.current.delete(q);
+      return;
+    }
+
+    if (pendingQueriesRef.current.has(q)) {
+      pendingQueriesRef.current.delete(q);
+      return;
+    }
+
+    if (isInputFocusedRef.current) {
+      return;
+    }
+
+    lastCommittedQueryRef.current = q;
     setSearchInput(q);
   }, [q]);
 
@@ -160,7 +197,7 @@ export default function SearchPageClient({
 
   // ── URL update helpers ───────────────────────────────────────
   const updateURL = useCallback(
-    (updates: Record<string, string>) => {
+    (updates: Record<string, string>, options?: { replace?: boolean }) => {
       const params = new URLSearchParams(searchParams.toString());
       Object.entries(updates).forEach(([key, value]) => {
         if (value) {
@@ -169,9 +206,23 @@ export default function SearchPageClient({
           params.delete(key);
         }
       });
+      if ('q' in updates) {
+        const nextQ = updates.q ?? '';
+        lastCommittedQueryRef.current = nextQ;
+        pendingQueriesRef.current.add(nextQ);
+        if (pendingQueriesRef.current.size > 16) {
+          pendingQueriesRef.current.clear();
+          pendingQueriesRef.current.add(nextQ);
+        }
+      }
       // Reset to page 1 whenever filters/sort change
       if (!('page' in updates)) params.delete('page');
-      router.push(`/search?${params.toString()}`, { scroll: false });
+      const nextUrl = `/search?${params.toString()}`;
+      if (options?.replace) {
+        router.replace(nextUrl, { scroll: false });
+      } else {
+        router.push(nextUrl, { scroll: false });
+      }
     },
     [router, searchParams]
   );
@@ -180,7 +231,7 @@ export default function SearchPageClient({
     setSearchInput(val);
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     debounceTimerRef.current = setTimeout(() => {
-      updateURL({ q: val.trim() });
+      updateURL({ q: val.trim() }, { replace: true });
     }, 300);
   };
 
@@ -191,8 +242,9 @@ export default function SearchPageClient({
   };
 
   const handleClearSearch = () => {
-    setSearchInput('');
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    lastCommittedQueryRef.current = '';
+    setSearchInput('');
     updateURL({ q: '' });
   };
 
@@ -210,7 +262,10 @@ export default function SearchPageClient({
     updateURL({ minStores: ms ? String(ms) : '' });
   const handleSortChange = (s: SearchSortOption) => updateURL({ sort: s });
   const handlePageChange = (p: number) => updateURL({ page: String(p) });
-  const handleClearAll = () =>
+  const handleClearAll = () => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    lastCommittedQueryRef.current = '';
+    setSearchInput('');
     updateURL({
       q: '',
       category: '',
@@ -221,6 +276,7 @@ export default function SearchPageClient({
       inStock: '',
       minStores: '',
     });
+  };
 
   // ── Active filter chips ──────────────────────────────────────
   const activeFilters = [
@@ -298,6 +354,12 @@ export default function SearchPageClient({
             <Input
               id="search-page-input"
               value={searchInput}
+              onFocus={() => {
+                isInputFocusedRef.current = true;
+              }}
+              onBlur={() => {
+                isInputFocusedRef.current = false;
+              }}
               onChange={(e) => handleSearchInputChange(e.target.value)}
               placeholder="Search products, brands, models..."
               className="border-0 shadow-none focus-visible:ring-0 bg-transparent text-sm h-9 px-1.5 text-[#111111] placeholder:text-[#78716C]"

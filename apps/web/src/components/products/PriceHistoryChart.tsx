@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect, useState } from 'react';
 import { Store, ExternalLink } from 'lucide-react';
+import { productService } from '@/services/productService';
+import type { PriceHistoryPoint } from '@/types';
 import { cn } from '@/utils/cn';
 
 export interface PriceHistoryChartProps {
@@ -11,13 +13,57 @@ export interface PriceHistoryChartProps {
   productName?: string;
 }
 
+interface ChartPoint {
+  label: string;
+  price: number;
+  sublabel?: string;
+}
+
 /**
  * Pure-White Editorial 2-Column Price Intelligence & Store Comparison Card.
+ * Computes Low, Avg, and High strictly from active variant offers so left stats
+ * always match the Store Comparison table on the right, and plots either real
+ * recorded price_history timestamps or real sorted store-to-store market spread.
  */
 export function PriceHistoryChart({
+  productSlug,
+  variantId,
   prices = [],
   productName = 'Product',
 }: PriceHistoryChartProps) {
+  const [historyPoints, setHistoryPoints] = useState<PriceHistoryPoint[]>([]);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setHoveredIdx(null);
+    if (!productSlug) {
+      setHistoryPoints([]);
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    productService
+      .getPriceHistory(productSlug, '30d', variantId, controller.signal)
+      .then((res) => {
+        if (!cancelled) {
+          setHistoryPoints(Array.isArray(res?.points) ? res.points : []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setHistoryPoints([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [productSlug, variantId]);
+
+  // Extract and sort valid active offers strictly matching Store Comparison
   const activeOffers = useMemo(() => {
     if (!Array.isArray(prices) || prices.length === 0) return [];
     return prices
@@ -32,7 +78,6 @@ export function PriceHistoryChart({
           id: p.id,
           storeName,
           price: p.price as number,
-          originalPrice: p.original_price && p.original_price > p.price ? p.original_price : null,
           productUrl: p.product_url || '',
           lastScrapedAt: p.last_scraped_at || '',
           isStale,
@@ -41,34 +86,17 @@ export function PriceHistoryChart({
       .sort((a, b) => a.price - b.price);
   }, [prices]);
 
-  const stats = useMemo(() => {
+  // Consistent High / Avg / Low directly from activeOffers
+  const offerStats = useMemo(() => {
     if (activeOffers.length === 0) return null;
-
     const pricesList = activeOffers.map((o) => o.price);
     const lowest = pricesList[0];
-    const highestListed = pricesList[pricesList.length - 1];
-
-    const mrpCandidates = activeOffers
-      .map((o) => o.originalPrice)
-      .filter((p): p is number => typeof p === 'number' && p > lowest);
-    const highest = mrpCandidates.length > 0 ? Math.max(...mrpCandidates, highestListed) : highestListed;
-
+    const highest = pricesList[pricesList.length - 1];
     const avg = Math.round(pricesList.reduce((acc, p) => acc + p, 0) / pricesList.length);
     const winningStore = activeOffers[0].storeName;
     const storeCount = new Set(activeOffers.map((o) => o.storeName.toLowerCase())).size;
-
     const savingsRs = Math.max(0, highest - lowest);
     const savingsPct = highest > 0 ? Math.round((savingsRs / highest) * 100) : 0;
-
-    let badgeText = 'Lowest Verified Price';
-    let summary = `Currently available across ${storeCount} verified ${storeCount === 1 ? 'store' : 'stores'} for ${productName}.`;
-    if (savingsRs > 0) {
-      badgeText = savingsPct >= 10 ? `Save ${savingsPct}% vs Highest` : `Save Rs. ${savingsRs.toLocaleString('en-PK')}`;
-      summary = `${winningStore} leads at Rs. ${lowest.toLocaleString('en-PK')} — up to Rs. ${savingsRs.toLocaleString('en-PK')} below highest market offer.`;
-    }
-
-    const span = Math.max(1, highest - lowest);
-    const avgPct = Math.min(92, Math.max(8, Math.round(((avg - lowest) / span) * 100)));
 
     return {
       lowest,
@@ -77,13 +105,128 @@ export function PriceHistoryChart({
       winningStore,
       storeCount,
       savingsRs,
-      badgeText,
-      summary,
-      avgPct,
+      savingsPct,
     };
-  }, [activeOffers, productName]);
+  }, [activeOffers]);
 
-  if (!stats || activeOffers.length === 0) {
+  // Build real chart series:
+  // 1) Chronological daily lowest if 2+ distinct calendar days / timestamps exist in price_history
+  // 2) Otherwise real sorted store-to-store market spread (highest store down to lowest store)
+  const series = useMemo(() => {
+    if (!offerStats || activeOffers.length === 0) return null;
+
+    const validHistory = historyPoints
+      .filter((pt) => pt && typeof pt.price === 'number' && pt.price > 0 && pt.date)
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+    // Group real recorded price_history points by distinct timestamp bucket (day)
+    const byDay = new Map<string, ChartPoint>();
+    for (const pt of validHistory) {
+      const dayKey = pt.date.slice(0, 10);
+      const formattedDate = new Date(pt.date).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      });
+      const existing = byDay.get(dayKey);
+      if (!existing || pt.price < existing.price) {
+        byDay.set(dayKey, {
+          label: formattedDate,
+          price: pt.price,
+          sublabel: pt.storeName ? `Lowest at ${pt.storeName}` : undefined,
+        });
+      }
+    }
+
+    const chronological = Array.from(byDay.values());
+    const distinctTimestamps = new Set(validHistory.map((h) => h.date)).size;
+
+    if (chronological.length >= 2 && distinctTimestamps >= 2) {
+      const historyMin = Math.min(...chronological.map((c) => c.price));
+      const atRecordedLow = offerStats.lowest <= historyMin;
+      return {
+        mode: 'history' as const,
+        points: chronological,
+        badge: atRecordedLow ? 'At lowest recorded' : '30-day trend',
+        caption: `Chronological lowest daily price across ${chronological.length} recorded snapshots`,
+        summary: offerStats.savingsRs > 0
+          ? `${offerStats.winningStore} leads at Rs. ${offerStats.lowest.toLocaleString('en-PK')} — Save up to Rs. ${offerStats.savingsRs.toLocaleString('en-PK')} vs highest listed store.`
+          : `Lowest verified offer for ${productName} is currently Rs. ${offerStats.lowest.toLocaleString('en-PK')} at ${offerStats.winningStore}.`,
+      };
+    }
+
+    // Mode B: Store-to-store curve from highest offer down to lowest offer (no fake dates)
+    if (activeOffers.length >= 2) {
+      const descending = [...activeOffers].sort((a, b) => b.price - a.price);
+      return {
+        mode: 'spread' as const,
+        points: descending.map((o) => ({
+          label: o.storeName,
+          price: o.price,
+          sublabel: o.isStale ? 'Stale (>72h)' : 'In Stock',
+        })),
+        badge: offerStats.savingsPct >= 5 ? `Save ${offerStats.savingsPct}%` : 'Market Spread',
+        caption: 'Sorted store offers from highest to lowest price',
+        summary: `${offerStats.winningStore} leads at Rs. ${offerStats.lowest.toLocaleString('en-PK')} — Rs. ${offerStats.savingsRs.toLocaleString('en-PK')} below the highest store price.`,
+      };
+    }
+
+    // Mode C: Single verified offer reference line
+    return {
+      mode: 'single' as const,
+      points: [
+        {
+          label: activeOffers[0].storeName,
+          price: activeOffers[0].price,
+          sublabel: 'In Stock',
+        },
+        {
+          label: activeOffers[0].storeName,
+          price: activeOffers[0].price,
+          sublabel: 'Verified Offer',
+        },
+      ],
+      badge: 'Single Verified Offer',
+      caption: `Currently offered by ${activeOffers[0].storeName}`,
+      summary: `${activeOffers[0].storeName} currently offers ${productName} in stock at Rs. ${offerStats.lowest.toLocaleString('en-PK')}.`,
+    };
+  }, [activeOffers, historyPoints, offerStats, productName]);
+
+  // SVG Geometry
+  const svgGeometry = useMemo(() => {
+    if (!series || series.points.length === 0) return null;
+
+    const width = 360;
+    const height = 88;
+    const padX = 14;
+    const padY = 14;
+    const plotW = width - padX * 2;
+    const plotH = height - padY * 2;
+
+    const pts = series.points;
+    const values = pts.map((p) => p.price);
+    const minVal = Math.min(...values);
+    const maxVal = Math.max(...values);
+    const range = maxVal - minVal;
+
+    const coords = pts.map((pt, i) => {
+      const x = pts.length === 1 ? width / 2 : padX + (i / (pts.length - 1)) * plotW;
+      const y =
+        range === 0
+          ? height / 2
+          : padY + ((maxVal - pt.price) / range) * plotH;
+      return { x, y, ...pt };
+    });
+
+    const linePath = buildSmoothSvgPath(coords);
+    const areaPath =
+      coords.length >= 2
+        ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${height} L ${coords[0].x.toFixed(1)} ${height} Z`
+        : '';
+
+    return { width, height, coords, linePath, areaPath };
+  }, [series]);
+
+  if (!offerStats || !series || !svgGeometry || activeOffers.length === 0) {
     return (
       <div className="rounded-2xl border border-[#E7E5E4] bg-white p-7 text-center">
         <Store className="w-7 h-7 text-[#78716C] mx-auto mb-2.5" />
@@ -95,65 +238,134 @@ export function PriceHistoryChart({
     );
   }
 
+  const activePoint =
+    hoveredIdx !== null && svgGeometry.coords[hoveredIdx]
+      ? svgGeometry.coords[hoveredIdx]
+      : null;
+
+  const endCoord = svgGeometry.coords[svgGeometry.coords.length - 1];
+
   return (
     <div className="rounded-2xl border border-[#E7E5E4] bg-white p-6 grid grid-cols-1 lg:grid-cols-2 gap-8">
-      {/* ── Left Column: Price Intelligence ───────────────────── */}
-      <div className="flex flex-col justify-between gap-6">
-        <div className="space-y-4">
+      {/* ── Left Column: Price Intelligence + Minimalist SVG Sparkline ── */}
+      <div className="flex flex-col justify-between gap-5">
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold text-[#111111]">
               Price Intelligence
             </h2>
             <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] text-xs font-semibold font-price tabular-nums">
-              {stats.badgeText}
+              {series.badge}
             </span>
           </div>
 
           <p className="text-sm text-[#57534E] leading-relaxed">
-            {stats.summary}
+            {series.summary}
           </p>
 
-          {/* Minimal Price Spread Visual */}
-          <div className="pt-2 space-y-2.5">
-            <div className="relative w-full h-2 rounded-full bg-[#F5F5F4] overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-[#16A34A] via-[#111111] to-[#D97706]"
-                style={{ width: '100%' }}
-              />
+          {/* Soft-Surface Minimalist Sparkline Container */}
+          <div className="rounded-xl bg-[#F8FAFC] border border-[#F1F5F9] px-5 py-4">
+            <div className="flex items-center justify-between gap-2 mb-2 min-h-[20px]">
+              <span className="text-[11px] font-medium text-[#64748B]">
+                {activePoint ? activePoint.label : series.caption}
+              </span>
+              {activePoint && (
+                <span className="font-price text-xs font-bold text-[#059669] tabular-nums">
+                  Rs. {activePoint.price.toLocaleString('en-PK')}
+                  {activePoint.sublabel ? ` · ${activePoint.sublabel}` : ''}
+                </span>
+              )}
             </div>
 
-            <div className="grid grid-cols-3 gap-3 pt-1">
-              <div className="rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] p-3">
-                <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#15803D]">
-                  Low
-                </span>
-                <span className="font-price text-sm sm:text-base font-extrabold text-[#111111] tabular-nums block mt-0.5">
-                  Rs. {stats.lowest.toLocaleString('en-PK')}
-                </span>
-              </div>
-              <div className="rounded-xl bg-[#F5F5F4] border border-[#E7E5E4] p-3">
-                <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#78716C]">
-                  Average
-                </span>
-                <span className="font-price text-sm sm:text-base font-extrabold text-[#111111] tabular-nums block mt-0.5">
-                  Rs. {stats.average.toLocaleString('en-PK')}
-                </span>
-              </div>
-              <div className="rounded-xl bg-[#F5F5F4] border border-[#E7E5E4] p-3">
-                <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#78716C]">
-                  High
-                </span>
-                <span className="font-price text-sm sm:text-base font-extrabold text-[#111111] tabular-nums block mt-0.5">
-                  Rs. {stats.highest.toLocaleString('en-PK')}
-                </span>
-              </div>
+            <svg
+              viewBox={`0 0 ${svgGeometry.width} ${svgGeometry.height}`}
+              className="w-full h-24 overflow-visible"
+              role="img"
+              aria-label={`${series.mode === 'history' ? 'Historical price trend' : 'Store price spread'} for ${productName}`}
+            >
+              <defs>
+                <linearGradient id="pakprice-spark-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#059669" stopOpacity="0.14" />
+                  <stop offset="100%" stopColor="#059669" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+
+              {svgGeometry.areaPath && (
+                <path d={svgGeometry.areaPath} fill="url(#pakprice-spark-fill)" />
+              )}
+
+              {svgGeometry.linePath && (
+                <path
+                  d={svgGeometry.linePath}
+                  fill="none"
+                  stroke="#059669"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {/* End highlight dot */}
+              {endCoord && (
+                <circle
+                  cx={endCoord.x}
+                  cy={endCoord.y}
+                  r={3.5}
+                  fill="#059669"
+                  stroke="#FFFFFF"
+                  strokeWidth={1.5}
+                />
+              )}
+
+              {/* Subtle interactive hover dots */}
+              {svgGeometry.coords.map((pt, idx) => {
+                const isHovered = hoveredIdx === idx;
+                return (
+                  <g key={idx}>
+                    {isHovered && (
+                      <circle
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={4.5}
+                        fill="#059669"
+                        stroke="#FFFFFF"
+                        strokeWidth={2}
+                      />
+                    )}
+                    <circle
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={12}
+                      fill="transparent"
+                      className="cursor-pointer"
+                      onMouseEnter={() => setHoveredIdx(idx)}
+                      onMouseLeave={() => setHoveredIdx(null)}
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+
+            {/* Consistent Tabular Footer (matches Store Comparison table) */}
+            <div className="flex items-center justify-between text-xs pt-3 mt-1 border-t border-[#E2E8F0]/70 font-price tabular-nums">
+              <span className="text-[#64748B]">
+                High:{' '}
+                <strong className="font-semibold text-[#111111]">
+                  Rs. {offerStats.highest.toLocaleString('en-PK')}
+                </strong>
+              </span>
+              <span className="text-[#64748B]">
+                Avg:{' '}
+                <strong className="font-semibold text-[#111111]">
+                  Rs. {offerStats.average.toLocaleString('en-PK')}
+                </strong>
+              </span>
+              <span className="font-bold text-[#059669]">
+                Low: Rs. {offerStats.lowest.toLocaleString('en-PK')}
+              </span>
             </div>
           </div>
         </div>
-
-        <p className="text-xs text-[#78716C] border-t border-[#F1F5F9] pt-4">
-          Verified against active retail listings across Pakistan&apos;s top stores. Click any store link to verify availability before checkout.
-        </p>
       </div>
 
       {/* ── Right Column: Hairline-Divided Store Comparison Table ─ */}
@@ -181,7 +393,7 @@ export function PriceHistoryChart({
             <tbody className="divide-y divide-[#F1F5F9]">
               {activeOffers.map((offer, idx) => {
                 const isLowest = idx === 0;
-                const delta = offer.price - stats.lowest;
+                const delta = offer.price - offerStats.lowest;
                 const verifiedDate = offer.lastScrapedAt
                   ? new Date(offer.lastScrapedAt).toLocaleDateString('en-US', {
                       month: 'short',
@@ -242,6 +454,24 @@ export function PriceHistoryChart({
       </div>
     </div>
   );
+}
+
+/** Builds a smooth cubic Bezier curve through SVG coordinates without overshoot artifacts */
+function buildSmoothSvgPath(coords: Array<{ x: number; y: number }>): string {
+  if (coords.length === 0) return '';
+  if (coords.length === 1) return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+  if (coords.length === 2) {
+    return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)} L ${coords[1].x.toFixed(1)} ${coords[1].y.toFixed(1)}`;
+  }
+
+  let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p0 = coords[i];
+    const p1 = coords[i + 1];
+    const midX = (p0.x + p1.x) / 2;
+    d += ` C ${midX.toFixed(1)} ${p0.y.toFixed(1)}, ${midX.toFixed(1)} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+  }
+  return d;
 }
 
 export default PriceHistoryChart;

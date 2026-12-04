@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ProductWithRelations } from '@/types';
+import { productService } from '@/services/productService';
 import ProductImage from '@/components/products/ProductImage';
 
 interface CrossStoreCarouselProps {
@@ -12,8 +13,28 @@ interface CrossStoreCarouselProps {
 
 export default function CrossStoreCarousel({ deals }: CrossStoreCarouselProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [liveDeals, setLiveDeals] = useState<ProductWithRelations[]>(deals);
 
-  if (!deals || deals.length === 0) return null;
+  useEffect(() => {
+    if (deals && deals.length > 0) {
+      setLiveDeals(deals);
+      return;
+    }
+    let cancelled = false;
+    productService
+      .getProducts({ minStores: 2, sort: 'store_count_desc', limit: 8 })
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.data) && res.data.length > 0) {
+          setLiveDeals(res.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [deals]);
+
+  if (!liveDeals || liveDeals.length === 0) return null;
 
   const scrollBy = (direction: 'left' | 'right') => {
     if (!scrollRef.current) return;
@@ -44,7 +65,7 @@ export default function CrossStoreCarousel({ deals }: CrossStoreCarouselProps) {
         {/* Arrow controls bar */}
         <div className="flex items-center justify-between mb-4">
           <span className="text-xs font-medium text-[#78716C] font-price tabular-nums">
-            Showing {deals.length} multi-store comparisons
+            Showing {liveDeals.length} multi-store comparisons
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -71,7 +92,7 @@ export default function CrossStoreCarousel({ deals }: CrossStoreCarouselProps) {
           ref={scrollRef}
           className="flex gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory no-scrollbar pb-2"
         >
-          {deals.map((product) => {
+          {liveDeals.map((product) => {
             const storeCount = product.store_count ?? 2;
             const low = product.lowest_price ?? 0;
             const high = product.highest_price ?? low;

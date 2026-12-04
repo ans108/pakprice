@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { TrendingUp, Github, Mail } from 'lucide-react';
+import { TrendingDown, Github, Mail } from 'lucide-react';
 
 const storeLinks = [
   { label: 'PriceOye', href: '/search?store=priceoye' },
@@ -40,7 +40,7 @@ export default function Footer() {
                 PakPrice
               </span>
               <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/15">
-                <TrendingUp className="w-3 h-3" aria-hidden="true" />
+                <TrendingDown className="w-3 h-3" aria-hidden="true" />
               </span>
             </Link>
             <p className="text-sm text-[#57534E] leading-relaxed max-w-xs">

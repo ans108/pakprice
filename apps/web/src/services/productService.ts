@@ -7,6 +7,7 @@ import type {
   SearchParams,
   SearchSuggestion,
   SearchSuggestionsResponse,
+  PriceHistoryResponse,
 } from '@/types';
 
 /**
@@ -77,6 +78,24 @@ export const productService = {
   async getBrands(): Promise<Brand[]> {
     const response = await apiClient.get<{ success: true; data: Brand[] }>(
       '/api/v1/brands'
+    );
+    return response.data.data;
+  },
+
+  /**
+   * Fetch real recorded price history for a product/variant.
+   */
+  async getPriceHistory(
+    slug: string,
+    range: '7d' | '30d' | '90d' | '1y' | 'all' = '30d',
+    variantId?: string,
+    signal?: AbortSignal
+  ): Promise<PriceHistoryResponse['data']> {
+    const p = new URLSearchParams({ range });
+    if (variantId) p.set('variantId', variantId);
+    const response = await apiClient.get<PriceHistoryResponse>(
+      `/api/v1/products/${encodeURIComponent(slug)}/price-history?${p.toString()}`,
+      { signal }
     );
     return response.data.data;
   },

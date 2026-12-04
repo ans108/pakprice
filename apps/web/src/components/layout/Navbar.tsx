@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, X, TrendingUp } from 'lucide-react';
+import { Menu, X, TrendingDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/utils/cn';
 import { useAuth } from '@/contexts/AuthContext';
@@ -45,7 +45,7 @@ export default function Navbar() {
             PakPrice
           </span>
           <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/15 group-hover:scale-105 transition-transform">
-            <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+            <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />
           </span>
         </Link>
 
