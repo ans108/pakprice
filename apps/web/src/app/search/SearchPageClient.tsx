@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Search, PackageSearch, AlertCircle, Sparkles, Loader2, X } from 'lucide-react';
 import type { ProductWithRelations, Category, Brand, Pagination, SearchSortOption } from '@/types';
 import { productService } from '@/services/productService';
+import { recordRecentQuery } from '@/lib/recentActivity';
 import ProductCard from '@/components/products/ProductCard';
 import FilterSidebar from '@/components/search/FilterSidebar';
 import SortSelect from '@/components/search/SortSelect';
@@ -134,10 +135,11 @@ export default function SearchPageClient({
         setProducts(result.data);
         setPagination(result.pagination);
 
-        // Save search history if there's a non-empty query, on page 1, deduplicated
+        // Save recent local activity & search history once a non-empty search query settles on page 1
         const normalizedQ = q.trim().replace(/\s+/g, ' ');
         if (normalizedQ && page === 1 && lastRecordedQueryRef.current !== normalizedQ) {
           lastRecordedQueryRef.current = normalizedQ;
+          recordRecentQuery(normalizedQ);
           import('@/lib/axios').then(({ default: apiClient }) => {
             apiClient
               .post('/api/v1/search-history', {

@@ -18,6 +18,7 @@ import {
   Check,
 } from 'lucide-react';
 import type { ProductVariantWithPrices, ProductWithRelations } from '@/types';
+import { recordRecentProduct } from '@/lib/recentActivity';
 import ProductImage from '@/components/products/ProductImage';
 import VariantSelector from '@/components/products/VariantSelector';
 import { StoreOfferMatrix } from '@/components/products/StoreOfferMatrix';
@@ -45,6 +46,15 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
   const [copied, setCopied] = useState(false);
 
   const selected = variants.find((v) => v.id === selectedId) ?? variants[0] ?? null;
+
+  React.useEffect(() => {
+    recordRecentProduct({
+      slug: product.slug,
+      name: product.name,
+      categorySlug: product.category?.slug,
+      brandName: product.brand?.name,
+    });
+  }, [product.slug, product.name, product.category?.slug, product.brand?.name]);
 
   const handleShare = async () => {
     const url = typeof window !== 'undefined' ? window.location.href : '';

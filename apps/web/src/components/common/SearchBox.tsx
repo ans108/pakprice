@@ -6,6 +6,7 @@ import { Search, Loader2, ArrowRight, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { productService } from '@/services/productService';
+import { recordRecentQuery } from '@/lib/recentActivity';
 import type { SearchSuggestion } from '@/types';
 import { cn } from '@/utils/cn';
 import ProductImage from '@/components/products/ProductImage';
@@ -110,6 +111,7 @@ export default function SearchBox({
   const navigateToSearch = (term: string) => {
     const q = term.trim();
     if (!q) return;
+    recordRecentQuery(q);
     setIsOpen(false);
     router.push(`/search?q=${encodeURIComponent(q)}`);
   };
