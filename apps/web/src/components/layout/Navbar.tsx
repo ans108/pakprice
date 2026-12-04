@@ -2,8 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useTheme } from 'next-themes';
-import { Sun, Moon, Menu, X, TrendingDown } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { Menu, X, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/utils/cn';
 import { useAuth } from '@/contexts/AuthContext';
@@ -12,118 +12,90 @@ import { UserMenu } from '@/components/auth/UserMenu';
 const navLinks = [
   { href: '/', label: 'Home' },
   { href: '/search', label: 'Search' },
-  { href: '/#stores', label: 'Stores' },
+  { href: '/stores', label: 'Stores' },
   { href: '/coupons', label: 'Coupons' },
   { href: '/bank-offers', label: 'Bank Offers' },
   { href: '/about', label: 'About' },
 ];
 
 export default function Navbar() {
-  const { theme, setTheme } = useTheme();
+  const pathname = usePathname();
   const { user } = useAuth();
   const [mounted, setMounted] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
     setMounted(true);
-    const handleScroll = () => setScrolled(window.scrollY > 20);
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  const isRouteActive = (href: string) => {
+    if (href === '/') return pathname === '/';
+    return pathname === href || pathname?.startsWith(`${href}/`);
+  };
+
   return (
-    <header
-      className={cn(
-        'fixed top-0 inset-x-0 z-50 transition-all duration-300',
-        scrolled
-          ? 'bg-background/95 backdrop-blur-md shadow-sm border-b border-border'
-          : 'bg-transparent'
-      )}
-    >
+    <header className="fixed top-0 inset-x-0 z-50 bg-white/95 backdrop-blur-md border-b border-[#F1F5F9]">
       <nav
         className="container-section flex items-center justify-between h-16"
         aria-label="Main navigation"
       >
-        {/* Logo */}
-        <Link href="/" className="flex items-center gap-2 group" aria-label="PakPrice home">
-          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary text-primary-foreground shadow-sm group-hover:scale-105 transition-transform">
-            <TrendingDown className="w-4 h-4" aria-hidden="true" />
-          </div>
-          <span className="text-xl font-bold tracking-tight">
-            <span className="text-primary">Pak</span>
-            <span className="text-foreground">Price</span>
+        {/* Wordmark */}
+        <Link href="/" className="flex items-center gap-2 group shrink-0" aria-label="PakPrice home">
+          <span className="font-display text-[22px] font-extrabold tracking-tight text-[#111111]">
+            PakPrice
+          </span>
+          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/15 group-hover:scale-105 transition-transform">
+            <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
           </span>
         </Link>
 
-        {/* Desktop nav links */}
-        <div className="hidden md:flex items-center gap-1">
-          {navLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className={cn(
-                'px-4 py-2 rounded-md text-sm font-medium transition-colors',
-                'text-muted-foreground hover:text-foreground hover:bg-accent'
-              )}
-            >
-              {link.label}
-            </Link>
-          ))}
+        {/* Centered floating pill navigation */}
+        <div className="hidden md:flex items-center gap-0.5 rounded-full bg-[#F5F5F4] p-1 border border-[#E7E5E4]/70">
+          {navLinks.map((link) => {
+            const active = isRouteActive(link.href);
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                className={cn(
+                  'px-4 py-1.5 rounded-full text-sm font-medium transition-all whitespace-nowrap',
+                  active
+                    ? 'bg-[#111111] text-white'
+                    : 'text-[#57534E] hover:text-[#111111] hover:bg-white/70'
+                )}
+              >
+                {link.label}
+              </Link>
+            );
+          })}
         </div>
 
-        {/* Desktop actions */}
-        <div className="hidden md:flex items-center gap-2">
-          {/* Theme toggle */}
-          {mounted && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              id="theme-toggle"
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Moon className="h-4 w-4" aria-hidden="true" />
-              )}
-            </Button>
-          )}
-
-          {/* Auth Actions */}
+        {/* Desktop auth actions (zero theme toggle) */}
+        <div className="hidden md:flex items-center gap-2 shrink-0 min-w-[144px] justify-end">
           {mounted && user ? (
             <UserMenu />
           ) : (
             mounted && (
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="sm" asChild>
-                  <Link href="/login">Log in</Link>
-                </Button>
-                <Button size="sm" className="shadow-sm" asChild>
-                  <Link href="/signup">Sign up</Link>
-                </Button>
+              <div className="flex items-center gap-1.5">
+                <Link
+                  href="/login"
+                  className="px-3.5 py-2 rounded-full text-sm font-medium text-[#57534E] hover:text-[#111111] hover:bg-[#F5F5F4] transition-colors"
+                >
+                  Log in
+                </Link>
+                <Link
+                  href="/signup"
+                  className="px-4 py-2 rounded-full text-sm font-medium bg-[#111111] text-white hover:bg-[#27272A] transition-colors"
+                >
+                  Sign up
+                </Link>
               </div>
             )
           )}
         </div>
 
         {/* Mobile menu toggle */}
-        <div className="flex md:hidden items-center gap-2">
-          {mounted && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              aria-label="Toggle theme"
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Moon className="h-4 w-4" aria-hidden="true" />
-              )}
-            </Button>
-          )}
+        <div className="flex md:hidden items-center">
           <Button
             variant="ghost"
             size="icon"
@@ -131,6 +103,7 @@ export default function Navbar() {
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={mobileOpen}
             id="mobile-menu-toggle"
+            className="rounded-full text-[#111111] hover:bg-[#F5F5F4]"
           >
             {mobileOpen ? (
               <X className="h-5 w-5" aria-hidden="true" />
@@ -141,45 +114,51 @@ export default function Navbar() {
         </div>
       </nav>
 
-      {/* Mobile dropdown */}
+      {/* Mobile drawer */}
       {mobileOpen && (
         <div
-          className="md:hidden bg-background/98 backdrop-blur-md border-b border-border animate-fade-in"
+          className="md:hidden bg-white border-b border-[#E7E5E4] animate-fade-in"
           id="mobile-menu"
         >
           <div className="container-section py-4 flex flex-col gap-1">
-            {navLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className="px-4 py-3 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-                onClick={() => setMobileOpen(false)}
-              >
-                {link.label}
-              </Link>
-            ))}
-            <div className="pt-2 mt-2 border-t border-border flex flex-col gap-2">
+            {navLinks.map((link) => {
+              const active = isRouteActive(link.href);
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  className={cn(
+                    'px-4 py-2.5 rounded-xl text-sm font-medium transition-colors',
+                    active
+                      ? 'bg-[#111111] text-white'
+                      : 'text-[#57534E] hover:text-[#111111] hover:bg-[#F5F5F4]'
+                  )}
+                  onClick={() => setMobileOpen(false)}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
+            <div className="pt-3 mt-2 border-t border-[#E7E5E4] flex flex-col gap-2">
               {user ? (
-                <>
-                  <Button variant="outline" className="w-full justify-start" asChild>
-                    <Link href="/account" onClick={() => setMobileOpen(false)}>
-                      Account Dashboard
-                    </Link>
-                  </Button>
-                </>
+                <Button variant="outline" className="w-full justify-center rounded-full" asChild>
+                  <Link href="/account" onClick={() => setMobileOpen(false)}>
+                    Account Dashboard
+                  </Link>
+                </Button>
               ) : (
-                <>
-                  <Button variant="outline" className="w-full justify-start" asChild>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button variant="outline" className="w-full rounded-full" asChild>
                     <Link href="/login" onClick={() => setMobileOpen(false)}>
                       Log in
                     </Link>
                   </Button>
-                  <Button className="w-full justify-start" asChild>
+                  <Button className="w-full rounded-full" asChild>
                     <Link href="/signup" onClick={() => setMobileOpen(false)}>
                       Sign up
                     </Link>
                   </Button>
-                </>
+                </div>
               )}
             </div>
           </div>

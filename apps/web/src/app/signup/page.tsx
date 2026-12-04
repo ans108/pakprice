@@ -59,12 +59,12 @@ export default function SignupPage() {
   if (success) {
     return (
       <div className="container-section py-20 flex items-center justify-center min-h-[70vh]">
-        <div className="w-full max-w-md bg-card p-8 rounded-2xl border border-border shadow-sm text-center">
-          <h1 className="text-2xl font-bold text-foreground mb-4">Check your email</h1>
-          <p className="text-sm text-muted-foreground mb-6">
-            We sent a verification link to {email}. Please verify your email to continue.
+        <div className="w-full max-w-md bg-white p-8 rounded-2xl border border-[#E7E5E4] text-center">
+          <h1 className="font-display text-2xl font-extrabold text-[#111111] mb-4">Check your email</h1>
+          <p className="text-sm text-[#57534E] mb-6">
+            We sent a verification link to <span className="font-medium text-[#111111]">{email}</span>. Please verify your email to continue.
           </p>
-          <Button onClick={() => router.push('/login')} className="w-full" variant="outline">
+          <Button onClick={() => router.push('/login')} className="w-full rounded-full" variant="outline">
             Return to Login
           </Button>
         </div>
@@ -74,19 +74,19 @@ export default function SignupPage() {
 
   return (
     <div className="container-section py-20 flex items-center justify-center min-h-[70vh]">
-      <div className="w-full max-w-md bg-card p-8 rounded-2xl border border-border shadow-sm">
-        <h1 className="text-2xl font-bold text-foreground mb-2">Create Account</h1>
-        <p className="text-sm text-muted-foreground mb-6">Join PakPrice to track prices and save</p>
+      <div className="w-full max-w-md bg-white p-8 rounded-2xl border border-[#E7E5E4]">
+        <h1 className="font-display text-2xl font-extrabold text-[#111111] mb-2">Create Account</h1>
+        <p className="text-sm text-[#57534E] mb-6">Join PakPrice to track prices and save</p>
 
         {error && (
-          <div className="p-3 mb-4 text-sm text-red-600 bg-red-50 rounded-lg border border-red-200">
+          <div className="p-3 mb-4 text-sm text-rose-600 bg-rose-50 rounded-xl border border-rose-200">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSignup} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-foreground mb-1" htmlFor="name">
+            <label className="block text-sm font-medium text-[#111111] mb-1.5" htmlFor="name">
               Name (Optional)
             </label>
             <input
@@ -94,13 +94,13 @@ export default function SignupPage() {
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
-              placeholder="John Doe"
+              className="w-full px-3.5 py-2.5 bg-white border border-[#E7E5E4] rounded-xl text-sm text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all"
+              placeholder="Ali Ahmed"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-foreground mb-1" htmlFor="email">
+            <label className="block text-sm font-medium text-[#111111] mb-1.5" htmlFor="email">
               Email Address
             </label>
             <input
@@ -109,13 +109,13 @@ export default function SignupPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
+              className="w-full px-3.5 py-2.5 bg-white border border-[#E7E5E4] rounded-xl text-sm text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all"
               placeholder="you@example.com"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-foreground mb-1" htmlFor="password">
+            <label className="block text-sm font-medium text-[#111111] mb-1.5" htmlFor="password">
               Password
             </label>
             <input
@@ -125,19 +125,19 @@ export default function SignupPage() {
               minLength={6}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
+              className="w-full px-3.5 py-2.5 bg-white border border-[#E7E5E4] rounded-xl text-sm text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all"
             />
-            <p className="text-xs text-muted-foreground mt-1">Must be at least 6 characters</p>
+            <p className="text-xs text-[#78716C] mt-1">Must be at least 6 characters</p>
           </div>
 
-          <Button type="submit" className="w-full" disabled={loading}>
+          <Button type="submit" className="w-full rounded-full" disabled={loading}>
             {loading ? 'Creating account...' : 'Sign Up'}
           </Button>
         </form>
 
-        <div className="mt-6 text-center text-sm text-muted-foreground">
+        <div className="mt-6 text-center text-sm text-[#57534E]">
           Already have an account?{' '}
-          <Link href={`/login?redirect=${encodeURIComponent(redirectUrl)}`} className="text-primary hover:underline font-medium">
+          <Link href={`/login?redirect=${encodeURIComponent(redirectUrl)}`} className="text-[#111111] hover:underline font-semibold">
             Sign in
           </Link>
         </div>

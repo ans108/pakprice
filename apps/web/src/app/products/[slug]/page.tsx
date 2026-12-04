@@ -147,17 +147,17 @@ export default async function ProductPage({ params }: ProductPageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <div className="container-section py-8">
+      <div className="container-section py-8 lg:py-12">
       {/* ── Breadcrumb ──────────────────────────────────────── */}
       <nav
-        className="flex items-center gap-1 text-xs text-muted-foreground mb-6"
+        className="flex items-center gap-1.5 text-xs text-[#78716C] mb-7"
         aria-label="Breadcrumb"
       >
-        <Link href="/" className="hover:text-foreground transition-colors">
+        <Link href="/" className="hover:text-[#111111] transition-colors">
           Home
         </Link>
         <ChevronRight className="w-3 h-3" aria-hidden="true" />
-        <Link href="/search" className="hover:text-foreground transition-colors">
+        <Link href="/search" className="hover:text-[#111111] transition-colors">
           Products
         </Link>
         {product.category && (
@@ -165,14 +165,14 @@ export default async function ProductPage({ params }: ProductPageProps) {
             <ChevronRight className="w-3 h-3" aria-hidden="true" />
             <Link
               href={`/search?category=${product.category.slug}`}
-              className="hover:text-foreground transition-colors"
+              className="hover:text-[#111111] transition-colors"
             >
               {product.category.name}
             </Link>
           </>
         )}
         <ChevronRight className="w-3 h-3" aria-hidden="true" />
-        <span className="text-foreground truncate max-w-[200px]" aria-current="page">
+        <span className="text-[#111111] font-medium truncate max-w-[220px]" aria-current="page">
           {product.name}
         </span>
       </nav>
@@ -182,44 +182,44 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
       {/* ── Similar & Recommended Products Section ────────── */}
       {similarProducts.length > 0 && (
-        <section className="mt-16 pt-10 border-t border-border" aria-label="Similar Products">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+        <section className="mt-16 pt-10 border-t border-[#E7E5E4]" aria-label="Similar Products">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
             <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold mb-2">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F0FDF4] border border-[#16A34A]/20 text-[#16A34A] text-xs font-semibold mb-2.5">
                 <Sparkles className="w-3.5 h-3.5" />
                 Recommended Matches
               </div>
-              <h2 className="text-xl sm:text-2xl font-bold text-foreground">
-                Similar {product.category?.name || 'Products'} You May Like
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight">
+                Similar {product.category?.name || 'Products'}
               </h2>
-              <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-                Top multi-store deals and popular alternatives in {product.category?.name || 'this category'}
+              <p className="text-sm text-[#57534E] mt-1">
+                Verified alternatives and multi-store listings in {product.category?.name || 'this category'}
               </p>
             </div>
 
-            <div className="flex items-center gap-3 text-xs font-semibold shrink-0">
+            <div className="flex items-center gap-4 text-xs font-semibold shrink-0">
               {product.category && (
                 <Link
                   href={`/search?category=${product.category.slug}`}
-                  className="text-primary hover:underline flex items-center gap-1"
+                  className="text-[#111111] hover:underline flex items-center gap-1"
                 >
                   View all {product.category.name}
-                  <ArrowRight className="w-3 h-3" />
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               )}
               {product.brand && (
                 <Link
                   href={`/search?brand=${product.brand.slug}`}
-                  className="text-muted-foreground hover:text-foreground flex items-center gap-1"
+                  className="text-[#57534E] hover:text-[#111111] flex items-center gap-1"
                 >
                   More from {product.brand.name}
-                  <ArrowRight className="w-3 h-3" />
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               )}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
             {similarProducts.map((item) => (
               <ProductCard
                 key={item.id}
@@ -233,12 +233,12 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
       {/* ── Brand Explore Fallback ─────────────────────────── */}
       {product.brand && similarProducts.length === 0 && (
-        <div className="mt-12 pt-8 border-t border-border">
-          <p className="text-sm text-muted-foreground">
+        <div className="mt-12 pt-8 border-t border-[#E7E5E4]">
+          <p className="text-sm text-[#57534E]">
             Browse more{' '}
             <Link
               href={`/search?brand=${product.brand.slug}`}
-              className="text-primary hover:underline font-medium"
+              className="text-[#111111] hover:underline font-semibold"
             >
               {product.brand.name}
             </Link>{' '}

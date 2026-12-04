@@ -18,7 +18,7 @@ function StoreInitials({ name }: { name: string }) {
     .join('');
 
   return (
-    <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold text-sm flex-shrink-0">
+    <div className="w-11 h-11 rounded-xl bg-[#F5F5F4] text-[#111111] flex items-center justify-center font-display font-bold text-sm flex-shrink-0 border border-[#E7E5E4]">
       {initials}
     </div>
   );
@@ -36,8 +36,8 @@ export default function StoreCard({ store, className }: StoreCardProps) {
       target="_blank"
       rel="noopener noreferrer"
       className={cn(
-        'group flex items-center gap-4 p-4 rounded-xl border border-border bg-card',
-        'hover:border-primary/40 hover:shadow-md hover:shadow-primary/5',
+        'group flex items-center gap-4 p-4 rounded-2xl border border-[#E7E5E4] bg-white',
+        'hover:border-[#111111]/40 hover:shadow-[0_8px_24px_-8px_rgba(17,17,17,0.1)]',
         'transition-all duration-200 cursor-pointer',
         className
       )}
@@ -48,15 +48,15 @@ export default function StoreCard({ store, className }: StoreCardProps) {
 
       {/* Store info */}
       <div className="flex-1 min-w-0">
-        <p className="font-semibold text-sm text-foreground truncate">{store.name}</p>
-        <p className="text-xs text-muted-foreground truncate mt-0.5">
+        <p className="font-semibold text-sm text-[#111111] truncate">{store.name}</p>
+        <p className="text-xs text-[#78716C] truncate mt-0.5">
           {store.base_url.replace(/^https?:\/\//, '')}
         </p>
       </div>
 
       {/* External link indicator */}
       <ExternalLink
-        className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary transition-colors flex-shrink-0"
+        className="w-4 h-4 text-[#78716C] group-hover:text-[#111111] transition-colors flex-shrink-0"
         aria-hidden="true"
       />
     </a>

@@ -33,21 +33,21 @@ export default function AccountPage() {
 
   return (
     <AuthGuard>
-      <div className="container-section py-8 sm:py-12">
-        <h1 className="text-3xl font-bold text-foreground mb-8">My Account</h1>
+      <div className="container-section py-10 lg:py-14">
+        <h1 className="font-display text-3xl font-extrabold text-[#111111] tracking-tight mb-8">My Account</h1>
 
         <div className="w-full flex flex-col md:flex-row gap-8">
           {/* Sidebar */}
-          <div className="flex flex-col h-auto bg-transparent items-start w-full md:w-64 shrink-0 space-y-1">
+          <div className="flex flex-col h-auto bg-transparent items-start w-full md:w-60 shrink-0 space-y-1">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => handleTabChange(tab.id)}
                 className={cn(
-                  'w-full justify-start text-left px-4 py-3 rounded-md text-sm font-medium transition-colors',
+                  'w-full justify-start text-left px-4 py-2.5 rounded-full text-sm font-medium transition-colors',
                   activeTab === tab.id
-                    ? 'bg-primary/10 text-primary'
-                    : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                    ? 'bg-[#111111] text-white'
+                    : 'text-[#57534E] hover:bg-[#F5F5F4] hover:text-[#111111]'
                 )}
               >
                 {tab.label}

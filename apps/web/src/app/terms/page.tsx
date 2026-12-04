@@ -10,12 +10,12 @@ export const metadata: Metadata = {
 export default function TermsPage() {
   const lastUpdated = 'September 2026';
   return (
-    <div className="pt-24 pb-16">
+    <div className="py-12 lg:py-16">
       <div className="container-section max-w-3xl">
-        <h1 className="text-4xl font-extrabold tracking-tight mb-3">Terms of Service</h1>
-        <p className="text-sm text-muted-foreground mb-10">Last updated: {lastUpdated}</p>
+        <h1 className="font-display text-4xl font-extrabold text-[#111111] tracking-tight mb-3">Terms of Service</h1>
+        <p className="text-sm text-[#78716C] mb-10">Last updated: {lastUpdated}</p>
 
-        <div className="space-y-8 text-muted-foreground leading-relaxed">
+        <div className="space-y-8 text-[#57534E] leading-relaxed">
           <section aria-labelledby="terms-acceptance">
             <h2 id="terms-acceptance" className="text-xl font-bold text-foreground mb-3">
               1. Acceptance of Terms

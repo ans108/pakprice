@@ -115,18 +115,18 @@ export function StoreOfferMatrix({
     <div className="flex flex-col gap-6">
       {/* ── Active Offers Section ──────────────────────────────── */}
       <div data-testid="available-offers-section">
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center justify-between gap-2 mb-3.5">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-foreground">Available Offers</h2>
-            <span className="text-xs text-muted-foreground font-normal">
+            <h2 className="font-display text-sm font-bold text-[#111111]">Available Offers</h2>
+            <span className="text-xs text-[#78716C] font-price tabular-nums">
               ({totalOffersCount} {totalOffersCount === 1 ? 'store offer' : 'store offers'})
             </span>
           </div>
 
           {verifiedCount >= 2 && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F0FDF4] border border-[#16A34A]/20 text-[#16A34A] text-[11px] font-semibold tabular-nums">
               <CheckCircle2 className="w-3 h-3" />
-              Multi-store verified · {verifiedCount} stores
+              Multi-store verified &middot; {verifiedCount} stores
             </span>
           )}
         </div>
@@ -160,9 +160,9 @@ export function StoreOfferMatrix({
             })}
           </div>
         ) : (
-          <div className="rounded-xl border border-dashed border-border bg-muted/20 p-5 text-center">
-            <p className="font-semibold text-foreground text-sm">Currently unavailable</p>
-            <p className="text-xs text-muted-foreground mt-1">
+          <div className="rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/50 p-6 text-center">
+            <p className="font-semibold text-[#111111] text-sm">Currently unavailable</p>
+            <p className="text-xs text-[#57534E] mt-1">
               We couldn&apos;t find any active offers for this configuration across verified stores.
             </p>
           </div>
@@ -170,20 +170,19 @@ export function StoreOfferMatrix({
       </div>
 
       {/* ── 5 Core Monitored Stores Coverage Bar ───────────────────── */}
-      <div className="rounded-2xl border border-border bg-card/60 p-4">
-        <div className="flex items-center justify-between pb-3 border-b border-border/60 mb-3">
+      <div className="rounded-2xl border border-[#E7E5E4] bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-[#F5F5F4] mb-4">
           <div className="flex items-center gap-2">
-            <Store className="w-4 h-4 text-primary" />
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground">
+            <Store className="w-4 h-4 text-[#111111]" />
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#111111]">
               5 Core Stores Coverage Status
             </h3>
           </div>
-          <span className="text-[11px] text-muted-foreground font-semibold">
-            {verifiedCount} Direct {verifiedCount === 1 ? 'Price' : 'Prices'} · {CONFIGURED_STORES.length - verifiedCount} Monitored / Manual
+          <span className="text-[11px] text-[#78716C] font-semibold font-price tabular-nums">
+            {verifiedCount} Direct {verifiedCount === 1 ? 'Price' : 'Prices'} &middot; {CONFIGURED_STORES.length - verifiedCount} Monitored / Manual
           </span>
         </div>
 
-        {/* 2-Column Spacious Grid — Zero Name Truncation */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {storeStatuses.map(({ store, status, subtext, priceRow, searchUrl }) => {
             const isVerified = status === 'verified';
@@ -198,37 +197,33 @@ export function StoreOfferMatrix({
                 rel="noopener noreferrer nofollow"
                 title={hasDirectOffer ? `View offer on ${store.name}` : `Check live search on ${store.name}`}
                 className={cn(
-                  'group flex items-center justify-between p-3 rounded-xl border transition-all text-xs cursor-pointer',
+                  'group flex items-center justify-between p-3.5 rounded-xl border transition-all text-xs cursor-pointer',
                   isVerified
-                    ? 'border-emerald-500/30 bg-emerald-500/5 hover:border-emerald-500/60 hover:bg-emerald-500/10'
+                    ? 'border-[#16A34A]/35 bg-[#F0FDF4]/45 hover:border-[#16A34A]/70'
                     : isStale
-                      ? 'border-amber-500/30 bg-amber-500/5 hover:border-amber-500/50 hover:bg-amber-500/10'
-                      : 'border-border/50 bg-background/50 hover:border-primary/40 hover:bg-muted/20 text-muted-foreground'
+                      ? 'border-[#D97706]/35 bg-[#FEF3C7]/45 hover:border-[#D97706]/70'
+                      : 'border-[#E7E5E4] bg-[#F5F5F4]/40 hover:border-[#111111]/40 text-[#57534E]'
                 )}
               >
-                {/* Store Name & Logo Badge */}
                 <div className="flex items-center gap-2.5 min-w-0 flex-1 pr-2">
                   <div
                     className={cn(
-                      'w-7 h-7 rounded-lg flex items-center justify-center text-[10px] font-bold shrink-0 uppercase tracking-tight',
+                      'w-8 h-8 rounded-lg flex items-center justify-center text-[10px] font-display font-bold shrink-0 uppercase tracking-tight border',
                       isVerified
-                        ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400'
+                        ? 'bg-[#F0FDF4] border-[#16A34A]/20 text-[#16A34A]'
                         : isStale
-                          ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400'
-                          : 'bg-muted text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary transition-colors'
+                          ? 'bg-[#FEF3C7] border-[#D97706]/25 text-[#D97706]'
+                          : 'bg-white border-[#E7E5E4] text-[#57534E] group-hover:text-[#111111]'
                     )}
                   >
                     {store.name.slice(0, 2)}
                   </div>
                   <div className="flex flex-col min-w-0">
-                    <span className={cn(
-                      'font-semibold text-xs truncate',
-                      isVerified ? 'text-foreground font-bold' : 'text-foreground/90 group-hover:text-primary transition-colors'
-                    )}>
+                    <span className="font-semibold text-xs truncate text-[#111111]">
                       {store.name}
                     </span>
                     <span
-                      className="text-[10px] text-muted-foreground/80 truncate"
+                      className="text-[11px] text-[#78716C] truncate"
                       title={hasDirectOffer ? 'Direct in-stock offer' : subtext}
                     >
                       {hasDirectOffer ? 'Direct in-stock offer' : subtext}
@@ -236,24 +231,25 @@ export function StoreOfferMatrix({
                   </div>
                 </div>
 
-                {/* Right Badge / Action */}
                 <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap ml-2">
                   {hasDirectOffer ? (
                     <div className="text-right">
-                      <span className={cn(
-                        'font-bold text-xs block leading-tight',
-                        isVerified ? 'text-emerald-600 dark:text-emerald-400 font-extrabold' : 'text-amber-600'
-                      )}>
-                        Rs. {priceRow.price.toLocaleString()}
+                      <span
+                        className={cn(
+                          'font-price font-extrabold text-xs block leading-tight tabular-nums',
+                          isVerified ? 'text-[#16A34A]' : 'text-[#D97706]'
+                        )}
+                      >
+                        Rs. {priceRow.price.toLocaleString('en-PK')}
                       </span>
-                      <span className="text-[9px] text-muted-foreground font-medium flex items-center justify-end gap-0.5">
+                      <span className="text-[10px] text-[#78716C] font-medium flex items-center justify-end gap-0.5">
                         Verified Offer
-                        <ExternalLink className="w-2.5 h-2.5 text-muted-foreground/60 group-hover:text-primary transition-colors" />
+                        <ExternalLink className="w-2.5 h-2.5 text-[#78716C] group-hover:text-[#111111] transition-colors" />
                       </span>
                     </div>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-muted/50 group-hover:bg-muted text-[11px] font-medium text-muted-foreground group-hover:text-foreground border border-border/40 transition-all shrink-0 whitespace-nowrap">
-                      Manual Search ↗
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white text-[11px] font-medium text-[#57534E] group-hover:text-[#111111] border border-[#E7E5E4] transition-all shrink-0 whitespace-nowrap">
+                      Manual Search &#8599;
                     </span>
                   )}
                 </div>

@@ -246,19 +246,19 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
         <div className="lg:col-span-5 flex flex-col gap-6">
           {/* Main Product Image Card */}
           <div className="flex flex-col gap-3">
-            <div className="relative w-full aspect-square rounded-2xl border border-border overflow-hidden bg-muted/30 shadow-xs">
+            <div className="relative w-full aspect-square rounded-2xl border border-[#E7E5E4] overflow-hidden bg-[#F5F5F4] p-6">
               <ProductImage
                 product={{ ...product, image_url: currentDisplayUrl }}
                 variant={selected ? { ...selected, image_url: currentDisplayUrl } : null}
                 fill
                 priority
-                className="rounded-2xl"
+                className="object-contain p-4 mix-blend-multiply"
               />
             </div>
 
             {/* Interactive Thumbnail Gallery Strip */}
             {galleryImages.length > 0 && (
-              <div className="flex items-center gap-2 overflow-x-auto py-1 px-0.5 scrollbar-thin">
+              <div className="flex items-center gap-2 overflow-x-auto py-1 px-0.5 no-scrollbar">
                 {galleryImages.map((imgUrl, idx) => {
                   const isSelected = currentDisplayUrl === imgUrl;
                   return (
@@ -267,10 +267,10 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                       type="button"
                       onClick={() => setActiveImageUrl(imgUrl)}
                       className={cn(
-                        'relative w-14 h-14 rounded-xl border bg-card overflow-hidden shrink-0 transition-all p-1 flex items-center justify-center cursor-pointer',
+                        'relative w-14 h-14 rounded-xl border bg-[#F5F5F4] overflow-hidden shrink-0 transition-all p-1.5 flex items-center justify-center cursor-pointer',
                         isSelected
-                          ? 'border-primary ring-2 ring-primary/30 scale-105 shadow-xs'
-                          : 'border-border hover:border-primary/50 opacity-70 hover:opacity-100'
+                          ? 'border-[#111111] ring-2 ring-[#111111]/15'
+                          : 'border-[#E7E5E4] hover:border-[#111111]/40 opacity-75 hover:opacity-100'
                       )}
                       title={`View image ${idx + 1}`}
                       aria-label={`Thumbnail image ${idx + 1}`}
@@ -278,7 +278,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                       <img
                         src={imgUrl}
                         alt={`${product.name} thumbnail ${idx + 1}`}
-                        className="w-full h-full object-contain"
+                        className="w-full h-full object-contain mix-blend-multiply"
                         loading="lazy"
                       />
                     </button>
@@ -288,16 +288,16 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
             )}
           </div>
 
-          {/* Specifications Card (Balanced in Left Column) */}
+          {/* Specifications Card */}
           {selected && (
-            <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
-              <div className="flex items-center justify-between pb-3 border-b border-border/60 mb-3.5">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-primary" />
+            <div className="rounded-2xl border border-[#E7E5E4] bg-white p-5">
+              <div className="flex items-center justify-between pb-3 border-b border-[#F5F5F4] mb-3.5">
+                <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-[#111111]" />
                   Product Specifications
                 </h2>
                 {product.category && (
-                  <span className="text-xs text-muted-foreground font-medium">
+                  <span className="text-xs text-[#78716C] font-medium">
                     {product.category.name}
                   </span>
                 )}
@@ -336,14 +336,14 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
 
           {/* Quick Deal Summary Box */}
           {selected && (lowestPrice || lowestStalePrice) && (
-            <div className="rounded-2xl border border-border bg-muted/20 p-4 space-y-3 shadow-xs">
-              <div className="flex items-center justify-between pb-2 border-b border-border/60">
-                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                  <TrendingDown className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <div className="rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/60 p-5 space-y-3">
+              <div className="flex items-center justify-between pb-2.5 border-b border-[#E7E5E4]">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] flex items-center gap-1.5">
+                  <TrendingDown className="w-3.5 h-3.5 text-[#16A34A]" />
                   Market Deal Summary
                 </span>
                 {dealSavings.pct > 0 && (
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/15 tabular-nums">
                     Save {dealSavings.pct}%
                   </span>
                 )}
@@ -351,24 +351,24 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
 
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
-                  <span className="text-muted-foreground block text-[11px]">Best Verified</span>
-                  <span className="font-extrabold text-foreground text-sm sm:text-base">
-                    Rs. {(lowestPrice || lowestStalePrice)?.toLocaleString()}
+                  <span className="text-[#78716C] block text-[11px]">Best Verified</span>
+                  <span className="font-price font-extrabold text-[#111111] text-sm sm:text-base tabular-nums">
+                    Rs. {(lowestPrice || lowestStalePrice)?.toLocaleString('en-PK')}
                   </span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground block text-[11px]">Highest / Retail MRP</span>
-                  <span className="font-extrabold text-foreground text-sm sm:text-base">
-                    Rs. {dealSavings.highest.toLocaleString()}
+                  <span className="text-[#78716C] block text-[11px]">Highest / Retail MRP</span>
+                  <span className="font-price font-extrabold text-[#111111] text-sm sm:text-base tabular-nums">
+                    Rs. {dealSavings.highest.toLocaleString('en-PK')}
                   </span>
                 </div>
               </div>
 
               {dealSavings.savingsRs > 0 && (
-                <div className="pt-2 border-t border-border/50 flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Max Potential Savings:</span>
-                  <span className="font-extrabold text-emerald-600 dark:text-emerald-400">
-                    Rs. {dealSavings.savingsRs.toLocaleString()}
+                <div className="pt-2.5 border-t border-[#E7E5E4] flex items-center justify-between text-xs">
+                  <span className="text-[#57534E]">Max Potential Savings</span>
+                  <span className="font-price font-extrabold text-[#16A34A] tabular-nums">
+                    Rs. {dealSavings.savingsRs.toLocaleString('en-PK')}
                   </span>
                 </div>
               )}
@@ -381,12 +381,12 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
           {/* Brand + Category */}
           <div className="flex flex-wrap items-center gap-2">
             {product.brand && (
-              <span className="text-xs sm:text-sm font-semibold text-primary uppercase tracking-wide">
+              <span className="text-xs font-semibold text-[#78716C] uppercase tracking-wider">
                 {product.brand.name}
               </span>
             )}
             {product.category && (
-              <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-border bg-muted text-xs text-muted-foreground">
+              <span className="flex items-center gap-1 px-3 py-0.5 rounded-full border border-[#E7E5E4] bg-[#F5F5F4] text-xs font-medium text-[#57534E]">
                 <Tag className="w-3 h-3" aria-hidden="true" />
                 {product.category.name}
               </span>
@@ -394,21 +394,21 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
           </div>
 
           {/* Product Name & Actions */}
-          <div className="flex items-start justify-between gap-4">
-            <h1 className="text-2xl sm:text-3xl font-bold text-foreground leading-tight">
+          <div className="flex flex-wrap sm:flex-nowrap items-start justify-between gap-4">
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight leading-tight">
               {product.name}
             </h1>
             <div className="flex items-center gap-2 shrink-0">
-              <CompareButton product={product} variant="labeled" className="h-9 rounded-xl border border-border" />
+              <CompareButton product={product} variant="labeled" className="h-9" />
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setAlertModalOpen(true)}
-                className="gap-1.5 text-xs font-semibold h-9 rounded-xl border-border hover:border-primary/50"
+                className="gap-1.5 text-xs font-medium h-9 rounded-full border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#F5F5F4]"
                 disabled={!selected}
                 title="Set price drop alert"
               >
-                <Bell className="w-3.5 h-3.5 text-primary" />
+                <Bell className="w-3.5 h-3.5 text-[#111111]" />
                 <span className="hidden sm:inline">Price Alert</span>
               </Button>
               <Button
@@ -416,20 +416,20 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                 size="sm"
                 onClick={handleShare}
                 className={cn(
-                  "gap-1.5 text-xs font-semibold h-9 rounded-xl border-border hover:border-primary/50 transition-colors",
-                  copied && "text-emerald-600 border-emerald-500/50 bg-emerald-500/10"
+                  'gap-1.5 text-xs font-medium h-9 rounded-full border-[#E7E5E4] bg-white text-[#111111] hover:bg-[#F5F5F4] transition-colors',
+                  copied && 'text-[#16A34A] border-[#16A34A]/40 bg-[#F0FDF4]'
                 )}
-                title={copied ? "Link copied to clipboard!" : "Share deal"}
+                title={copied ? 'Link copied to clipboard!' : 'Share deal'}
                 aria-label="Share deal"
               >
                 {copied ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <Check className="w-3.5 h-3.5 text-[#16A34A]" />
                     <span>Copied!</span>
                   </>
                 ) : (
                   <>
-                    <Share2 className="w-3.5 h-3.5 text-primary" />
+                    <Share2 className="w-3.5 h-3.5 text-[#111111]" />
                     <span className="hidden sm:inline">Share</span>
                   </>
                 )}
@@ -438,29 +438,29 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
             </div>
           </div>
 
-          {/* Best Price Highlight Banner */}
-          <div className="flex items-baseline justify-between gap-4 p-4 rounded-2xl bg-muted/40 border border-border">
+          {/* Best Price Highlight Summary Card */}
+          <div className="flex flex-wrap items-center justify-between gap-4 p-5 rounded-2xl bg-[#F5F5F4]/80 border border-[#E7E5E4]">
             <div>
               {lowestPrice ? (
                 <div>
-                  <span className="text-xs uppercase font-semibold text-muted-foreground tracking-wide block">
-                    Best Price
+                  <span className="text-[11px] uppercase font-semibold text-[#78716C] tracking-wider block mb-0.5">
+                    Best Verified Price
                   </span>
-                  <span className="text-3xl font-extrabold text-foreground">
-                    Rs. {lowestPrice.toLocaleString()}
+                  <span className="font-price text-3xl sm:text-4xl font-extrabold text-[#111111] tracking-tight tabular-nums">
+                    Rs. {lowestPrice.toLocaleString('en-PK')}
                   </span>
                 </div>
               ) : lowestStalePrice ? (
                 <div>
-                  <span className="text-xs uppercase font-semibold text-amber-600 dark:text-amber-400 tracking-wide block">
+                  <span className="text-[11px] uppercase font-semibold text-[#D97706] tracking-wider block mb-0.5">
                     Last Recorded Price (Stale &gt;72h)
                   </span>
-                  <span className="text-3xl font-extrabold text-foreground">
-                    Rs. {lowestStalePrice.toLocaleString()}
+                  <span className="font-price text-3xl sm:text-4xl font-extrabold text-[#111111] tracking-tight tabular-nums">
+                    Rs. {lowestStalePrice.toLocaleString('en-PK')}
                   </span>
                 </div>
               ) : (
-                <span className="text-base font-semibold text-muted-foreground">Out of stock</span>
+                <span className="text-base font-semibold text-[#78716C]">Out of stock</span>
               )}
             </div>
             {(() => {
@@ -484,9 +484,9 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
 
               if (verifiedStoreCount > 0) {
                 return (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold">
+                  <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F0FDF4] border border-[#16A34A]/20 text-[#16A34A] text-xs font-semibold tabular-nums">
                     <Store className="w-3.5 h-3.5" />
-                    {verifiedStoreCount} {verifiedStoreCount === 1 ? 'store found' : 'stores found'}
+                    Best across {verifiedStoreCount} {verifiedStoreCount === 1 ? 'store' : 'stores'}
                     {staleStoreCount > 0 && ` (+${staleStoreCount} stale)`}
                   </span>
                 );
@@ -494,7 +494,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
 
               if (staleStoreCount > 0) {
                 return (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-medium">
+                  <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FEF3C7] border border-[#D97706]/25 text-[#D97706] text-xs font-semibold tabular-nums">
                     <Clock className="w-3.5 h-3.5" />
                     {staleStoreCount} {staleStoreCount === 1 ? 'stale offer' : 'stale offers'}
                   </span>
@@ -502,7 +502,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
               }
 
               return (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-muted border border-border text-muted-foreground text-xs font-medium">
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-[#E7E5E4] text-[#78716C] text-xs font-medium">
                   <Store className="w-3.5 h-3.5" />
                   0 verified offers
                 </span>
@@ -512,13 +512,13 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
 
           {/* Description */}
           {product.description && (
-            <p className="text-sm text-muted-foreground leading-relaxed">{product.description}</p>
+            <p className="text-sm text-[#57534E] leading-relaxed">{product.description}</p>
           )}
 
           {/* Variant Selector */}
           {variants.length > 0 && (
             <div>
-              <h2 className="text-sm font-semibold text-foreground mb-3">
+              <h2 className="font-display text-sm font-bold text-[#111111] mb-3">
                 Select Configuration
               </h2>
               <VariantSelector
@@ -577,13 +577,13 @@ interface SpecRowProps {
 function SpecRow({ icon, label, value }: SpecRowProps) {
   return (
     <div className="flex items-center gap-2 text-xs sm:text-sm">
-      <dt className="flex items-center gap-1.5 text-muted-foreground min-w-[70px]">
-        <span className="text-muted-foreground/60" aria-hidden="true">
+      <dt className="flex items-center gap-1.5 text-[#78716C] min-w-[76px]">
+        <span className="text-[#78716C]" aria-hidden="true">
           {icon}
         </span>
         {label}
       </dt>
-      <dd className="text-foreground font-medium truncate">{value}</dd>
+      <dd className="text-[#111111] font-medium truncate">{value}</dd>
     </div>
   );
 }

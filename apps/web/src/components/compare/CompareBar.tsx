@@ -15,65 +15,64 @@ export function CompareBar() {
   const compareUrl = `/compare?products=${compareList.map((p) => p.slug).join(',')}`;
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-50 bg-background/95 backdrop-blur-md border-t border-border shadow-2xl p-4 animate-in slide-in-from-bottom-10 fade-in duration-300">
+    <div className="fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-t border-[#E7E5E4] shadow-2xl p-4 animate-in slide-in-from-bottom-10 fade-in duration-300">
       <div className="container mx-auto max-w-7xl flex flex-col sm:flex-row items-center gap-4 sm:justify-between">
         <div className="flex items-center gap-4 w-full sm:w-auto">
-          <div className="hidden sm:flex items-center gap-2 pr-4 border-r border-border">
-            <Scale className="w-5 h-5 text-primary" />
-            <span className="font-semibold text-sm">Compare</span>
-            <span className="text-xs text-muted-foreground">({compareList.length}/4)</span>
+          <div className="hidden sm:flex items-center gap-2 pr-4 border-r border-[#E7E5E4]">
+            <Scale className="w-5 h-5 text-[#111111]" />
+            <span className="font-display font-bold text-sm text-[#111111]">Compare</span>
+            <span className="text-xs text-[#78716C] font-price tabular-nums">({compareList.length}/4)</span>
           </div>
-          
-          <div className="flex gap-2 sm:gap-4 overflow-x-auto pb-2 sm:pb-0 scrollbar-hide flex-1 sm:flex-initial">
+
+          <div className="flex gap-2 sm:gap-3 overflow-x-auto pb-2 sm:pb-0 no-scrollbar flex-1 sm:flex-initial">
             {compareList.map((product) => (
               <div
                 key={product.slug}
-                className="relative group flex items-center gap-2 bg-card border border-border rounded-lg p-2 min-w-[140px] sm:w-48 shrink-0 shadow-sm"
+                className="relative group flex items-center gap-2 bg-white border border-[#E7E5E4] rounded-xl p-2 min-w-[140px] sm:w-48 shrink-0"
               >
                 <button
                   onClick={() => removeFromCompare(product.slug)}
-                  className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity z-10 shadow-sm"
+                  className="absolute -top-2 -right-2 bg-[#111111] text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity z-10 shadow-sm"
                   aria-label={`Remove ${product.name} from comparison`}
                 >
                   <X className="w-3 h-3" />
                 </button>
-                <div className="w-8 h-8 relative rounded bg-muted overflow-hidden shrink-0">
+                <div className="w-8 h-8 relative rounded-lg bg-[#F5F5F4] overflow-hidden shrink-0">
                   <ProductImage
                     product={product}
                     fill
-                    className="object-contain"
+                    className="object-contain p-0.5 mix-blend-multiply"
                   />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium truncate">{product.name}</p>
+                  <p className="text-xs font-medium text-[#111111] truncate">{product.name}</p>
                 </div>
               </div>
             ))}
-            
-            {/* Empty slots placeholders */}
+
             {Array.from({ length: Math.max(0, 4 - compareList.length) }).map((_, i) => (
               <div
                 key={`empty-${i}`}
-                className="hidden md:flex items-center justify-center border border-dashed border-border rounded-lg bg-muted/30 w-48 shrink-0 h-12"
+                className="hidden md:flex items-center justify-center border border-dashed border-[#E7E5E4] rounded-xl bg-[#F5F5F4]/50 w-48 shrink-0 h-12"
               >
-                <span className="text-xs text-muted-foreground font-medium">Add product</span>
+                <span className="text-xs text-[#78716C] font-medium">Add product</span>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="flex items-center gap-3 w-full sm:w-auto mt-2 sm:mt-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-border">
+        <div className="flex items-center gap-3 w-full sm:w-auto mt-2 sm:mt-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#E7E5E4]">
           <Button
             variant="ghost"
             size="sm"
             onClick={clearCompare}
-            className="text-muted-foreground hover:text-foreground text-xs h-9 w-full sm:w-auto"
+            className="text-[#57534E] hover:text-[#111111] text-xs h-9 w-full sm:w-auto rounded-full"
           >
             Clear All
           </Button>
           <Button
             asChild
-            className="w-full sm:w-auto h-9"
+            className="w-full sm:w-auto h-9 rounded-full px-5"
             disabled={compareList.length < 1}
           >
             <Link href={compareUrl} className="w-full sm:w-auto">

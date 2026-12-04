@@ -12,31 +12,30 @@ interface SortSelectProps {
 
 const SORT_OPTIONS: { value: SearchSortOption; label: string }[] = [
   { value: 'relevance', label: 'Relevance (Best Match)' },
-  { value: 'price_asc', label: 'Lowest Price (From Rs.)' },
-  { value: 'store_count_desc', label: 'Most Stores Available' },
+  { value: 'price_asc', label: 'Lowest Price (Rs.)' },
+  { value: 'store_count_desc', label: 'Most Stores' },
   { value: 'newest', label: 'Recently Updated' },
   { value: 'name_asc', label: 'Name A–Z' },
   { value: 'name_desc', label: 'Name Z–A' },
 ];
 
 /**
- * Increment 6H Sort dropdown.
- * Supports relevance, price, store count, recency, and alphabetical sorting.
+ * Pure-White Editorial Sort dropdown.
  */
 export default function SortSelect({ value, onChange, className }: SortSelectProps) {
   return (
-    <div className={cn('flex items-center gap-2', className)}>
-      <label htmlFor="sort-select" className="text-sm text-muted-foreground whitespace-nowrap">
-        Sort by:
+    <div className={cn('flex items-center gap-2.5', className)}>
+      <label htmlFor="sort-select" className="text-xs font-medium text-[#78716C] whitespace-nowrap">
+        Sort by
       </label>
       <select
         id="sort-select"
         value={value}
         onChange={(e) => onChange(e.target.value as SearchSortOption)}
         className={cn(
-          'text-sm border border-border rounded-lg px-3 py-1.5 bg-background text-foreground',
-          'focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary/60',
-          'cursor-pointer transition-colors shadow-sm'
+          'h-9 text-sm border border-[#E7E5E4] rounded-full px-4 bg-white text-[#111111] font-medium',
+          'hover:border-[#D6D3D1] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10',
+          'cursor-pointer transition-colors'
         )}
         aria-label="Sort products"
       >

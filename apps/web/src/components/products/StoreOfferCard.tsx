@@ -52,50 +52,64 @@ export function StoreOfferCard({
   const showLowestBadge = isLowest && inStock && !isStale;
 
   return (
-    <div className={cn(
-      "flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl border bg-card hover:shadow-sm transition-all",
-      showLowestBadge
-        ? "border-green-500/60 dark:border-green-400/50 ring-1 ring-green-500/20 dark:ring-green-400/15 hover:border-green-500/80"
-        : "border-border hover:border-primary/30"
-    )}>
+    <div
+      className={cn(
+        'flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border transition-all',
+        showLowestBadge
+          ? 'border-[#16A34A]/50 bg-[#F0FDF4]/50'
+          : 'border-[#E7E5E4] bg-white hover:border-[#D6D3D1]'
+      )}
+    >
       <div className="flex items-center gap-4 w-full sm:w-auto">
         <div
           className={cn(
-            "w-12 h-12 rounded-lg flex items-center justify-center p-1 shrink-0",
+            'w-12 h-12 rounded-xl flex items-center justify-center p-1.5 shrink-0 border',
             storeLogo
-              ? "bg-white border border-border"
-              : "bg-primary/10 dark:bg-primary/15 border border-primary/20 text-primary"
+              ? 'bg-white border-[#E7E5E4]'
+              : 'bg-[#F5F5F4] border-[#E7E5E4] text-[#111111]'
           )}
         >
           {storeLogo ? (
             <img src={storeLogo} alt={storeName} className="max-w-full max-h-full object-contain" />
           ) : (
-            <span className="text-xs font-bold uppercase">{storeName.slice(0, 2)}</span>
+            <span className="font-display text-xs font-bold uppercase">{storeName.slice(0, 2)}</span>
           )}
         </div>
-        
+
         <div className="flex flex-col">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-sm text-foreground">{storeName}</span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-display font-bold text-sm text-[#111111]">{storeName}</span>
             {showLowestBadge && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-green-100 dark:bg-green-950/50 text-green-700 dark:text-green-400 text-[10px] font-bold uppercase tracking-wide">
-                <Trophy className="w-2.5 h-2.5" />
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/20 text-[11px] font-semibold">
+                <Trophy className="w-3 h-3" />
                 Lowest Price
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
-            <span className={cn(
-              "flex items-center gap-1 font-medium",
-              inStock && !isStale ? "text-green-600" : isStale ? "text-amber-600 dark:text-amber-400" : "text-red-500"
-            )}>
-              <span className={cn(
-                "w-1.5 h-1.5 rounded-full",
-                inStock && !isStale ? "bg-green-600" : isStale ? "bg-amber-500" : "bg-red-500"
-              )} />
-              {inStock ? (isStale ? 'In Stock (Stale)' : 'In Stock') : 'Out of Stock'}
+          <div className="flex items-center gap-2 text-xs text-[#78716C] mt-1">
+            <span
+              className={cn(
+                'flex items-center gap-1.5 font-medium',
+                inStock && !isStale
+                  ? 'text-[#16A34A]'
+                  : isStale
+                    ? 'text-[#D97706]'
+                    : 'text-rose-600'
+              )}
+            >
+              <span
+                className={cn(
+                  'w-1.5 h-1.5 rounded-full',
+                  inStock && !isStale
+                    ? 'bg-[#16A34A]'
+                    : isStale
+                      ? 'bg-[#D97706]'
+                      : 'bg-rose-600'
+                )}
+              />
+              {inStock ? (isStale ? 'In Stock (Stale >72h)' : 'In Stock') : 'Out of Stock'}
             </span>
-            <span>•</span>
+            <span>&middot;</span>
             <span className="flex items-center gap-1">
               <Clock className="w-3 h-3" />
               {timeAgo}
@@ -104,42 +118,44 @@ export function StoreOfferCard({
         </div>
       </div>
 
-      <div className="flex items-center justify-between w-full sm:w-auto gap-6 sm:gap-8">
+      <div className="flex items-center justify-between w-full sm:w-auto gap-5 sm:gap-7">
         <div className="flex flex-col items-start sm:items-end">
           <div className="flex items-center gap-2">
-            <span className={cn(
-              "text-lg font-bold",
-              showLowestBadge ? "text-green-700 dark:text-green-400" : "text-foreground"
-            )}>
-              Rs. {price.toLocaleString()}
+            <span className="font-price text-xl font-extrabold text-[#111111] tabular-nums">
+              Rs. {price.toLocaleString('en-PK')}
             </span>
             {discountPercent && discountPercent > 0 && (
-              <span className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-red-100 dark:bg-red-950/50 text-red-700 dark:text-red-400 uppercase">
+              <span className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] uppercase">
                 <Tag className="w-2.5 h-2.5" />
                 {discountPercent}% OFF
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
+          <div className="flex items-center gap-2 text-xs text-[#78716C] mt-0.5">
             {originalPrice && originalPrice > price && (
-              <span className="line-through">
-                Rs. {originalPrice.toLocaleString()}
+              <span className="line-through font-price tabular-nums">
+                Rs. {originalPrice.toLocaleString('en-PK')}
               </span>
             )}
-            <span>•</span>
-            <span className={shippingFee === 0 ? 'text-green-600 dark:text-green-400 font-medium' : ''}>
+            <span>&middot;</span>
+            <span className={shippingFee === 0 ? 'text-[#16A34A] font-medium' : ''}>
               {shippingFee === 0 ? 'Free Shipping' : `+ Rs. ${shippingFee} Shipping`}
             </span>
           </div>
           {finalPrice && finalPrice < price && (
-            <span className="text-[11px] text-primary font-medium mt-0.5">
-              Est. Final: Rs. {finalPrice.toLocaleString()}
+            <span className="text-[11px] text-[#16A34A] font-semibold mt-0.5 font-price tabular-nums">
+              Est. Final: Rs. {finalPrice.toLocaleString('en-PK')}
             </span>
           )}
         </div>
 
-        <Button asChild size="sm" className={cn("shrink-0", showLowestBadge && "bg-green-600 hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600")} disabled={!inStock}>
-          <a href={productUrl} target="_blank" rel="noopener noreferrer" className="gap-2">
+        <Button
+          asChild
+          size="sm"
+          className="shrink-0 rounded-full bg-[#111111] text-white hover:bg-[#27272A] px-5 h-9 font-medium"
+          disabled={!inStock}
+        >
+          <a href={productUrl} target="_blank" rel="noopener noreferrer" className="gap-1.5">
             View at {storeName}
             <ExternalLink className="w-3.5 h-3.5" />
           </a>

@@ -75,16 +75,16 @@ export default function CompareClient({ initialData }: { initialData: CompareRes
           <button
             onClick={() => setShowOutOfStock(prev => !prev)}
             className={cn(
-              "text-xs font-medium px-3 py-1.5 rounded-lg border transition-colors",
+              'text-xs font-medium px-4 py-2 rounded-full border transition-colors',
               showOutOfStock
-                ? "bg-primary text-primary-foreground border-primary"
-                : "bg-muted/30 text-muted-foreground border-border hover:border-primary/40"
+                ? 'bg-[#111111] text-white border-[#111111]'
+                : 'bg-[#F5F5F4] text-[#57534E] border-[#E7E5E4] hover:border-[#111111]'
             )}
           >
             {showOutOfStock ? 'Showing all offers' : 'In-stock only'}
           </button>
           {products.length < 4 && (
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="sm" asChild className="rounded-full">
               <Link href="/search" className="flex items-center gap-2">
                 <Plus className="w-4 h-4" />
                 Add another product
@@ -96,11 +96,11 @@ export default function CompareClient({ initialData }: { initialData: CompareRes
 
       {/* Missing slugs warning */}
       {missingSlugs && missingSlugs.length > 0 && (
-        <div className="mb-8 p-4 rounded-xl bg-destructive/10 border border-destructive/20 flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
+        <div className="mb-8 p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
           <div>
-            <h3 className="text-sm font-semibold text-destructive">Some products couldn&apos;t be found</h3>
-            <p className="text-xs text-destructive/80 mt-1">
+            <h3 className="text-sm font-semibold text-rose-700">Some products couldn&apos;t be found</h3>
+            <p className="text-xs text-rose-600 mt-1">
               Could not find: {missingSlugs.join(', ')}
             </p>
           </div>
@@ -109,41 +109,42 @@ export default function CompareClient({ initialData }: { initialData: CompareRes
 
       {/* Comparison grid */}
       <div className="overflow-x-auto pb-4 -mx-4 px-4">
-        <table className="w-full text-sm text-left border-collapse min-w-[640px]">
+        <table className="w-full text-sm text-left border-collapse min-w-[640px] border border-[#E7E5E4] rounded-2xl overflow-hidden">
           <thead>
             <tr>
-              <th className="w-40 p-4 bg-muted/30 border-b border-border sticky left-0 z-10 backdrop-blur-md"></th>
+              <th className="w-44 p-4 bg-[#F5F5F4]/80 border-b border-[#E7E5E4] sticky left-0 z-10 backdrop-blur-md"></th>
               {products.map((product) => {
                 const storeCount = getProductStoreCount(product);
                 return (
-                  <th key={product.id} className="w-64 p-4 border-b border-l border-border align-top relative bg-card">
+                  <th key={product.id} className="w-64 p-4 border-b border-l border-[#E7E5E4] align-top relative bg-white">
                     <button
                       onClick={() => removeProduct(product.slug)}
-                      className="absolute top-2 right-2 p-1.5 bg-muted hover:bg-destructive hover:text-destructive-foreground text-muted-foreground rounded-full transition-colors"
+                      className="absolute top-3 right-3 p-1.5 bg-[#F5F5F4] hover:bg-rose-600 hover:text-white text-[#57534E] rounded-full transition-colors z-10"
                       aria-label={`Remove ${product.name} from comparison`}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                     <Link href={`/products/${product.slug}`} className="block group">
-                      <div className="relative w-full aspect-square bg-muted/30 rounded-lg mb-3 overflow-hidden">
+                      <div className="relative w-full aspect-[4/3] bg-[#F5F5F4] rounded-xl mb-3 overflow-hidden p-3">
                         <ProductImage
                           product={product}
                           fill
-                          className="object-contain p-4 group-hover:scale-105 transition-transform"
+                          className="object-contain p-3 mix-blend-multiply group-hover:scale-105 transition-transform"
                         />
                       </div>
-                      <div className="font-semibold text-base text-foreground group-hover:text-primary transition-colors line-clamp-2 pr-6">
+                      <div className="font-sans font-semibold text-sm text-[#111111] line-clamp-2 pr-6">
                         {product.name}
                       </div>
                     </Link>
-                    {/* Store count badge */}
                     {storeCount > 0 && (
-                      <div className={cn(
-                        "mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border",
-                        storeCount >= 2
-                          ? "bg-primary/10 border-primary/20 text-primary"
-                          : "bg-muted/50 border-border text-muted-foreground"
-                      )}>
+                      <div
+                        className={cn(
+                          'mt-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums',
+                          storeCount >= 2
+                            ? 'bg-[#F0FDF4] border-[#16A34A]/20 text-[#16A34A]'
+                            : 'bg-[#F5F5F4] border-[#E7E5E4] text-[#78716C]'
+                        )}
+                      >
                         <Store className="w-2.5 h-2.5" />
                         {storeCount === 1 ? '1 store' : `${storeCount} stores`}
                         {storeCount >= 2 && ' · Multi-store'}
@@ -152,14 +153,13 @@ export default function CompareClient({ initialData }: { initialData: CompareRes
                   </th>
                 );
               })}
-              {/* Empty slot placeholders */}
               {products.length < 4 && (
-                <th className="w-64 p-4 border-b border-l border-border bg-muted/5">
+                <th className="w-64 p-4 border-b border-l border-[#E7E5E4] bg-[#F5F5F4]/25">
                   <Link
                     href="/search"
-                    className="flex flex-col items-center justify-center aspect-square rounded-lg border-2 border-dashed border-border hover:border-primary/50 transition-colors text-muted-foreground hover:text-primary"
+                    className="flex flex-col items-center justify-center aspect-[4/3] rounded-xl border-2 border-dashed border-[#E7E5E4] hover:border-[#111111] transition-colors text-[#78716C] hover:text-[#111111]"
                   >
-                    <Plus className="w-8 h-8 mb-2" />
+                    <Plus className="w-7 h-7 mb-2" />
                     <span className="text-xs font-medium">Add Product</span>
                   </Link>
                 </th>
@@ -175,9 +175,9 @@ export default function CompareClient({ initialData }: { initialData: CompareRes
                     {product.brand.logo_url && (
                       <Image src={product.brand.logo_url} alt={product.brand.name} width={20} height={20} className="object-contain" />
                     )}
-                    <span className="font-medium">{product.brand.name}</span>
+                    <span className="font-semibold text-[#111111]">{product.brand.name}</span>
                   </span>
-                ) : <span className="text-muted-foreground">—</span>
+                ) : <span className="text-[#78716C]">&mdash;</span>
               }
             </CompareRow>
 
@@ -185,23 +185,23 @@ export default function CompareClient({ initialData }: { initialData: CompareRes
             <CompareRow label="Category" products={products}>
               {(product) =>
                 product.category?.name
-                  ? <span>{product.category.name}</span>
-                  : <span className="text-muted-foreground">—</span>
+                  ? <span className="text-[#57534E]">{product.category.name}</span>
+                  : <span className="text-[#78716C]">&mdash;</span>
               }
             </CompareRow>
 
-            {/* Pricing & Configurations — variant-aware */}
+            {/* Pricing & Configurations */}
             <tr>
-              <td className="p-4 font-medium text-foreground bg-muted/30 border-b border-border sticky left-0 z-10 backdrop-blur-md align-top pt-6">
+              <td className="p-4 font-semibold text-sm text-[#111111] bg-[#F5F5F4]/80 border-b border-[#E7E5E4] sticky left-0 z-10 backdrop-blur-md align-top pt-6">
                 Pricing &amp; Configurations
               </td>
               {products.map((product) => (
-                <td key={product.id} className="p-4 border-b border-l border-border align-top bg-card pt-6">
+                <td key={product.id} className="p-4 border-b border-l border-[#E7E5E4] align-top bg-white pt-6">
                   <VariantPricing product={product} showOutOfStock={showOutOfStock} />
                 </td>
               ))}
               {products.length < 4 && (
-                <td className="p-4 border-b border-l border-border bg-muted/5"></td>
+                <td className="p-4 border-b border-l border-[#E7E5E4] bg-[#F5F5F4]/25"></td>
               )}
             </tr>
 
@@ -215,10 +215,10 @@ export default function CompareClient({ initialData }: { initialData: CompareRes
                 return models.length > 0 ? (
                   <div className="flex flex-col gap-1">
                     {models.map((m: any, i) => (
-                      <span key={i} className="text-xs text-muted-foreground font-mono">{m}</span>
+                      <span key={i} className="text-xs text-[#57534E] font-mono">{m}</span>
                     ))}
                   </div>
-                ) : <span className="text-muted-foreground">—</span>;
+                ) : <span className="text-[#78716C]">&mdash;</span>;
               }}
             </CompareRow>
 
@@ -232,10 +232,10 @@ export default function CompareClient({ initialData }: { initialData: CompareRes
                   });
                 });
                 return storeIds.size > 0 ? (
-                  <span className="text-sm font-medium">
+                  <span className="text-sm font-semibold text-[#111111] tabular-nums">
                     {storeIds.size} store{storeIds.size !== 1 ? 's' : ''}
                   </span>
-                ) : <span className="text-muted-foreground text-sm">No stores</span>;
+                ) : <span className="text-[#78716C] text-sm">No stores</span>;
               }}
             </CompareRow>
           </tbody>
@@ -257,16 +257,16 @@ function CompareRow({
 }) {
   return (
     <tr>
-      <td className="p-4 font-medium text-foreground bg-muted/30 border-b border-border sticky left-0 z-10 backdrop-blur-md">
+      <td className="p-4 font-semibold text-sm text-[#111111] bg-[#F5F5F4]/80 border-b border-[#E7E5E4] sticky left-0 z-10 backdrop-blur-md">
         {label}
       </td>
       {products.map((product) => (
-        <td key={product.id} className="p-4 border-b border-l border-border bg-card">
+        <td key={product.id} className="p-4 border-b border-l border-[#E7E5E4] bg-white align-top">
           {children(product)}
         </td>
       ))}
       {products.length < 4 && (
-        <td className="p-4 border-b border-l border-border bg-muted/5"></td>
+        <td className="p-4 border-b border-l border-[#E7E5E4] bg-[#F5F5F4]/25"></td>
       )}
     </tr>
   );
@@ -277,7 +277,7 @@ function VariantPricing({ product, showOutOfStock }: { product: CompareProduct; 
   const variants = (product.variants || []).filter((v: any) => v.is_active);
 
   if (variants.length === 0) {
-    return <span className="text-muted-foreground text-sm">Price unavailable</span>;
+    return <span className="text-[#78716C] text-sm">Price unavailable</span>;
   }
 
   return (
@@ -296,10 +296,8 @@ function VariantPricing({ product, showOutOfStock }: { product: CompareProduct; 
           ? highestPrice - lowestPrice
           : null;
 
-        // Count distinct stores carrying this variant
         const variantStoreIds = new Set((variant.prices || []).filter((p: any) => p.store_id).map((p: any) => p.store_id));
 
-        // Build spec string from actual fields
         const specs: string[] = [];
         if (variant.ram_gb) specs.push(`${variant.ram_gb}GB RAM`);
         if (variant.storage_gb) {
@@ -313,12 +311,11 @@ function VariantPricing({ product, showOutOfStock }: { product: CompareProduct; 
         const specString = specs.length > 0 ? specs.join(' · ') : variant.name || 'Standard';
 
         return (
-          <div key={variant.id} className="flex flex-col gap-2 p-3 rounded-lg border border-border/50 bg-muted/10">
+          <div key={variant.id} className="flex flex-col gap-2 p-3 rounded-xl border border-[#E7E5E4] bg-[#F5F5F4]/40">
             <div className="flex items-center justify-between gap-1 flex-wrap">
-              <span className="text-xs font-semibold text-foreground">{specString}</span>
-              {/* Multi-store indicator per variant */}
+              <span className="text-xs font-semibold text-[#111111]">{specString}</span>
               {variantStoreIds.size >= 2 && (
-                <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-primary uppercase tracking-wide">
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#16A34A] uppercase tracking-wide tabular-nums">
                   <Store className="w-2.5 h-2.5" />
                   {variantStoreIds.size} stores
                 </span>
@@ -326,28 +323,26 @@ function VariantPricing({ product, showOutOfStock }: { product: CompareProduct; 
             </div>
             {lowestPrice != null ? (
               <div className="flex flex-col">
-                <span className="text-[10px] text-muted-foreground uppercase tracking-wide">
+                <span className="text-[10px] text-[#78716C] uppercase tracking-wide">
                   {lowestInStock.length > 0 ? 'Lowest In-Stock Price' : 'Lowest Listed Price'}
                 </span>
-                <span className="text-base font-bold text-primary">
-                  Rs. {lowestPrice.toLocaleString()}
+                <span className="font-price text-base font-extrabold text-[#111111] tabular-nums">
+                  Rs. {lowestPrice.toLocaleString('en-PK')}
                 </span>
-                {/* Savings indicator: shown when same product is cheaper at one store vs another */}
                 {savings && savings > 0 && (
-                  <span className="inline-flex items-center gap-1 text-[10px] text-green-700 dark:text-green-400 font-semibold mt-0.5">
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#16A34A] font-semibold mt-0.5 font-price tabular-nums">
                     <TrendingDown className="w-3 h-3" />
-                    Save up to Rs. {savings.toLocaleString()} vs highest offer
+                    Save up to Rs. {savings.toLocaleString('en-PK')} vs highest
                   </span>
                 )}
               </div>
             ) : (
-              <span className="text-xs text-muted-foreground">Price unavailable</span>
+              <span className="text-xs text-[#78716C]">Price unavailable</span>
             )}
 
-            {/* Individual Store Offers */}
             {prices.length > 0 && (
-              <div className="mt-1 flex flex-col gap-1.5 border-t border-border/40 pt-2">
-                <span className="text-[10px] font-semibold uppercase text-muted-foreground tracking-wider">
+              <div className="mt-1 flex flex-col gap-1.5 border-t border-[#E7E5E4] pt-2">
+                <span className="text-[10px] font-semibold uppercase text-[#78716C] tracking-wider">
                   Store Offers ({prices.length})
                 </span>
                 <div className="flex flex-col gap-1">
@@ -363,10 +358,10 @@ function VariantPricing({ product, showOutOfStock }: { product: CompareProduct; 
                         <div
                           key={price.id}
                           className={cn(
-                            "flex items-center justify-between gap-2 p-1.5 rounded border text-xs",
+                            'flex items-center justify-between gap-2 p-2 rounded-lg border text-xs',
                             isLowest
-                              ? "bg-green-50 dark:bg-green-950/30 border-green-400/40"
-                              : "bg-background/80 border-border/40"
+                              ? 'bg-[#F0FDF4] border-[#16A34A]/35'
+                              : 'bg-white border-[#E7E5E4]'
                           )}
                         >
                           <div className="flex items-center gap-1.5 min-w-0">
@@ -380,26 +375,28 @@ function VariantPricing({ product, showOutOfStock }: { product: CompareProduct; 
                                 />
                               </div>
                             ) : null}
-                            <span className="truncate font-medium text-foreground text-[11px]">
+                            <span className="truncate font-medium text-[#111111] text-[11px]">
                               {price.store?.name || 'Store'}
                             </span>
                             {isLowest && (
-                              <Trophy className="w-2.5 h-2.5 text-green-600 dark:text-green-400 shrink-0" />
+                              <Trophy className="w-2.5 h-2.5 text-[#16A34A] shrink-0" />
                             )}
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span className={cn(
-                              "font-semibold text-[11px]",
-                              isLowest ? "text-green-700 dark:text-green-400" : "text-foreground"
-                            )}>
-                              Rs. {price.price.toLocaleString()}
+                            <span
+                              className={cn(
+                                'font-price font-semibold text-[11px] tabular-nums',
+                                isLowest ? 'text-[#16A34A]' : 'text-[#111111]'
+                              )}
+                            >
+                              Rs. {price.price.toLocaleString('en-PK')}
                             </span>
                             {price.product_url ? (
                               <a
                                 href={price.product_url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-[10px] font-medium text-primary hover:underline"
+                                className="text-[10px] font-semibold text-[#111111] hover:underline"
                               >
                                 View
                               </a>

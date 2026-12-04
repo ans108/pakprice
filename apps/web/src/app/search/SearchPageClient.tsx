@@ -258,66 +258,73 @@ export default function SearchPageClient({
   const totalPages = pagination?.totalPages ?? 0;
 
   return (
-    <div className="container-section py-8">
-      {/* ── Page header & interactive debounced search bar ──── */}
-      <div className="mb-6">
-        <form onSubmit={handleSearchSubmit} className="relative max-w-xl w-full mb-4">
-          <div className="flex items-center gap-2 p-1.5 pl-3 rounded-xl border border-border bg-card shadow-sm focus-within:ring-2 focus-within:ring-primary/40 focus-within:border-primary transition-all">
+    <div className="container-section py-8 lg:py-10">
+      {/* ── Page header & toolbar ──── */}
+      <div className="mb-6 pb-6 border-b border-[#F5F5F4] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="min-w-0">
+          {q ? (
+            <>
+              <p className="text-xs font-medium uppercase tracking-wider text-[#78716C] mb-1">
+                Search results
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight flex flex-wrap items-baseline gap-2.5">
+                <span className="truncate">&ldquo;{q}&rdquo;</span>
+                {!loading && pagination && (
+                  <span className="text-sm font-medium text-[#78716C] font-price tabular-nums">
+                    {total.toLocaleString()} {total === 1 ? 'product' : 'products'}
+                  </span>
+                )}
+              </h1>
+            </>
+          ) : (
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#111111] tracking-tight flex flex-wrap items-baseline gap-2.5">
+              <span>All Products</span>
+              {!loading && pagination && (
+                <span className="text-sm font-medium text-[#78716C] font-price tabular-nums">
+                  {total.toLocaleString()} {total === 1 ? 'product' : 'products'}
+                </span>
+              )}
+            </h1>
+          )}
+        </div>
+
+        <form onSubmit={handleSearchSubmit} className="relative flex-1 max-w-md w-full lg:mx-4">
+          <div className="flex items-center gap-1.5 h-11 pl-4 pr-1.5 rounded-full border border-[#E7E5E4] bg-white focus-within:border-[#111111] focus-within:ring-2 focus-within:ring-[#111111]/10 transition-all">
             {loading ? (
-              <Loader2 className="w-4 h-4 text-primary animate-spin shrink-0" aria-hidden="true" />
+              <Loader2 className="w-4 h-4 text-[#111111] animate-spin shrink-0" aria-hidden="true" />
             ) : (
-              <Search className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
+              <Search className="w-4 h-4 text-[#78716C] shrink-0" aria-hidden="true" />
             )}
             <Input
               id="search-page-input"
               value={searchInput}
               onChange={(e) => handleSearchInputChange(e.target.value)}
-              placeholder="Search across 5 core Pakistani stores for products, brands, or models..."
-              className="border-0 shadow-none focus-visible:ring-0 bg-transparent text-sm h-8 px-1"
+              placeholder="Search products, brands, models..."
+              className="border-0 shadow-none focus-visible:ring-0 bg-transparent text-sm h-9 px-1.5 text-[#111111] placeholder:text-[#78716C]"
               aria-label="Search catalog"
             />
             {searchInput && (
               <button
                 type="button"
                 onClick={handleClearSearch}
-                className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                className="p-1.5 rounded-full text-[#78716C] hover:text-[#111111] hover:bg-[#F5F5F4] transition-colors shrink-0"
                 title="Clear search"
                 aria-label="Clear search"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
-            <Button type="submit" size="sm" className="h-8 px-3 text-xs shrink-0 rounded-lg">
+            <Button
+              type="submit"
+              size="sm"
+              className="h-8 px-4 text-xs shrink-0 rounded-full bg-[#111111] text-white hover:bg-[#27272A]"
+            >
               Search
             </Button>
           </div>
         </form>
 
-        {q ? (
-          <>
-            <div className="flex items-center gap-2 text-muted-foreground text-sm mb-1">
-              <Search className="w-4 h-4" aria-hidden="true" />
-              <span>Search results for</span>
-            </div>
-            <h1 className="text-2xl font-bold text-foreground flex flex-wrap items-center gap-2">
-              <span>&ldquo;{q}&rdquo;</span>
-              {!loading && pagination && (
-                <span className="text-base font-normal text-muted-foreground">
-                  ({total.toLocaleString()} {total === 1 ? 'canonical product' : 'canonical products'})
-                </span>
-              )}
-            </h1>
-          </>
-        ) : (
-          <h1 className="text-2xl font-bold text-foreground">
-            All Products
-            {!loading && pagination && (
-              <span className="ml-3 text-base font-normal text-muted-foreground">
-                ({total.toLocaleString()} {total === 1 ? 'product' : 'products'})
-              </span>
-            )}
-          </h1>
-        )}
+        <SortSelect value={sort} onChange={handleSortChange} className="shrink-0" />
       </div>
 
       <div className="flex flex-col lg:flex-row gap-8">
@@ -343,26 +350,26 @@ export default function SearchPageClient({
 
         {/* ── Main content ────────────────────────────────── */}
         <div className="flex-1 min-w-0">
-          {/* Controls row */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-            <ActiveFilters filters={activeFilters} />
-            <SortSelect value={sort} onChange={handleSortChange} className="sm:ml-auto" />
-          </div>
+          {activeFilters.length > 0 && (
+            <div className="mb-5">
+              <ActiveFilters filters={activeFilters} />
+            </div>
+          )}
 
           {/* Error state */}
           {error && (
             <div
               role="alert"
-              className="flex items-start gap-3 p-4 rounded-xl border border-destructive/30 bg-destructive/5 text-destructive mb-6"
+              className="flex items-start gap-3 p-5 rounded-2xl border border-rose-200 bg-rose-50 text-rose-700 mb-6"
             >
               <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" aria-hidden="true" />
               <div>
-                <p className="font-medium text-sm">Something went wrong</p>
-                <p className="text-sm mt-0.5 text-destructive/80">{error}</p>
+                <p className="font-semibold text-sm">Unable to load products</p>
+                <p className="text-sm mt-0.5 text-rose-600">{error}</p>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="mt-2 border-destructive/30 text-destructive hover:bg-destructive/10"
+                  className="mt-3 rounded-full border-rose-200 bg-white text-rose-700 hover:bg-rose-100"
                   onClick={fetchProducts}
                 >
                   Try again
@@ -374,17 +381,16 @@ export default function SearchPageClient({
           {/* Loading state */}
           {loading && (
             <div>
-              {/* Visible Searching indicator */}
               <div
-                className="flex items-center gap-2 mb-4 p-3 rounded-lg bg-primary/10 border border-primary/20 text-primary text-sm font-medium animate-pulse"
+                className="flex items-center gap-2.5 mb-5 px-4 py-3 rounded-2xl bg-[#F5F5F4] border border-[#E7E5E4] text-[#111111] text-sm font-medium"
                 role="status"
                 aria-live="polite"
               >
-                <Loader2 className="w-4 h-4 animate-spin text-primary flex-shrink-0" aria-hidden="true" />
+                <Loader2 className="w-4 h-4 animate-spin text-[#111111] flex-shrink-0" aria-hidden="true" />
                 <span>Searching{q ? ` for "${q}"` : ' products'} across Pakistan&apos;s verified stores...</span>
               </div>
               <div
-                className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4"
+                className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5"
                 aria-busy="true"
                 aria-label="Loading products"
               >
@@ -395,36 +401,42 @@ export default function SearchPageClient({
             </div>
           )}
 
-          {/* Empty state — Increment 6H structured guidance */}
+          {/* Empty state */}
           {!loading && !error && products.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-16 px-4 text-center rounded-2xl border border-dashed border-border bg-card/50">
-              <PackageSearch
-                className="w-16 h-16 text-muted-foreground/30 mb-4"
-                aria-hidden="true"
-              />
-              <h2 className="text-lg font-bold text-foreground mb-1">
+            <div className="flex flex-col items-center justify-center py-16 px-4 text-center rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/40">
+              <div className="w-14 h-14 rounded-2xl bg-white border border-[#E7E5E4] flex items-center justify-center mb-4">
+                <PackageSearch
+                  className="w-7 h-7 text-[#78716C]"
+                  aria-hidden="true"
+                />
+              </div>
+              <h2 className="font-display text-lg font-bold text-[#111111] mb-1">
                 No products found {q ? `for "${q}"` : ''}
               </h2>
-              <p className="text-sm text-muted-foreground max-w-md mb-6">
-                We couldn&apos;t find an exact match in our catalog for your search or filter combination.
+              <p className="text-sm text-[#57534E] max-w-md mb-6">
+                We couldn&apos;t find an exact match in our catalog for your current search or filter selection.
               </p>
 
-              {/* Discovery Tips */}
-              <div className="text-left bg-muted/50 border border-border/60 rounded-xl p-4 max-w-md w-full mb-6">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-primary uppercase tracking-wider mb-2">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Search suggestions</span>
+              <div className="text-left bg-white border border-[#E7E5E4] rounded-2xl p-5 max-w-md w-full mb-6">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#111111] uppercase tracking-wider mb-2.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[#16A34A]" />
+                  <span>Search tips</span>
                 </div>
-                <ul className="text-xs text-muted-foreground space-y-1.5 list-disc pl-4">
-                  <li>Try a shorter, broader product name (e.g. &ldquo;iPhone&rdquo; instead of &ldquo;iPhone 18 Ultra&rdquo;)</li>
-                  <li>Search by brand + model (e.g. &ldquo;Samsung Galaxy Watch&rdquo;)</li>
-                  <li>Remove specific storage or color terms from your query</li>
-                  <li>Double check spelling or try common alternatives</li>
+                <ul className="text-xs text-[#57534E] space-y-1.5 list-disc pl-4">
+                  <li>Try a shorter product name (e.g. &ldquo;iPhone&rdquo; or &ldquo;Galaxy A08&rdquo;)</li>
+                  <li>Search by brand + model code (e.g. &ldquo;HSU-19HFAB&rdquo; or &ldquo;43S51K&rdquo;)</li>
+                  <li>Remove specific storage or color words from your query</li>
+                  <li>Clear active category or store filters below</li>
                 </ul>
               </div>
 
               {activeFilters.length > 0 && (
-                <Button variant="outline" size="sm" onClick={handleClearAll}>
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={handleClearAll}
+                  className="rounded-full px-5"
+                >
                   Clear all filters
                 </Button>
               )}
@@ -434,7 +446,7 @@ export default function SearchPageClient({
           {/* Product grid */}
           {!loading && !error && products.length > 0 && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-5">
                 {products.map((product) => (
                   <ProductCard
                     key={product.id}
@@ -447,7 +459,7 @@ export default function SearchPageClient({
               {/* Pagination */}
               {totalPages > 1 && (
                 <nav
-                  className="flex items-center justify-center gap-2 mt-8"
+                  className="flex items-center justify-center gap-2 mt-10"
                   aria-label="Search results pagination"
                 >
                   <Button
@@ -456,6 +468,7 @@ export default function SearchPageClient({
                     disabled={page <= 1}
                     onClick={() => handlePageChange(page - 1)}
                     aria-label="Previous page"
+                    className="rounded-full px-4"
                   >
                     Previous
                   </Button>
@@ -463,8 +476,8 @@ export default function SearchPageClient({
                   <div className="flex items-center gap-1">
                     {buildPageNumbers(page, totalPages).map((p, i) =>
                       p === '...' ? (
-                        <span key={`ellipsis-${i}`} className="px-2 text-muted-foreground text-sm">
-                          …
+                        <span key={`ellipsis-${i}`} className="px-2 text-[#78716C] text-sm">
+                          &hellip;
                         </span>
                       ) : (
                         <Button
@@ -474,7 +487,11 @@ export default function SearchPageClient({
                           onClick={() => handlePageChange(p as number)}
                           aria-label={`Page ${p}`}
                           aria-current={p === page ? 'page' : undefined}
-                          className="min-w-[2rem]"
+                          className={
+                            p === page
+                              ? 'w-9 h-9 p-0 rounded-full bg-[#111111] text-white font-price tabular-nums'
+                              : 'w-9 h-9 p-0 rounded-full text-[#57534E] hover:text-[#111111] hover:bg-[#F5F5F4] font-price tabular-nums'
+                          }
                         >
                           {p}
                         </Button>
@@ -488,6 +505,7 @@ export default function SearchPageClient({
                     disabled={page >= totalPages}
                     onClick={() => handlePageChange(page + 1)}
                     aria-label="Next page"
+                    className="rounded-full px-4"
                   >
                     Next
                   </Button>
@@ -495,26 +513,24 @@ export default function SearchPageClient({
               )}
 
               {/* Result count */}
-              <p className="text-center text-xs text-muted-foreground mt-3">
-                Showing {(page - 1) * 12 + 1}–{Math.min(page * 12, total)} of {total}
+              <p className="text-center text-xs text-[#78716C] mt-3 font-price tabular-nums">
+                Showing {(page - 1) * 12 + 1}&ndash;{Math.min(page * 12, total)} of {total.toLocaleString()}
               </p>
 
               {/* Scroll-Down Similar & Recommended Products Section */}
               {recommendedProducts.length > 0 && (
-                <div className="mt-14 pt-8 border-t border-border">
-                  <div className="flex items-center justify-between mb-4">
-                    <div>
-                      <h3 className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-primary" />
-                        Recommended in {recommendedCategory} (Multi-Store Verified)
-                      </h3>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Popular products with verified store comparisons in this category
-                      </p>
-                    </div>
+                <div className="mt-14 pt-8 border-t border-[#E7E5E4]">
+                  <div className="mb-5">
+                    <h3 className="font-display text-lg font-bold text-[#111111] flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#16A34A]" />
+                      <span>Multi-Store Verified in {recommendedCategory}</span>
+                    </h3>
+                    <p className="text-xs text-[#78716C] mt-0.5">
+                      Side-by-side offers verified across 2+ core stores in this category
+                    </p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
                     {recommendedProducts.map((p) => (
                       <ProductCard key={p.id} product={p} variantCount={p.variant_count ?? 1} />
                     ))}

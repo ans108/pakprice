@@ -27,16 +27,16 @@ export default function ActiveFilters({ filters, className }: ActiveFiltersProps
       role="group"
       aria-label="Active filters"
     >
-      <span className="text-xs text-muted-foreground font-medium">Active:</span>
+      <span className="text-xs text-[#78716C] font-medium">Active:</span>
       {filters.map((filter) => (
         <button
           key={filter.label}
           type="button"
           onClick={filter.onRemove}
           className={cn(
-            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium',
-            'bg-primary/10 text-primary border border-primary/20',
-            'hover:bg-primary/20 transition-colors'
+            'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium',
+            'bg-[#F5F5F4] text-[#111111] border border-[#E7E5E4]',
+            'hover:bg-[#111111] hover:text-white hover:border-[#111111] transition-colors'
           )}
           aria-label={`Remove ${filter.label} filter`}
         >

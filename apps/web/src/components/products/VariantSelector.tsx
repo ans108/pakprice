@@ -27,7 +27,7 @@ export default function VariantSelector({
   // If only one variant, no selection UI needed
   if (variants.length === 1) {
     return (
-      <div className="p-3 rounded-lg border border-border bg-muted/50 text-sm text-muted-foreground">
+      <div className="p-3 rounded-xl border border-[#E7E5E4] bg-[#F5F5F4]/60 text-sm text-[#57534E]">
         {variants[0].name}
       </div>
     );
@@ -76,7 +76,7 @@ export default function VariantSelector({
       {/* RAM options */}
       {ramOptions.length > 0 && (
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2">
             RAM
           </p>
           <div className="flex flex-wrap gap-2">
@@ -90,10 +90,10 @@ export default function VariantSelector({
                   disabled={!available}
                   onClick={() => handleRamClick(ram)}
                   className={cn(
-                    'px-3 py-1.5 rounded-lg border text-sm font-medium transition-all',
+                    'px-4 py-1.5 rounded-full border text-sm font-medium transition-all',
                     isActive
-                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                      : 'border-border bg-background text-foreground hover:border-primary/50 hover:bg-accent',
+                      ? 'border-[#111111] bg-[#111111] text-white'
+                      : 'border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111]',
                     !available && 'opacity-40 cursor-not-allowed'
                   )}
                   aria-pressed={isActive}
@@ -110,7 +110,7 @@ export default function VariantSelector({
       {/* Storage options */}
       {storageOptions.length > 0 && (
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2">
             Storage
           </p>
           <div className="flex flex-wrap gap-2">
@@ -125,10 +125,10 @@ export default function VariantSelector({
                   disabled={!available}
                   onClick={() => handleStorageClick(storage)}
                   className={cn(
-                    'px-3 py-1.5 rounded-lg border text-sm font-medium transition-all',
+                    'px-4 py-1.5 rounded-full border text-sm font-medium transition-all',
                     isActive
-                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                      : 'border-border bg-background text-foreground hover:border-primary/50 hover:bg-accent',
+                      ? 'border-[#111111] bg-[#111111] text-white'
+                      : 'border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111]',
                     !available && 'opacity-40 cursor-not-allowed'
                   )}
                   aria-pressed={isActive}
@@ -145,11 +145,11 @@ export default function VariantSelector({
       {/* Color options */}
       {colorOptions.length > 0 && (
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2">
             Color
             {selected.color && (
-              <span className="ml-2 normal-case font-normal text-foreground">
-                — {selected.color}
+              <span className="ml-2 normal-case font-medium text-[#111111]">
+                &mdash; {selected.color}
               </span>
             )}
           </p>
@@ -164,10 +164,10 @@ export default function VariantSelector({
                   disabled={!available}
                   onClick={() => handleColorClick(color)}
                   className={cn(
-                    'px-3 py-1.5 rounded-lg border text-sm transition-all',
+                    'px-4 py-1.5 rounded-full border text-sm transition-all',
                     isActive
-                      ? 'border-primary bg-primary text-primary-foreground shadow-sm font-medium'
-                      : 'border-border bg-background text-foreground hover:border-primary/50 hover:bg-accent',
+                      ? 'border-[#111111] bg-[#111111] text-white font-medium'
+                      : 'border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111]',
                     !available && 'opacity-40 cursor-not-allowed'
                   )}
                   aria-pressed={isActive}
@@ -182,14 +182,14 @@ export default function VariantSelector({
       )}
 
       {/* Selected variant summary */}
-      <div className="p-3 rounded-lg border border-border/50 bg-muted/40 text-sm text-muted-foreground">
-        <span className="font-medium text-foreground">Selected: </span>
+      <div className="p-3 rounded-xl border border-[#E7E5E4] bg-[#F5F5F4]/60 text-xs sm:text-sm text-[#57534E]">
+        <span className="font-semibold text-[#111111]">Selected: </span>
         {selected.name}
         {selected.model_number && (
-          <span className="ml-2 text-xs font-mono">({selected.model_number})</span>
+          <span className="ml-2 text-xs font-mono text-[#78716C]">({selected.model_number})</span>
         )}
         {selected.sku && (
-          <span className="ml-2 text-xs text-muted-foreground/70">SKU: {selected.sku}</span>
+          <span className="ml-2 text-xs text-[#78716C]">SKU: {selected.sku}</span>
         )}
       </div>
     </div>

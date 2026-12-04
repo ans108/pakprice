@@ -81,23 +81,23 @@ export function PriceAlertModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-in fade-in">
-      <div className="relative w-full max-w-md p-6 bg-card border border-border rounded-2xl shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[2px] animate-in fade-in">
+      <div className="relative w-full max-w-md p-6 bg-white border border-[#E7E5E4] rounded-2xl shadow-2xl">
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          className="absolute top-4 right-4 p-1.5 rounded-full text-[#78716C] hover:text-[#111111] hover:bg-[#F5F5F4] transition-colors"
           aria-label="Close dialog"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+        <div className="flex items-center gap-3 mb-5">
+          <div className="w-10 h-10 rounded-xl bg-[#F5F5F4] border border-[#E7E5E4] text-[#111111] flex items-center justify-center">
             <Bell className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-lg font-bold text-foreground">Set Price Alert</h3>
-            <p className="text-xs text-muted-foreground truncate max-w-[260px]">
+            <h3 className="font-display text-lg font-bold text-[#111111]">Set Price Alert</h3>
+            <p className="text-xs text-[#78716C] truncate max-w-[260px]">
               {productName} ({variantName})
             </p>
           </div>
@@ -105,12 +105,12 @@ export function PriceAlertModal({
 
         {!user ? (
           <div className="py-6 text-center">
-            <AlertCircle className="w-10 h-10 text-muted-foreground/40 mx-auto mb-3" />
-            <h4 className="text-base font-semibold text-foreground mb-1">Sign in required</h4>
-            <p className="text-xs text-muted-foreground mb-6">
+            <AlertCircle className="w-10 h-10 text-[#78716C] mx-auto mb-3" />
+            <h4 className="font-display text-base font-bold text-[#111111] mb-1">Sign in required</h4>
+            <p className="text-xs text-[#57534E] mb-6">
               You need a PakPrice account to receive instant notifications when prices drop.
             </p>
-            <Button asChild className="w-full">
+            <Button asChild className="w-full rounded-full">
               <Link href={`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '')}`}>
                 Sign In to Set Alert
               </Link>
@@ -118,29 +118,29 @@ export function PriceAlertModal({
           </div>
         ) : success ? (
           <div className="py-8 text-center animate-in zoom-in-95">
-            <div className="w-12 h-12 rounded-full bg-green-500/10 text-green-600 flex items-center justify-center mx-auto mb-3">
+            <div className="w-12 h-12 rounded-full bg-[#F0FDF4] text-[#16A34A] flex items-center justify-center mx-auto mb-3">
               <Check className="w-6 h-6" />
             </div>
-            <h4 className="text-base font-bold text-foreground mb-1">Price Alert Created!</h4>
-            <p className="text-xs text-muted-foreground">
-              We will notify you the moment the listed price drops to Rs. {Number(targetPrice).toLocaleString()}.
+            <h4 className="font-display text-base font-bold text-[#111111] mb-1">Price Alert Created!</h4>
+            <p className="text-xs text-[#57534E] font-price tabular-nums">
+              We will notify you the moment the listed price drops to Rs. {Number(targetPrice).toLocaleString('en-PK')}.
             </p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="p-3 bg-muted/40 rounded-xl border border-border flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Current Lowest Listed Price:</span>
-              <span className="font-bold text-foreground text-sm">
-                {currentPrice ? `Rs. ${currentPrice.toLocaleString()}` : 'Unavailable'}
+            <div className="p-3.5 bg-[#F5F5F4]/80 rounded-xl border border-[#E7E5E4] flex items-center justify-between text-xs">
+              <span className="text-[#57534E]">Current Lowest Listed Price:</span>
+              <span className="font-price font-bold text-[#111111] text-sm tabular-nums">
+                {currentPrice ? `Rs. ${currentPrice.toLocaleString('en-PK')}` : 'Unavailable'}
               </span>
             </div>
 
             <div>
-              <label htmlFor="targetPrice" className="block text-xs font-semibold text-foreground mb-1.5">
+              <label htmlFor="targetPrice" className="block text-xs font-semibold text-[#111111] mb-1.5">
                 Notify me when price drops below (PKR):
               </label>
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#78716C]">
                   Rs.
                 </span>
                 <input
@@ -154,45 +154,45 @@ export function PriceAlertModal({
                     setError(null);
                   }}
                   placeholder="e.g. 250000"
-                  className="w-full pl-10 pr-4 py-2.5 bg-background border border-border rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+                  className="w-full pl-10 pr-4 py-2.5 bg-white border border-[#E7E5E4] rounded-xl text-sm font-price font-medium text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all tabular-nums"
                 />
               </div>
             </div>
 
             {currentPrice && currentPrice > 0 && (
               <div>
-                <span className="block text-[11px] text-muted-foreground mb-1.5">Quick discount presets:</span>
+                <span className="block text-[11px] text-[#78716C] mb-1.5">Quick discount presets:</span>
                 <div className="grid grid-cols-3 gap-2">
                   {[5, 10, 15].map((pct) => (
                     <button
                       key={pct}
                       type="button"
                       onClick={() => applyPreset(pct)}
-                      className="py-1.5 text-xs font-medium rounded-lg border border-border bg-card hover:border-primary/50 hover:bg-accent transition-colors"
+                      className="py-1.5 text-xs font-medium rounded-full border border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111] hover:bg-[#F5F5F4] transition-colors font-price tabular-nums"
                     >
-                      -{pct}% (Rs. {Math.round(currentPrice * (1 - pct / 100)).toLocaleString()})
+                      -{pct}% (Rs. {Math.round(currentPrice * (1 - pct / 100)).toLocaleString('en-PK')})
                     </button>
                   ))}
                 </div>
               </div>
             )}
 
-            <p className="text-[11px] text-muted-foreground">
-              Alerts evaluate strictly against the store's verified listed price and trigger once upon drop.
+            <p className="text-[11px] text-[#78716C]">
+              Alerts evaluate strictly against the store&apos;s verified listed price and trigger once upon drop.
             </p>
 
             {error && (
-              <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 text-xs flex items-center gap-2">
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{error}</span>
               </div>
             )}
 
-            <div className="flex gap-2 pt-2">
-              <Button type="button" variant="outline" className="w-1/2" onClick={onClose} disabled={submitting}>
+            <div className="flex gap-2.5 pt-2">
+              <Button type="button" variant="outline" className="w-1/2 rounded-full" onClick={onClose} disabled={submitting}>
                 Cancel
               </Button>
-              <Button type="submit" className="w-1/2" disabled={submitting || !targetPrice}>
+              <Button type="submit" className="w-1/2 rounded-full" disabled={submitting || !targetPrice}>
                 {submitting ? (
                   <span className="flex items-center gap-1.5">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving...

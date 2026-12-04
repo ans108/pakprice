@@ -6,6 +6,7 @@ import type { Category, Brand } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/utils/cn';
+import { CONFIGURED_STORES } from '@pakprice/shared';
 
 interface FilterSidebarProps {
   categories: Category[];
@@ -26,16 +27,13 @@ interface FilterSidebarProps {
   onClearAll: () => void;
 }
 
-import { CONFIGURED_STORES } from '@pakprice/shared';
-
 const STORES = [
   { slug: '', name: 'All Stores' },
   ...CONFIGURED_STORES.map((s) => ({ slug: s.slug, name: s.name })),
 ];
 
 /**
- * Increment 6H FilterSidebar — desktop sidebar + mobile sheet.
- * Includes Category, Brand, Price Range, Store selector, and In-Stock / Multi-Store toggles.
+ * Pure-White Editorial FilterSidebar — desktop sidebar + mobile sheet.
  */
 export default function FilterSidebar({
   categories,
@@ -61,7 +59,6 @@ export default function FilterSidebar({
   const [priceExpanded, setPriceExpanded] = useState(true);
   const [storesExpanded, setStoresExpanded] = useState(true);
 
-  // Local state for price inputs
   const [localMin, setLocalMin] = useState(minPrice ? String(minPrice) : '');
   const [localMax, setLocalMax] = useState(maxPrice ? String(maxPrice) : '');
 
@@ -94,7 +91,6 @@ export default function FilterSidebar({
     );
   };
 
-  // Build root categories + children
   const rootCategories = categories.filter((c) => c.parent_id === null);
   const childCategories = (parentId: string) =>
     categories.filter((c) => c.parent_id === parentId);
@@ -103,7 +99,7 @@ export default function FilterSidebar({
     <div className="space-y-5">
       {/* Header row */}
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-foreground">Discovery Filters</h2>
+        <h2 className="font-display text-sm font-bold text-[#111111]">Filters</h2>
         {hasFilters && (
           <button
             type="button"
@@ -112,7 +108,7 @@ export default function FilterSidebar({
               setLocalMax('');
               onClearAll();
             }}
-            className="text-xs text-primary hover:underline font-medium"
+            className="text-xs text-[#57534E] hover:text-[#111111] underline underline-offset-2 font-medium transition-colors"
           >
             Clear all
           </button>
@@ -120,38 +116,38 @@ export default function FilterSidebar({
       </div>
 
       {/* Availability & Multi-Store Toggles */}
-      <div className="space-y-2">
-        <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-foreground select-none">
+      <div className="space-y-2.5">
+        <label className="flex items-center gap-2.5 cursor-pointer text-sm font-medium text-[#111111] select-none">
           <input
             type="checkbox"
             checked={inStockOnly}
             onChange={(e) => onInStockChange(e.target.checked || undefined)}
-            className="w-4 h-4 rounded border-border text-primary focus:ring-primary/40 cursor-pointer"
+            className="w-4 h-4 rounded border-[#D6D3D1] accent-[#111111] cursor-pointer"
           />
           <span>In Stock Only</span>
         </label>
 
-        <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-foreground select-none">
+        <label className="flex items-center gap-2.5 cursor-pointer text-sm font-medium text-[#111111] select-none">
           <input
             type="checkbox"
             checked={minStores === 2}
             onChange={(e) => onMinStoresChange(e.target.checked ? 2 : undefined)}
-            className="w-4 h-4 rounded border-border text-primary focus:ring-primary/40 cursor-pointer"
+            className="w-4 h-4 rounded border-[#D6D3D1] accent-[#111111] cursor-pointer"
           />
           <span className="flex items-center gap-1.5">
-            <Store className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <Store className="w-3.5 h-3.5 text-[#16A34A]" aria-hidden="true" />
             <span>2+ Stores Found</span>
           </span>
         </label>
       </div>
 
-      <div className="border-t border-border" />
+      <div className="border-t border-[#F5F5F4]" />
 
       {/* Price Range Filter */}
       <div>
         <button
           type="button"
-          className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2 hover:text-foreground transition-colors"
+          className="w-full flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2.5 hover:text-[#111111] transition-colors"
           onClick={() => setPriceExpanded((v) => !v)}
           aria-expanded={priceExpanded}
         >
@@ -164,40 +160,44 @@ export default function FilterSidebar({
         </button>
 
         {priceExpanded && (
-          <form onSubmit={handleApplyPrice} className="space-y-2 pt-1">
+          <form onSubmit={handleApplyPrice} className="space-y-2.5 pt-1">
             <div className="flex items-center gap-2">
               <Input
                 type="number"
                 placeholder="Min"
                 value={localMin}
                 onChange={(e) => setLocalMin(e.target.value)}
-                className="h-8 text-xs px-2"
+                className="h-9 text-xs px-2.5 rounded-xl font-price tabular-nums"
                 min="0"
               />
-              <span className="text-muted-foreground text-xs">—</span>
+              <span className="text-[#78716C] text-xs">&ndash;</span>
               <Input
                 type="number"
                 placeholder="Max"
                 value={localMax}
                 onChange={(e) => setLocalMax(e.target.value)}
-                className="h-8 text-xs px-2"
+                className="h-9 text-xs px-2.5 rounded-xl font-price tabular-nums"
                 min="0"
               />
             </div>
-            <Button type="submit" size="sm" variant="secondary" className="w-full h-7 text-xs">
+            <Button
+              type="submit"
+              size="sm"
+              className="w-full h-8 text-xs rounded-full bg-[#111111] text-white hover:bg-[#27272A]"
+            >
               Apply Price
             </Button>
           </form>
         )}
       </div>
 
-      <div className="border-t border-border" />
+      <div className="border-t border-[#F5F5F4]" />
 
       {/* Stores Filter */}
       <div>
         <button
           type="button"
-          className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2 hover:text-foreground transition-colors"
+          className="w-full flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2 hover:text-[#111111] transition-colors"
           onClick={() => setStoresExpanded((v) => !v)}
           aria-expanded={storesExpanded}
         >
@@ -210,7 +210,7 @@ export default function FilterSidebar({
         </button>
 
         {storesExpanded && (
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             {STORES.map((s) => (
               <FilterOption
                 key={s.slug || 'all'}
@@ -223,13 +223,13 @@ export default function FilterSidebar({
         )}
       </div>
 
-      <div className="border-t border-border" />
+      <div className="border-t border-[#F5F5F4]" />
 
       {/* Categories */}
       <div>
         <button
           type="button"
-          className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2 hover:text-foreground transition-colors"
+          className="w-full flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2 hover:text-[#111111] transition-colors"
           onClick={() => setCategoriesExpanded((v) => !v)}
           aria-expanded={categoriesExpanded}
         >
@@ -242,7 +242,7 @@ export default function FilterSidebar({
         </button>
 
         {categoriesExpanded && (
-          <div className="space-y-0.5">
+          <div className="space-y-1 max-h-64 overflow-y-auto pr-1">
             <FilterOption
               label="All Categories"
               isActive={!selectedCategory}
@@ -274,13 +274,13 @@ export default function FilterSidebar({
         )}
       </div>
 
-      <div className="border-t border-border" />
+      <div className="border-t border-[#F5F5F4]" />
 
       {/* Brands */}
       <div>
         <button
           type="button"
-          className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2 hover:text-foreground transition-colors"
+          className="w-full flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2 hover:text-[#111111] transition-colors"
           onClick={() => setBrandsExpanded((v) => !v)}
           aria-expanded={brandsExpanded}
         >
@@ -293,7 +293,7 @@ export default function FilterSidebar({
         </button>
 
         {brandsExpanded && (
-          <div className="space-y-0.5 max-h-56 overflow-y-auto pr-1">
+          <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
             <FilterOption
               label="All Brands"
               isActive={!selectedBrand}
@@ -323,11 +323,12 @@ export default function FilterSidebar({
           onClick={() => setMobileOpen((v) => !v)}
           id="filter-toggle-button"
           aria-expanded={mobileOpen}
+          className="rounded-full border-[#E7E5E4] bg-white text-[#111111]"
         >
           <SlidersHorizontal className="w-4 h-4 mr-2" aria-hidden="true" />
           Filters
           {hasFilters && (
-            <span className="ml-2 w-5 h-5 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">
+            <span className="ml-2 w-5 h-5 rounded-full bg-[#111111] text-white text-xs flex items-center justify-center font-bold tabular-nums">
               {activeFilterCount}
             </span>
           )}
@@ -336,25 +337,24 @@ export default function FilterSidebar({
         {/* Mobile drawer */}
         {mobileOpen && (
           <>
-            {/* Backdrop */}
             <div
-              className="fixed inset-0 bg-black/40 z-40 animate-fade-in"
+              className="fixed inset-0 bg-black/30 backdrop-blur-[2px] z-40 animate-fade-in"
               onClick={() => setMobileOpen(false)}
               aria-hidden="true"
             />
-            {/* Sheet */}
             <div
-              className="fixed inset-y-0 left-0 w-72 bg-background border-r border-border z-50 overflow-y-auto p-6 animate-slide-up"
+              className="fixed inset-y-0 left-0 w-72 bg-white border-r border-[#E7E5E4] z-50 overflow-y-auto p-6 animate-slide-up"
               role="dialog"
               aria-label="Product discovery filters"
             >
               <div className="flex items-center justify-between mb-6">
-                <h2 className="font-semibold text-foreground">Discovery Filters</h2>
+                <h2 className="font-display font-bold text-[#111111]">Discovery Filters</h2>
                 <Button
                   variant="ghost"
                   size="icon"
                   onClick={() => setMobileOpen(false)}
                   aria-label="Close filters"
+                  className="rounded-full"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
                 </Button>
@@ -367,15 +367,13 @@ export default function FilterSidebar({
 
       {/* Desktop sidebar */}
       <aside className="hidden lg:block w-64 shrink-0" aria-label="Product discovery filters">
-        <div className="sticky top-24 p-4 rounded-xl border border-border bg-card shadow-sm">
+        <div className="sticky top-24 p-5 rounded-2xl border border-[#E7E5E4] bg-white">
           {content}
         </div>
       </aside>
     </>
   );
 }
-
-// ── FilterOption ──────────────────────────────────────────────
 
 interface FilterOptionProps {
   label: string;
@@ -391,17 +389,17 @@ function FilterOption({ label, isActive, onClick, isParent, indent }: FilterOpti
       type="button"
       onClick={onClick}
       className={cn(
-        'w-full text-left px-2 py-1.5 rounded-md text-sm transition-colors flex items-center justify-between',
-        indent ? 'pl-4 text-xs' : '',
+        'w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors flex items-center justify-between',
+        indent ? 'pl-5 text-xs' : '',
         isParent ? 'font-medium' : 'font-normal',
         isActive
-          ? 'bg-primary/10 text-primary font-medium'
-          : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+          ? 'bg-[#111111] text-white font-medium'
+          : 'text-[#57534E] hover:text-[#111111] hover:bg-[#F5F5F4]'
       )}
       aria-pressed={isActive}
     >
       <span className="line-clamp-1">{label}</span>
-      {isActive && <Check className="w-3.5 h-3.5 text-primary flex-shrink-0 ml-1" />}
+      {isActive && <Check className="w-3.5 h-3.5 text-white flex-shrink-0 ml-1" />}
     </button>
   );
 }

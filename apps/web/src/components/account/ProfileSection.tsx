@@ -47,40 +47,40 @@ export function ProfileSection() {
     }
   };
 
-  if (loading) return <div className="flex justify-center p-8"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>;
+  if (loading) return <div className="flex justify-center p-8"><Loader2 className="w-6 h-6 animate-spin text-[#111111]" /></div>;
 
   return (
-    <div className="bg-card border border-border rounded-xl p-6">
-      <h2 className="text-xl font-bold text-foreground mb-6">Profile Details</h2>
+    <div className="bg-white border border-[#E7E5E4] rounded-2xl p-6">
+      <h2 className="font-display text-xl font-bold text-[#111111] mb-6">Profile Details</h2>
 
       <form onSubmit={handleSave} className="space-y-4 max-w-md">
         <div>
-          <label className="block text-sm font-medium text-foreground mb-1">Email</label>
+          <label className="block text-sm font-medium text-[#111111] mb-1.5">Email</label>
           <input
             type="email"
             disabled
             value={user?.email || ''}
-            className="w-full px-3 py-2 bg-muted border border-border rounded-lg text-sm text-muted-foreground cursor-not-allowed"
+            className="w-full px-3.5 py-2.5 bg-[#F5F5F4] border border-[#E7E5E4] rounded-xl text-sm text-[#78716C] cursor-not-allowed"
           />
-          <p className="text-xs text-muted-foreground mt-1">Email cannot be changed.</p>
+          <p className="text-xs text-[#78716C] mt-1">Email cannot be changed.</p>
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-foreground mb-1">Display Name</label>
+          <label className="block text-sm font-medium text-[#111111] mb-1.5">Display Name</label>
           <input
             type="text"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
-            className="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
-            placeholder="John Doe"
+            className="w-full px-3.5 py-2.5 bg-white border border-[#E7E5E4] rounded-xl text-sm text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all"
+            placeholder="Ali Ahmed"
           />
         </div>
 
         <div className="pt-2 flex items-center gap-4">
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" disabled={saving} className="rounded-full px-6">
             {saving ? 'Saving...' : 'Save Changes'}
           </Button>
-          {success && <span className="text-sm text-green-600 flex items-center gap-1"><Check className="w-4 h-4" /> Saved</span>}
+          {success && <span className="text-sm text-[#16A34A] font-medium flex items-center gap-1"><Check className="w-4 h-4" /> Saved</span>}
         </div>
       </form>
     </div>

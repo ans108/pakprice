@@ -86,32 +86,31 @@ export default function BankOffersPage() {
   });
 
   return (
-    <div className="container-section py-10">
+    <div className="container-section py-10 lg:py-14">
       {/* Header */}
       <div className="mb-8 max-w-2xl">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold mb-3">
+        <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/20 text-xs font-semibold mb-3.5">
           <CreditCard className="w-3.5 h-3.5" />
-          Card Discounts & Cashback
+          Card Discounts &amp; Cashback
         </div>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-foreground tracking-tight">
-          Bank & Card Offers
+        <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#111111] tracking-tight">
+          Bank &amp; Card Offers
         </h1>
-        <p className="text-sm sm:text-base text-muted-foreground mt-2">
-          Save on your electronics and online purchases by paying with eligible debit and credit cards from major Pakistani banks.
+        <p className="text-sm sm:text-base text-[#57534E] mt-2">
+          Save on electronics and online orders when paying with eligible debit and credit cards from leading Pakistani banks.
         </p>
       </div>
 
       {/* Filter controls */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-8">
-        {/* Store filter */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 scrollbar-none flex-1">
+        <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 no-scrollbar flex-1">
           <button
             onClick={() => setSelectedStoreId('all')}
             className={cn(
-              'px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all',
+              'px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all border',
               selectedStoreId === 'all'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-accent'
+                ? 'bg-[#111111] text-white border-[#111111]'
+                : 'bg-[#F5F5F4] border-transparent text-[#57534E] hover:bg-[#E7E5E4] hover:text-[#111111]'
             )}
           >
             All Stores
@@ -121,10 +120,10 @@ export default function BankOffersPage() {
               key={store.id}
               onClick={() => setSelectedStoreId(store.id)}
               className={cn(
-                'px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5',
+                'px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 border',
                 selectedStoreId === store.id
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-accent'
+                  ? 'bg-[#111111] text-white border-[#111111]'
+                  : 'bg-[#F5F5F4] border-transparent text-[#57534E] hover:bg-[#E7E5E4] hover:text-[#111111]'
               )}
             >
               {store.name}
@@ -132,12 +131,11 @@ export default function BankOffersPage() {
           ))}
         </div>
 
-        {/* Bank selector */}
         {uniqueBanks.length > 0 && (
           <select
             value={selectedBank}
             onChange={(e) => setSelectedBank(e.target.value)}
-            className="px-3 py-2 bg-card border border-border rounded-xl text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+            className="h-9 px-4 bg-white border border-[#E7E5E4] rounded-full text-xs font-medium text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10"
           >
             <option value="all">All Banks</option>
             {uniqueBanks.map((b) => (
@@ -152,16 +150,16 @@ export default function BankOffersPage() {
       {/* Content */}
       {loading ? (
         <div className="py-20 flex justify-center">
-          <Loader2 className="w-8 h-8 animate-spin text-primary" />
+          <Loader2 className="w-8 h-8 animate-spin text-[#111111]" />
         </div>
       ) : activeOffers.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card/50 p-12 text-center max-w-lg mx-auto">
-          <CreditCard className="w-12 h-12 text-muted-foreground/30 mx-auto mb-3" />
-          <h3 className="text-lg font-bold text-foreground">No active bank offers available</h3>
-          <p className="text-xs text-muted-foreground mt-1 mb-6">
+        <div className="rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/40 p-12 text-center max-w-lg mx-auto">
+          <CreditCard className="w-11 h-11 text-[#78716C] mx-auto mb-3" />
+          <h3 className="font-display text-lg font-bold text-[#111111]">No active bank offers available</h3>
+          <p className="text-xs text-[#57534E] mt-1 mb-6">
             There are currently no active bank card promotions for the selected filter. Check back soon for updated partner deals!
           </p>
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" className="rounded-full">
             <Link href="/search">Browse Products</Link>
           </Button>
         </div>
@@ -185,64 +183,60 @@ export default function BankOffersPage() {
             return (
               <div
                 key={offer.id}
-                className="group relative flex flex-col justify-between p-6 rounded-2xl border border-border bg-card hover:border-primary/40 hover:shadow-lg hover:shadow-primary/5 transition-all"
+                className="group relative flex flex-col justify-between p-6 rounded-2xl border border-[#E7E5E4] bg-white hover:border-[#D6D3D1] hover:shadow-[0_12px_32px_-12px_rgba(17,17,17,0.1)] transition-all"
               >
                 <div>
-                  {/* Header: Bank & Store */}
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-[#F5F5F4] border border-[#E7E5E4] text-[#111111] flex items-center justify-center shrink-0">
                         <CreditCard className="w-5 h-5" />
                       </div>
                       <div>
-                        <h4 className="text-sm font-bold text-foreground">{offer.bank_name}</h4>
+                        <h4 className="font-display text-sm font-bold text-[#111111]">{offer.bank_name}</h4>
                         <div className="flex items-center gap-1.5 mt-0.5">
                           {offer.card_type && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-muted text-muted-foreground">
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F5F5F4] text-[#57534E]">
                               {offer.card_type}
                             </span>
                           )}
-                          <span className="text-[10px] text-muted-foreground">
+                          <span className="text-[11px] text-[#78716C]">
                             at {offer.store?.name || 'Partner Store'}
                           </span>
                         </div>
                       </div>
                     </div>
 
-                    <span className="text-base font-extrabold text-primary shrink-0">
+                    <span className="font-price text-base font-extrabold text-[#16A34A] shrink-0 tabular-nums">
                       {discountLabel}
                     </span>
                   </div>
 
-                  {/* Description */}
-                  <p className="text-sm font-semibold text-foreground mb-2 line-clamp-2">
+                  <p className="text-sm font-semibold text-[#111111] mb-2 line-clamp-2">
                     {offer.description || `Get ${discountLabel} when paying with ${offer.bank_name} cards.`}
                   </p>
 
-                  {/* Terms */}
-                  <div className="space-y-1 my-3 text-xs text-muted-foreground">
+                  <div className="space-y-1 my-3 text-xs text-[#78716C] font-price tabular-nums">
                     {offer.min_purchase && (
-                      <p>• Min. spend: Rs. {offer.min_purchase.toLocaleString()}</p>
+                      <p>&bull; Min. spend: Rs. {offer.min_purchase.toLocaleString('en-PK')}</p>
                     )}
                     {offer.max_discount && (
-                      <p>• Max. savings cap: Rs. {offer.max_discount.toLocaleString()}</p>
+                      <p>&bull; Max. savings cap: Rs. {offer.max_discount.toLocaleString('en-PK')}</p>
                     )}
-                    <p className="flex items-center gap-1">
-                      <Calendar className="w-3 h-3 text-muted-foreground/70" />
+                    <p className="flex items-center gap-1 font-sans">
+                      <Calendar className="w-3 h-3 text-[#78716C]" />
                       <span>Valid until: {expiryDate}</span>
                     </p>
                   </div>
                 </div>
 
-                {/* Footer action */}
-                <div className="mt-4 pt-4 border-t border-border flex items-center justify-between">
-                  <div className="flex items-center gap-1 text-[11px] text-green-600 dark:text-green-400 font-medium">
+                <div className="mt-4 pt-4 border-t border-[#F5F5F4] flex items-center justify-between">
+                  <div className="flex items-center gap-1 text-[11px] text-[#16A34A] font-semibold">
                     <ShieldCheck className="w-3.5 h-3.5" />
                     <span>Verified Bank Partner</span>
                   </div>
 
                   {offer.store?.base_url && (
-                    <Button asChild variant="ghost" size="sm" className="h-8 gap-1 text-xs">
+                    <Button asChild variant="ghost" size="sm" className="h-8 gap-1 text-xs rounded-full">
                       <a
                         href={offer.store.base_url}
                         target="_blank"

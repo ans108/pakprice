@@ -7,25 +7,28 @@ interface SkeletonProps {
 export function Skeleton({ className }: SkeletonProps) {
   return (
     <div
-      className={cn('animate-pulse rounded-md bg-muted', className)}
+      className={cn('animate-pulse rounded-lg bg-[#F5F5F4]', className)}
       aria-hidden="true"
     />
   );
 }
 
-/** Skeleton that matches the ProductCard layout */
+/** Skeleton that matches the Pure-White Editorial ProductCard layout */
 export function ProductCardSkeleton() {
   return (
-    <div className="flex flex-col rounded-2xl border border-border bg-card overflow-hidden">
-      {/* Image placeholder */}
-      <Skeleton className="w-full aspect-square" />
-      {/* Content */}
-      <div className="p-4 space-y-2">
-        <Skeleton className="h-3 w-1/3" />
+    <div className="flex flex-col rounded-2xl border border-[#E7E5E4] bg-white p-3.5">
+      <Skeleton className="w-full aspect-[4/3] rounded-xl" />
+      <div className="pt-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <Skeleton className="h-3 w-16" />
+          <Skeleton className="h-5 w-16 rounded-full" />
+        </div>
         <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-4/5" />
-        <Skeleton className="h-3 w-1/4 mt-1" />
-        <Skeleton className="h-8 w-full mt-3 rounded-lg" />
+        <Skeleton className="h-4 w-3/4" />
+        <div className="pt-2 flex items-center justify-between gap-2">
+          <Skeleton className="h-6 w-24" />
+          <Skeleton className="h-5 w-20 rounded-full" />
+        </div>
       </div>
     </div>
   );

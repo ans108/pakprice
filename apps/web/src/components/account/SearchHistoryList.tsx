@@ -44,17 +44,17 @@ export function SearchHistoryList() {
     }
   };
 
-  if (loading) return <div className="flex justify-center p-8"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>;
+  if (loading) return <div className="flex justify-center p-8"><Loader2 className="w-6 h-6 animate-spin text-[#111111]" /></div>;
 
   if (history.length === 0) {
     return (
-      <div className="bg-card border border-border rounded-xl p-12 flex flex-col items-center justify-center text-center">
-        <History className="w-12 h-12 text-muted-foreground/30 mb-4" />
-        <h2 className="text-xl font-bold text-foreground mb-2">No search history</h2>
-        <p className="text-sm text-muted-foreground mb-6">
+      <div className="bg-white border border-[#E7E5E4] rounded-2xl p-12 flex flex-col items-center justify-center text-center">
+        <History className="w-11 h-11 text-[#78716C] mb-4" />
+        <h2 className="font-display text-xl font-bold text-[#111111] mb-2">No search history</h2>
+        <p className="text-sm text-[#57534E] mb-6">
           Your recent searches will appear here.
         </p>
-        <Button asChild>
+        <Button asChild className="rounded-full px-6">
           <Link href="/search">Start Searching</Link>
         </Button>
       </div>
@@ -62,31 +62,31 @@ export function SearchHistoryList() {
   }
 
   return (
-    <div className="bg-card border border-border rounded-xl p-6">
+    <div className="bg-white border border-[#E7E5E4] rounded-2xl p-6">
       <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold text-foreground">Search History</h2>
-        <Button variant="ghost" size="sm" onClick={clearAllHistory} className="text-muted-foreground hover:text-red-500">
+        <h2 className="font-display text-xl font-bold text-[#111111]">Search History</h2>
+        <Button variant="ghost" size="sm" onClick={clearAllHistory} className="text-[#57534E] hover:text-rose-600 rounded-full">
           Clear All
         </Button>
       </div>
 
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-[#E7E5E4]">
         {history.map((item) => (
           <div key={item.id} className="py-3 flex items-center justify-between gap-4 group">
             <Link 
               href={`/search?q=${encodeURIComponent(item.query)}`}
               className="flex items-center gap-3 flex-1 min-w-0"
             >
-              <Search className="w-4 h-4 text-muted-foreground shrink-0" />
+              <Search className="w-4 h-4 text-[#78716C] shrink-0" />
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-foreground truncate group-hover:text-primary transition-colors">
+                <p className="text-sm font-medium text-[#111111] truncate group-hover:underline">
                   {item.query}
                 </p>
-                <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-0.5">
+                <div className="flex items-center gap-2 text-[11px] text-[#78716C] mt-0.5 font-price tabular-nums">
                   <span>{new Date(item.created_at).toLocaleDateString()}</span>
                   {item.result_count !== null && (
                     <>
-                      <span>•</span>
+                      <span>&middot;</span>
                       <span>{item.result_count} result{item.result_count !== 1 ? 's' : ''}</span>
                     </>
                   )}
@@ -97,7 +97,7 @@ export function SearchHistoryList() {
             <Button
               variant="ghost"
               size="icon"
-              className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-red-500 hover:bg-red-50 transition-all shrink-0"
+              className="opacity-0 group-hover:opacity-100 text-[#78716C] hover:text-rose-600 hover:bg-rose-50 transition-all shrink-0 rounded-full"
               onClick={() => removeHistoryItem(item.id)}
               aria-label="Remove search history"
             >

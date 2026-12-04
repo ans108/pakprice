@@ -1,19 +1,26 @@
 import React from 'react';
 import Link from 'next/link';
-import { TrendingDown, Github, Mail } from 'lucide-react';
+import { TrendingUp, Github, Mail } from 'lucide-react';
+
+const storeLinks = [
+  { label: 'PriceOye', href: '/search?store=priceoye' },
+  { label: 'Telemart', href: '/search?store=telemart' },
+  { label: 'Shophive', href: '/search?store=shophive' },
+  { label: 'Naheed', href: '/search?store=naheed' },
+  { label: 'Al-Fatah', href: '/search?store=al-fatah' },
+];
 
 const footerLinks = {
   Platform: [
     { label: 'Browse Products', href: '/search' },
+    { label: 'All Verified Stores', href: '/stores' },
     { label: 'Coupons & Vouchers', href: '/coupons' },
     { label: 'Bank & Card Offers', href: '/bank-offers' },
-    { label: 'Compare Prices', href: '/compare' },
+    { label: 'Compare Side-by-Side', href: '/compare' },
   ],
   Company: [
-    { label: 'About Us', href: '/about' },
-    { label: 'Contact', href: '/contact' },
-  ],
-  Legal: [
+    { label: 'About PakPrice', href: '/about' },
+    { label: 'Contact Us', href: '/contact' },
     { label: 'Privacy Policy', href: '/privacy' },
     { label: 'Terms of Service', href: '/terms' },
   ],
@@ -23,56 +30,73 @@ export default function Footer() {
   const currentYear = new Date().getFullYear();
 
   return (
-    <footer className="bg-card border-t border-border" role="contentinfo">
-      <div className="container-section py-12 lg:py-16">
-        {/* Top grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 lg:gap-12">
+    <footer className="bg-white border-t border-[#E7E5E4]" role="contentinfo">
+      <div className="container-section py-14 lg:py-16">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-10 lg:gap-12">
           {/* Brand column */}
           <div className="col-span-2 md:col-span-1">
             <Link href="/" className="flex items-center gap-2 mb-4 group w-fit">
-              <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary text-primary-foreground">
-                <TrendingDown className="w-4 h-4" aria-hidden="true" />
-              </div>
-              <span className="text-lg font-bold">
-                <span className="text-primary">Pak</span>
-                <span className="text-foreground">Price</span>
+              <span className="font-display text-xl font-extrabold tracking-tight text-[#111111]">
+                PakPrice
+              </span>
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/15">
+                <TrendingUp className="w-3 h-3" aria-hidden="true" />
               </span>
             </Link>
-            <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">
-              Pakistan&apos;s smart price comparison platform. Find the best deals across 5 core
-              Pakistani stores in one place.
+            <p className="text-sm text-[#57534E] leading-relaxed max-w-xs">
+              Pakistan&apos;s unbiased price comparison engine across 5 trusted national retailers — built for speed and transparency.
             </p>
-            {/* Social & contact links */}
-            <div className="flex items-center gap-3 mt-6" aria-label="Social and contact links">
+            <div className="flex items-center gap-2.5 mt-5" aria-label="Social and contact links">
               <a
                 href="https://github.com/ans108/pakprice"
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="PakPrice on GitHub"
-                className="text-muted-foreground hover:text-foreground transition-colors"
+                className="w-9 h-9 rounded-full bg-[#F5F5F4] text-[#57534E] hover:bg-[#111111] hover:text-white flex items-center justify-center transition-colors"
               >
                 <Github className="w-4 h-4" aria-hidden="true" />
               </a>
               <Link
                 href="/contact"
                 aria-label="Contact PakPrice"
-                className="text-muted-foreground hover:text-foreground transition-colors"
+                className="w-9 h-9 rounded-full bg-[#F5F5F4] text-[#57534E] hover:bg-[#111111] hover:text-white flex items-center justify-center transition-colors"
               >
                 <Mail className="w-4 h-4" aria-hidden="true" />
               </Link>
             </div>
           </div>
 
+          {/* 5 Core Stores column */}
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#111111] mb-4">
+              Core Stores
+            </h3>
+            <ul className="space-y-2.5" role="list">
+              {storeLinks.map((store) => (
+                <li key={store.href}>
+                  <Link
+                    href={store.href}
+                    className="text-sm text-[#57534E] hover:text-[#111111] transition-colors"
+                  >
+                    {store.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
           {/* Link columns */}
           {Object.entries(footerLinks).map(([category, links]) => (
             <div key={category}>
-              <h3 className="text-sm font-semibold text-foreground mb-4">{category}</h3>
-              <ul className="space-y-3" role="list">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#111111] mb-4">
+                {category}
+              </h3>
+              <ul className="space-y-2.5" role="list">
                 {links.map((link) => (
                   <li key={link.href}>
                     <Link
                       href={link.href}
-                      className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                      className="text-sm text-[#57534E] hover:text-[#111111] transition-colors"
                     >
                       {link.label}
                     </Link>
@@ -84,12 +108,12 @@ export default function Footer() {
         </div>
 
         {/* Bottom bar */}
-        <div className="mt-12 pt-8 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="text-sm text-muted-foreground">
+        <div className="mt-12 pt-8 border-t border-[#E7E5E4] flex flex-col sm:flex-row items-center justify-between gap-4">
+          <p className="text-xs text-[#78716C]">
             &copy; {currentYear} PakPrice. All rights reserved.
           </p>
-          <p className="text-sm text-muted-foreground">
-            Prices may vary. Always verify on the store&apos;s website.
+          <p className="text-xs text-[#78716C]">
+            Live verified PKR offers across PriceOye, Telemart, Shophive, Naheed &amp; Al-Fatah.
           </p>
         </div>
       </div>

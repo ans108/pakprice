@@ -33,12 +33,12 @@ export function CompareButton({ product, className, variant = 'icon' }: CompareB
         <div className={cn(
           "w-4 h-4 rounded border flex items-center justify-center transition-colors",
           active 
-            ? "bg-primary border-primary text-primary-foreground" 
-            : "border-input bg-background group-hover:border-primary/50"
+            ? "bg-[#111111] border-[#111111] text-white" 
+            : "border-[#E7E5E4] bg-white group-hover:border-[#111111]"
         )}>
           {active && <Scale className="w-2.5 h-2.5" />}
         </div>
-        <span className="text-muted-foreground group-hover:text-foreground transition-colors">
+        <span className="text-[#57534E] group-hover:text-[#111111] transition-colors">
           Compare
         </span>
       </label>
@@ -50,10 +50,10 @@ export function CompareButton({ product, className, variant = 'icon' }: CompareB
       <button
         onClick={handleClick}
         className={cn(
-          'flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-colors',
+          'flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-medium border transition-colors',
           active
-            ? 'bg-primary/10 text-primary hover:bg-primary/20'
-            : 'bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground',
+            ? 'bg-[#111111] border-[#111111] text-white'
+            : 'bg-white border-[#E7E5E4] text-[#111111] hover:bg-[#F5F5F4]',
           className
         )}
         aria-label={active ? "Remove from compare" : "Add to compare"}
@@ -69,10 +69,10 @@ export function CompareButton({ product, className, variant = 'icon' }: CompareB
     <button
       onClick={handleClick}
       className={cn(
-        'p-2 rounded-full transition-all duration-200 backdrop-blur-sm',
+        'p-2 rounded-full transition-all duration-200',
         active
-          ? 'bg-primary text-primary-foreground shadow-md scale-110'
-          : 'bg-background/80 text-muted-foreground hover:bg-background hover:text-foreground hover:scale-110 shadow-sm border border-border/50',
+          ? 'bg-[#111111] text-white shadow-sm'
+          : 'bg-white/95 text-[#57534E] hover:text-[#111111] hover:bg-white shadow-sm border border-[#E7E5E4]',
         className
       )}
       aria-label={active ? "Remove from compare" : "Add to compare"}

@@ -63,8 +63,13 @@ export default async function SearchPage() {
   return (
     <Suspense
       fallback={
-        <div className="container-section py-8">
-          <div className="h-8 w-48 bg-muted animate-pulse rounded" />
+        <div className="container-section py-10 space-y-6">
+          <div className="h-10 w-64 bg-[#F5F5F4] animate-pulse rounded-xl" />
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-5">
+            <div className="h-72 bg-[#F5F5F4] animate-pulse rounded-2xl" />
+            <div className="h-72 bg-[#F5F5F4] animate-pulse rounded-2xl" />
+            <div className="h-72 bg-[#F5F5F4] animate-pulse rounded-2xl hidden lg:block" />
+          </div>
         </div>
       }
     >

@@ -86,30 +86,30 @@ export default function CouponsPage() {
   });
 
   return (
-    <div className="container-section py-10">
+    <div className="container-section py-10 lg:py-14">
       {/* Header */}
       <div className="mb-8 max-w-2xl">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold mb-3">
+        <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/20 text-xs font-semibold mb-3.5">
           <Tag className="w-3.5 h-3.5" />
           Verified Store Vouchers
         </div>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-foreground tracking-tight">
-          Coupons & Promo Codes
+        <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#111111] tracking-tight">
+          Coupons &amp; Promo Codes
         </h1>
-        <p className="text-sm sm:text-base text-muted-foreground mt-2">
-          Discover verified store-specific coupons and promo codes to save extra on your orders across Pakistan's top retailers.
+        <p className="text-sm sm:text-base text-[#57534E] mt-2">
+          Discover verified store-specific coupons and promo codes to save extra on orders across Pakistan&apos;s top retailers.
         </p>
       </div>
 
       {/* Store Filter Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-8 scrollbar-none">
+      <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-8 no-scrollbar">
         <button
           onClick={() => setSelectedStoreId('all')}
           className={cn(
-            'px-4 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-all',
+            'px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all border',
             selectedStoreId === 'all'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-accent'
+              ? 'bg-[#111111] text-white border-[#111111]'
+              : 'bg-[#F5F5F4] border-transparent text-[#57534E] hover:bg-[#E7E5E4] hover:text-[#111111]'
           )}
         >
           All Stores ({coupons.length})
@@ -119,10 +119,10 @@ export default function CouponsPage() {
             key={store.id}
             onClick={() => setSelectedStoreId(store.id)}
             className={cn(
-              'px-4 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-all flex items-center gap-2',
+              'px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-2 border',
               selectedStoreId === store.id
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-accent'
+                ? 'bg-[#111111] text-white border-[#111111]'
+                : 'bg-[#F5F5F4] border-transparent text-[#57534E] hover:bg-[#E7E5E4] hover:text-[#111111]'
             )}
           >
             {store.logo_url && (
@@ -136,16 +136,16 @@ export default function CouponsPage() {
       {/* Content */}
       {loading ? (
         <div className="py-20 flex justify-center">
-          <Loader2 className="w-8 h-8 animate-spin text-primary" />
+          <Loader2 className="w-8 h-8 animate-spin text-[#111111]" />
         </div>
       ) : activeCoupons.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card/50 p-12 text-center max-w-lg mx-auto">
-          <Tag className="w-12 h-12 text-muted-foreground/30 mx-auto mb-3" />
-          <h3 className="text-lg font-bold text-foreground">No active coupons available</h3>
-          <p className="text-xs text-muted-foreground mt-1 mb-6">
+        <div className="rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/40 p-12 text-center max-w-lg mx-auto">
+          <Tag className="w-11 h-11 text-[#78716C] mx-auto mb-3" />
+          <h3 className="font-display text-lg font-bold text-[#111111]">No active coupons available</h3>
+          <p className="text-xs text-[#57534E] mt-1 mb-6">
             There are currently no active promotional coupons for this store. Check back soon for fresh codes!
           </p>
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" className="rounded-full">
             <Link href="/search">Browse Best Prices</Link>
           </Button>
         </div>
@@ -156,7 +156,7 @@ export default function CouponsPage() {
             const discountLabel =
               coupon.discount_type === 'percent'
                 ? `${coupon.discount_value}% OFF`
-                : `Rs. ${coupon.discount_value.toLocaleString()} OFF`;
+                : `Rs. ${coupon.discount_value.toLocaleString('en-PK')} OFF`;
 
             const expiryDate = coupon.valid_until
               ? new Date(coupon.valid_until).toLocaleDateString('en-US', {
@@ -169,13 +169,12 @@ export default function CouponsPage() {
             return (
               <div
                 key={coupon.id}
-                className="group relative flex flex-col justify-between p-6 rounded-2xl border border-border bg-card hover:border-primary/40 hover:shadow-lg hover:shadow-primary/5 transition-all"
+                className="group relative flex flex-col justify-between p-6 rounded-2xl border border-[#E7E5E4] bg-white hover:border-[#D6D3D1] hover:shadow-[0_12px_32px_-12px_rgba(17,17,17,0.1)] transition-all"
               >
                 <div>
-                  {/* Store & Discount header */}
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-10 h-10 rounded-xl bg-white border border-border flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                      <div className="w-10 h-10 rounded-xl bg-[#F5F5F4] border border-[#E7E5E4] flex items-center justify-center p-1 shrink-0 overflow-hidden">
                         {coupon.store?.logo_url ? (
                           <img
                             src={coupon.store.logo_url}
@@ -183,63 +182,60 @@ export default function CouponsPage() {
                             className="object-contain max-w-full max-h-full"
                           />
                         ) : (
-                          <Store className="w-5 h-5 text-muted-foreground" />
+                          <Store className="w-5 h-5 text-[#57534E]" />
                         )}
                       </div>
                       <div>
-                        <h4 className="text-xs font-semibold text-foreground">
+                        <h4 className="text-xs font-bold text-[#111111]">
                           {coupon.store?.name || 'Partner Store'}
                         </h4>
-                        <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-md bg-green-500/10 text-green-700 dark:text-green-400 mt-0.5">
+                        <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F0FDF4] text-[#16A34A] mt-0.5">
                           Verified Active
                         </span>
                       </div>
                     </div>
 
-                    <span className="text-base font-extrabold text-primary">
+                    <span className="font-price text-base font-extrabold text-[#111111] tabular-nums">
                       {discountLabel}
                     </span>
                   </div>
 
-                  {/* Description */}
-                  <p className="text-sm font-semibold text-foreground mb-1 line-clamp-2">
+                  <p className="text-sm font-semibold text-[#111111] mb-1 line-clamp-2">
                     {coupon.description || `Save ${discountLabel} on your purchase.`}
                   </p>
 
-                  {/* Terms */}
-                  <div className="space-y-1 my-3 text-xs text-muted-foreground">
+                  <div className="space-y-1 my-3 text-xs text-[#78716C] font-price tabular-nums">
                     {coupon.min_order && (
-                      <p>• Min. order: Rs. {coupon.min_order.toLocaleString()}</p>
+                      <p>&bull; Min. order: Rs. {coupon.min_order.toLocaleString('en-PK')}</p>
                     )}
                     {coupon.max_discount && (
-                      <p>• Max discount: Rs. {coupon.max_discount.toLocaleString()}</p>
+                      <p>&bull; Max discount: Rs. {coupon.max_discount.toLocaleString('en-PK')}</p>
                     )}
-                    <p className="flex items-center gap-1">
-                      <Calendar className="w-3 h-3 text-muted-foreground/70" />
+                    <p className="flex items-center gap-1 font-sans">
+                      <Calendar className="w-3 h-3 text-[#78716C]" />
                       <span>Expires: {expiryDate}</span>
                     </p>
                   </div>
                 </div>
 
-                {/* Voucher code & action */}
-                <div className="mt-4 pt-4 border-t border-border flex items-center gap-2">
+                <div className="mt-4 pt-4 border-t border-[#F5F5F4] flex items-center gap-2">
                   <button
                     onClick={() => copyToClipboard(coupon.code)}
-                    className="flex-1 flex items-center justify-between px-3 py-2 rounded-xl bg-muted/60 hover:bg-muted border border-dashed border-primary/40 text-xs font-mono font-bold tracking-wider transition-colors"
+                    className="flex-1 flex items-center justify-between px-3.5 py-2 rounded-full bg-[#F5F5F4] hover:bg-[#E7E5E4] border border-dashed border-[#111111]/30 text-xs font-mono font-bold tracking-wider text-[#111111] transition-colors"
                     title="Click to copy code"
                   >
                     <span className="truncate">{coupon.code}</span>
                     {isCopied ? (
-                      <span className="flex items-center gap-1 text-[11px] font-sans text-green-600 font-semibold shrink-0">
+                      <span className="flex items-center gap-1 text-[11px] font-sans text-[#16A34A] font-semibold shrink-0">
                         <Check className="w-3.5 h-3.5" /> Copied
                       </span>
                     ) : (
-                      <Copy className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary shrink-0" />
+                      <Copy className="w-3.5 h-3.5 text-[#57534E] group-hover:text-[#111111] shrink-0" />
                     )}
                   </button>
 
                   {coupon.store?.base_url && (
-                    <Button asChild variant="outline" size="icon" className="shrink-0 h-9 w-9 rounded-xl">
+                    <Button asChild variant="outline" size="icon" className="shrink-0 h-9 w-9 rounded-full">
                       <a
                         href={coupon.url || coupon.store.base_url}
                         target="_blank"

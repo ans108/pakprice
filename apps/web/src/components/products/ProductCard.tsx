@@ -1,6 +1,5 @@
 import React from 'react';
 import Link from 'next/link';
-import { Tag, Layers, ArrowRight, Store } from 'lucide-react';
 import type { ProductWithRelations } from '@/types';
 import ProductImage from './ProductImage';
 import { FavoriteButton } from './FavoriteButton';
@@ -14,116 +13,91 @@ interface ProductCardProps {
 }
 
 /**
- * ProductCard — reusable grid card for canonical product discovery.
- *
- * Displays:
- *   - Product image (via ProductImage with safe fallback)
- *   - Brand name badge
- *   - Product name
- *   - Multi-store badge (e.g. "3 stores found")
- *   - Category chip (if available)
- *   - Variant count
- *   - Lowest eligible price ("From Rs. X") & store count
- *   - Favorite button
- *
- * Links to /products/[slug] to see all store-by-store prices.
+ * ProductCard — Pure-White Editorial Jet Black canonical product card.
+ * Keeps strictly 4 crisp rows aligned horizontally across all grid columns.
  */
 export default function ProductCard({ product, variantCount = 0, className }: ProductCardProps) {
+  const storeCount = product.store_count ?? 0;
+  const lowestPrice = product.lowest_price ?? null;
+  const highestPrice = product.highest_price ?? null;
+  const savings =
+    lowestPrice && highestPrice && highestPrice > lowestPrice
+      ? highestPrice - lowestPrice
+      : 0;
+
   return (
     <Link
       href={`/products/${product.slug}`}
       className={cn(
-        'group flex flex-col rounded-2xl border border-border bg-card overflow-hidden',
-        'hover:border-primary/40 hover:shadow-lg hover:shadow-primary/5',
+        'group flex flex-col rounded-2xl border border-[#E7E5E4] bg-white p-3.5',
+        'hover:border-[#D6D3D1] hover:shadow-[0_12px_32px_-12px_rgba(17,17,17,0.12)] hover:-translate-y-0.5',
         'transition-all duration-200',
         className
       )}
       aria-label={`View prices for ${product.name}`}
     >
-      {/* Image area */}
-      <div className="relative w-full aspect-square bg-muted/50 overflow-hidden">
+      {/* Top studio image stage */}
+      <div className="relative w-full aspect-[4/3] rounded-xl bg-[#F5F5F4] overflow-hidden p-3">
         <ProductImage
           product={product}
           variant={null}
           fill
-          className="group-hover:scale-105 transition-transform duration-300"
+          className="object-contain p-3 mix-blend-multiply group-hover:scale-[1.03] transition-transform duration-300"
         />
-        <div className="absolute top-2 right-2 z-10 flex flex-col gap-2">
+        <div className="absolute top-2.5 right-2.5 z-10">
           <FavoriteButton variantId={product.default_variant_id} />
         </div>
       </div>
 
       {/* Content */}
-      <div className="flex flex-col flex-1 p-4 gap-2">
-        {/* Brand */}
-        {product.brand && (
-          <span className="text-xs font-semibold text-primary uppercase tracking-wide">
-            {product.brand.name}
+      <div className="flex flex-col flex-1 pt-3.5">
+        {/* Row 1: Muted brand + store badge */}
+        <div className="h-6 flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] truncate">
+            {product.brand?.name || product.category?.name || 'Verified'}
           </span>
-        )}
+          {storeCount > 1 ? (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/15 tabular-nums whitespace-nowrap shrink-0">
+              {storeCount} Stores
+            </span>
+          ) : storeCount === 1 ? (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#F5F5F4] text-[#78716C] tabular-nums whitespace-nowrap shrink-0">
+              1 Store
+            </span>
+          ) : null}
+        </div>
 
-        {/* Product name */}
-        <h3 className="font-semibold text-sm text-foreground leading-snug line-clamp-2 group-hover:text-primary transition-colors">
+        {/* Row 2: Product title */}
+        <h3
+          className="mt-1.5 font-sans font-semibold text-[15px] leading-snug text-[#111111] line-clamp-2 min-h-[42px]"
+          title={product.name}
+        >
           {product.name}
         </h3>
 
-        {/* Category chip */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {product.category && (
-            <div className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Tag className="w-3 h-3" aria-hidden="true" />
-              <span>{product.category.name}</span>
-            </div>
+        {/* Row 3: Price & savings / compare cue */}
+        <div className="mt-auto pt-3 flex items-baseline justify-between gap-2 border-t border-[#F5F5F4]">
+          {lowestPrice ? (
+            <span className="font-price font-bold text-lg text-[#111111] tracking-tight tabular-nums whitespace-nowrap">
+              Rs. {lowestPrice.toLocaleString('en-PK')}
+            </span>
+          ) : (
+            <span className="text-sm font-medium text-[#78716C]">Out of stock</span>
           )}
-          {product.store_count && product.store_count > 1 ? (
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-500/20">
-              <Store className="w-3 h-3" />
-              {product.store_count} stores
+
+          {savings > 0 ? (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#F0FDF4] text-[#16A34A] tabular-nums whitespace-nowrap shrink-0">
+              Save Rs. {savings.toLocaleString('en-PK')}
             </span>
-          ) : null}
-        </div>
-
-        {/* Variants info */}
-        {variantCount > 0 && (
-          <div className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Layers className="w-3 h-3" aria-hidden="true" />
-            <span>
-              {variantCount} variant{variantCount !== 1 ? 's' : ''}
+          ) : variantCount > 1 ? (
+            <span className="text-xs font-medium text-[#78716C] tabular-nums whitespace-nowrap shrink-0">
+              {variantCount} specs
             </span>
-          </div>
-        )}
-
-        {/* Spacer */}
-        <div className="flex-1" />
-
-        {/* Price state */}
-        <div className="mt-2 rounded-lg bg-muted/60 px-3 py-2 flex items-center justify-between">
-          <div className="flex flex-col">
-            {product.lowest_price ? (
-              <>
-                <span className="text-xs text-muted-foreground">From</span>
-                <span className="text-base font-bold text-foreground">
-                  Rs. {product.lowest_price.toLocaleString()}
-                </span>
-              </>
-            ) : (
-              <span className="text-sm font-medium text-muted-foreground">Out of stock</span>
-            )}
-          </div>
-          {product.store_count && product.store_count > 0 ? (
-            <div className="text-xs text-muted-foreground text-right font-medium">
-              {product.store_count} {product.store_count === 1 ? 'store' : 'stores'} found
-            </div>
-          ) : null}
-        </div>
-
-        {/* CTA row */}
-        <div className="flex items-center justify-between mt-1 pt-1 border-t border-border/40">
-          <span className="text-xs text-primary font-semibold group-hover:underline">View store prices</span>
-          <ArrowRight
-            className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all"
-            aria-hidden="true"
-          />
+          ) : (
+            <span className="text-xs font-medium text-[#78716C] group-hover:text-[#111111] transition-colors whitespace-nowrap shrink-0">
+              Compare &rarr;
+            </span>
+          )}
         </div>
       </div>
     </Link>
