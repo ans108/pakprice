@@ -1,17 +1,19 @@
 /**
- * Increment 8C — Phase 3: Production-Safe Bounded CI Active Offer Refresh & Bulk Telemart Refresh
+ * Increment 10A — Phase 3: Production-Safe Priority Multi-Store + Stale Tail Cron Refresh
  *
- * Designed for GitHub Actions cron (0 star/8 * * *).
- * - Strictly allowCreate = false (zero new products/variants created)
- * - Enforces PriceValidator, DomainValidator (including telex.pk alias) & RedirectValidator
- * - Change-only price_history inserts (zero bloat when prices are unchanged)
- * - Bulk-API optimization for Telemart (Shopify JSON), Al-Fatah (WooCommerce Store API), and Naheed (Typesense)
- * - Exits cleanly with code 0 even if individual store requests time out
+ * Designed for GitHub Actions cron (0 star/8 * * *):
+ * - Priority Queue First: Oldest stale offers (last_scraped_at < NOW() - 24h) on multi-store
+ *   comparison products (store_count >= 2)
+ * - Stale Tail Second: Oldest stale single-store offers (< 24h excluded) filling remaining capacity
+ *   so deep PriceOye/Shophive PDPs not seen on category pages stay fresh
+ * - Default REFRESH_BATCH_LIMIT raised from 80 to 200 with polite per-store concurrency (4)
+ * - Strict allowCreate = false, PriceValidator, DomainValidator & RedirectValidator
+ * - Change-only price_history inserts + 440 MB Supabase storage guardrail + refresh_product_search_summary()
  */
 
 import dotenv from 'dotenv';
 import path from 'path';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { PriceOyeScraper } from '../scrapers/stores/PriceOyeScraper';
 import { TelemartScraper } from '../scrapers/stores/TelemartScraper';
 import { ShophiveScraper } from '../scrapers/stores/ShophiveScraper';
@@ -24,12 +26,22 @@ import { STORE_BASE_DOMAINS, isValidStoreDomain } from '../validation/DomainVali
 import { validateStoreRedirect } from '../validation/RedirectValidator';
 import { scraperConfig } from '../config/scraperConfig';
 import { delay } from '../utils/scraperUtils';
-import { fetchWithBackoff } from './crawl-checkpoint';
+import { fetchWithBackoff, measureDbStorage } from './crawl-checkpoint';
+import {
+  BULK_HISTORY_STORAGE_ABORT_MB,
+  extractAlFatahSlug,
+  extractNaheedUrlKey,
+  extractTelemartHandleAndVariant,
+  finalizeBulkRun,
+} from '../utils/bulkRefreshHelpers';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 dotenv.config({ path: path.resolve(process.cwd(), 'apps/api/.env') });
 
 const CORE_STORES = ['priceoye', 'telemart', 'shophive', 'naheed', 'al-fatah'] as const;
+const DEFAULT_BATCH_LIMIT = 200;
+const PER_STORE_CONCURRENCY = 4;
+const STALE_THRESHOLD_MS = 24 * 60 * 60 * 1000;
 
 interface StaleOfferRow {
   id: string;
@@ -44,38 +56,95 @@ interface StaleOfferRow {
   shipping_fee: number | null;
   last_scraped_at: string | null;
   store_count: number;
+  queue_tier: 'priority_multistore' | 'stale_tail';
 }
 
-function extractTelemartHandleAndVariant(productUrl: string): { handle: string | null; variantId: string | null } {
+async function fetchShopifyViaSuggest(
+  origin: string,
+  handle: string
+): Promise<{ raw: any; activeOrigin: string } | null> {
+  const queryText = handle.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!queryText) return null;
+
+  const url = `${origin}/search/suggest.json?q=${encodeURIComponent(queryText)}&resources[type]=product`;
   try {
-    const u = new URL(productUrl);
-    const m = u.pathname.match(/\/products\/([^/?#]+)/i);
-    const handle = m ? decodeURIComponent(m[1]).toLowerCase() : null;
-    const variantId = u.searchParams.get('variant');
-    return { handle, variantId };
+    const res = await fetchWithBackoff<any>(url, {
+      headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'application/json' },
+      timeout: 12000,
+      maxRetries: 1,
+      baseBackoffMs: 1500,
+    });
+    const products: any[] = res.data?.resources?.results?.products || [];
+    const targetLow = handle.toLowerCase();
+    const targetAlnum = targetLow.replace(/[^a-z0-9]/g, '');
+
+    const match = products.find((p) => {
+      const ph = String(p?.handle || '').toLowerCase();
+      return ph === targetLow || (targetAlnum.length >= 6 && ph.replace(/[^a-z0-9]/g, '') === targetAlnum);
+    });
+    if (!match) return null;
+
+    let activeOrigin = origin;
+    try {
+      const finUrl = res.request?.res?.responseUrl;
+      if (finUrl) activeOrigin = new URL(finUrl).origin;
+    } catch {}
+
+    const raw = {
+      id: match.id || handle,
+      title: match.title || handle,
+      handle: match.handle || handle,
+      vendor: match.vendor || null,
+      body_html: match.body || null,
+      variants: [
+        {
+          id: match.id || handle,
+          price: match.price ?? match.price_min,
+          compare_at_price: match.compare_at_price_min ?? match.compare_at_price_max ?? null,
+          available: match.available !== false,
+        },
+      ],
+    };
+    return { raw, activeOrigin };
   } catch {
-    return { handle: null, variantId: null };
+    return null;
   }
 }
 
-async function fetchTelemartBulkMatches(
+async function fetchShopifyBulkMatches(
+  origin: string,
   targetHandles: Set<string>,
-  scraper: TelemartScraper
+  maxBulkPages: number
 ): Promise<Map<string, { raw: any; activeOrigin: string }>> {
   const found = new Map<string, { raw: any; activeOrigin: string }>();
   if (targetHandles.size === 0) return found;
 
+  // Small batches use fast /search/suggest.json (<250ms, avoids Shopify per-product /products/*.json 429 throttle)
+  if (targetHandles.size <= 15) {
+    for (const h of targetHandles) {
+      const m = await fetchShopifyViaSuggest(origin, h);
+      if (m) {
+        found.set(h, m);
+        const rh = String(m.raw.handle || '').toLowerCase();
+        if (rh && !found.has(rh)) found.set(rh, m);
+      }
+      await delay(250);
+    }
+    return found;
+  }
+
   let page = 1;
-  while (found.size < targetHandles.size) {
-    const apiUrl = `https://www.telemart.pk/products.json?limit=250&page=${page}`;
+  let activeOrigin = origin;
+  while (found.size < targetHandles.size && page <= maxBulkPages) {
+    const apiUrl = `${activeOrigin}/products.json?limit=250&page=${page}`;
     try {
       const res = await fetchWithBackoff<{ products?: any[] }>(apiUrl, {
         headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'application/json' },
         timeout: 15000,
         maxRetries: 3,
+        baseBackoffMs: 2500,
       });
       const finalUrl: string = res.request?.res?.responseUrl || apiUrl;
-      let activeOrigin = 'https://www.telemart.pk';
       try {
         activeOrigin = new URL(finalUrl).origin;
       } catch {}
@@ -92,117 +161,37 @@ async function fetchTelemartBulkMatches(
 
       if (products.length < 250 || found.size >= targetHandles.size) break;
       page++;
-      await delay(2000);
+      await delay(1200);
     } catch (err: any) {
-      console.warn(`[CI Refresh] Telemart bulk page ${page} aborted cleanly: ${err.message}`);
+      console.warn(`[CI Refresh] Bulk ${origin} page ${page} aborted cleanly: ${err.message}`);
       break;
     }
   }
 
-  // Polite single-handle JSON fallback only if a tiny remainder wasn't found in bulk pages
-  const missing = [...targetHandles].filter((h) => !found.has(h)).slice(0, 5);
-  for (const h of missing) {
-    try {
-      const url = `https://www.telemart.pk/products/${encodeURIComponent(h)}.json`;
-      const res = await fetchWithBackoff<{ product?: any }>(url, {
-        headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'application/json' },
-        timeout: 12000,
-        maxRetries: 2,
-      });
-      if (res.data?.product) {
-        const finalUrl: string = res.request?.res?.responseUrl || url;
-        let activeOrigin = 'https://www.telemart.pk';
-        try {
-          activeOrigin = new URL(finalUrl).origin;
-        } catch {}
-        found.set(h, { raw: res.data.product, activeOrigin });
-      }
-      await delay(1500);
-    } catch {
-      // Non-fatal
-    }
+  // Fallback via /search/suggest.json for up to 10 remaining unmatched handles
+  const remaining = [...targetHandles].filter((h) => !found.has(h)).slice(0, 10);
+  for (const h of remaining) {
+    const m = await fetchShopifyViaSuggest(activeOrigin, h);
+    if (m) found.set(h, m);
+    await delay(200);
   }
 
-  void scraper;
   return found;
 }
 
-function extractAlFatahSlug(productUrl: string): string | null {
-  try {
-    const u = new URL(productUrl);
-    const parts = u.pathname.replace(/^\/+|\/+$/g, '').split('/');
-    const idx = parts.findIndex((p) => p.toLowerCase() === 'product');
-    const rawSeg = idx >= 0 && parts[idx + 1] ? parts[idx + 1] : parts[parts.length - 1];
-    return rawSeg ? decodeURIComponent(rawSeg).toLowerCase() : null;
-  } catch {
-    return null;
-  }
+async function fetchTelemartBulkMatches(
+  targetHandles: Set<string>
+): Promise<Map<string, { raw: any; activeOrigin: string }>> {
+  return fetchShopifyBulkMatches('https://www.telemart.pk', targetHandles, 20);
 }
 
 async function fetchAlFatahBulkMatches(targetSlugs: Set<string>): Promise<Map<string, any>> {
-  const found = new Map<string, any>();
-  if (targetSlugs.size === 0) return found;
-
-  if (targetSlugs.size <= 12) {
-    for (const slug of targetSlugs) {
-      try {
-        const apiUrl = `https://alfatah.com.pk/wp-json/wc/store/v1/products?slug=${encodeURIComponent(slug)}&stock_status=instock,outofstock,onbackorder`;
-        const res = await fetchWithBackoff<any[]>(apiUrl, {
-          headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'application/json' },
-          timeout: 15000,
-          maxRetries: 2,
-        });
-        const items = Array.isArray(res.data) ? res.data : [];
-        for (const item of items) {
-          const itemSlug = typeof item?.slug === 'string' ? item.slug.toLowerCase() : null;
-          if (itemSlug && targetSlugs.has(itemSlug)) {
-            found.set(itemSlug, item);
-          }
-        }
-        await delay(500);
-      } catch {
-        // Fallback to polite HTML fetch per row
-      }
-    }
-    return found;
+  const matches = await fetchShopifyBulkMatches('https://alfatah.com.pk', targetSlugs, 20);
+  const out = new Map<string, any>();
+  for (const [k, v] of matches.entries()) {
+    out.set(k, { kind: 'shopify', raw: v.raw });
   }
-
-  let page = 1;
-  while (found.size < targetSlugs.size && page <= 45) {
-    try {
-      const apiUrl = `https://alfatah.com.pk/wp-json/wc/store/v1/products?per_page=100&stock_status=instock,outofstock,onbackorder&page=${page}`;
-      const res = await fetchWithBackoff<any[]>(apiUrl, {
-        headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'application/json' },
-        timeout: 20000,
-        maxRetries: 2,
-      });
-      const items = Array.isArray(res.data) ? res.data : [];
-      if (items.length === 0) break;
-      for (const item of items) {
-        const itemSlug = typeof item?.slug === 'string' ? item.slug.toLowerCase() : null;
-        if (itemSlug && targetSlugs.has(itemSlug) && !found.has(itemSlug)) {
-          found.set(itemSlug, item);
-        }
-      }
-      if (items.length < 100 || found.size >= targetSlugs.size) break;
-      page++;
-      await delay(750);
-    } catch (err: any) {
-      console.warn(`[CI Refresh] Al-Fatah bulk page ${page} aborted cleanly: ${err.message}`);
-      break;
-    }
-  }
-  return found;
-}
-
-function extractNaheedUrlKey(productUrl: string): string | null {
-  try {
-    const u = new URL(productUrl);
-    const seg = u.pathname.replace(/^\/+|\/+$/g, '').split('/').pop();
-    return seg ? decodeURIComponent(seg).replace(/\.html?$/i, '').toLowerCase() : null;
-  } catch {
-    return null;
-  }
+  return out;
 }
 
 async function fetchNaheedBulkMatches(
@@ -241,7 +230,7 @@ async function fetchNaheedBulkMatches(
           found.set(uk, doc);
         }
       }
-      if (i + CHUNK_SIZE < keys.length) await delay(250);
+      if (i + CHUNK_SIZE < keys.length) await delay(200);
     } catch (err: any) {
       console.warn(`[CI Refresh] Naheed Typesense bulk chunk failed cleanly: ${err.message}`);
     }
@@ -249,8 +238,209 @@ async function fetchNaheedBulkMatches(
   return found;
 }
 
+async function loadMultiStoreProductCounts(supabase: SupabaseClient): Promise<Map<string, number>> {
+  const storeCountByProduct = new Map<string, number>();
+  const PAGE = 1000;
+  let offset = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('product_search_summary')
+      .select('product_id, store_count')
+      .gte('store_count', 2)
+      .order('store_count', { ascending: false })
+      .order('product_id', { ascending: true })
+      .range(offset, offset + PAGE - 1);
+
+    if (error) {
+      console.warn(`[CI Refresh] product_search_summary lookup warning (${error.message}); using candidate counting fallback.`);
+      return storeCountByProduct;
+    }
+    if (!data || data.length === 0) break;
+
+    for (const row of data as any[]) {
+      if (row.product_id) {
+        storeCountByProduct.set(row.product_id, Number(row.store_count) || 2);
+      }
+    }
+    if (data.length < PAGE) break;
+    offset += PAGE;
+  }
+
+  return storeCountByProduct;
+}
+
+const PRICE_SELECT = `
+  id,
+  variant_id,
+  store_id,
+  product_url,
+  price,
+  original_price,
+  shipping_fee,
+  last_scraped_at,
+  product_variants!inner (
+    id,
+    product_id,
+    products!inner (
+      id,
+      name
+    )
+  )
+`.trim();
+
+function toOfferRow(
+  raw: any,
+  storeSlugById: Map<string, string>,
+  storeCount: number,
+  tier: 'priority_multistore' | 'stale_tail'
+): StaleOfferRow | null {
+  const slug = storeSlugById.get(raw.store_id) || '';
+  const url = String(raw.product_url || '').trim();
+  const prod = raw.product_variants?.products;
+  if (!slug || !url || !prod?.id) return null;
+
+  return {
+    id: raw.id,
+    variant_id: raw.variant_id,
+    store_id: raw.store_id,
+    store_slug: slug,
+    product_id: prod.id,
+    product_name: prod.name || 'Product',
+    product_url: url,
+    price: Number(raw.price),
+    original_price: raw.original_price !== null && raw.original_price !== undefined ? Number(raw.original_price) : null,
+    shipping_fee: raw.shipping_fee !== null && raw.shipping_fee !== undefined ? Number(raw.shipping_fee) : 0,
+    last_scraped_at: raw.last_scraped_at || null,
+    store_count: storeCount,
+    queue_tier: tier,
+  };
+}
+
+/**
+ * Selects up to `batchLimit` offers ordered strictly:
+ *   1. Oldest stale offers (last_scraped_at < NOW() - 24h) on multi-store products (store_count >= 2)
+ *   2. Remaining capacity filled by oldest stale offers (stale tail across all stores)
+ */
+async function buildPriorityAndTailQueue(
+  supabase: SupabaseClient,
+  storeIds: string[],
+  storeSlugById: Map<string, string>,
+  batchLimit: number
+): Promise<StaleOfferRow[]> {
+  const staleCutoffIso = new Date(Date.now() - STALE_THRESHOLD_MS).toISOString();
+  const staleFilter = `last_scraped_at.is.null,last_scraped_at.lt.${staleCutoffIso}`;
+  const multiStoreCounts = await loadMultiStoreProductCounts(supabase);
+
+  const selectedById = new Map<string, StaleOfferRow>();
+  const priorityCandidates: StaleOfferRow[] = [];
+
+  // Phase 3 Step 1: Query stale offers on multi-store products (store_count >= 2)
+  if (multiStoreCounts.size > 0) {
+    const multiIds = Array.from(multiStoreCounts.keys());
+    const PRODUCT_CHUNK = 200;
+    const staleVariantsPool: Array<{ variantId: string; productId: string }> = [];
+
+    for (let i = 0; i < multiIds.length; i += PRODUCT_CHUNK) {
+      const { data: vRows } = await supabase
+        .from('product_variants')
+        .select('id, product_id')
+        .in('product_id', multiIds.slice(i, i + PRODUCT_CHUNK))
+        .eq('is_active', true);
+      for (const v of vRows || []) {
+        staleVariantsPool.push({ variantId: v.id, productId: v.product_id });
+      }
+    }
+
+    const VAR_CHUNK = 250;
+    const perQueryCap = Math.max(batchLimit, 150);
+    for (let i = 0; i < staleVariantsPool.length; i += VAR_CHUNK) {
+      const sliceIds = staleVariantsPool.slice(i, i + VAR_CHUNK).map((x) => x.variantId);
+      const { data: pRows, error: pErr } = await supabase
+        .from('prices')
+        .select(PRICE_SELECT)
+        .in('store_id', storeIds)
+        .in('variant_id', sliceIds)
+        .not('product_url', 'is', null)
+        .or(staleFilter)
+        .order('last_scraped_at', { ascending: true, nullsFirst: true })
+        .limit(perQueryCap);
+
+      if (pErr || !pRows) continue;
+      for (const raw of pRows as any[]) {
+        const pid = raw.product_variants?.product_id;
+        const sc = (pid && multiStoreCounts.get(pid)) || 2;
+        const mapped = toOfferRow(raw, storeSlugById, sc, 'priority_multistore');
+        if (mapped) priorityCandidates.push(mapped);
+      }
+    }
+  }
+
+  priorityCandidates.sort((a, b) => {
+    const tA = a.last_scraped_at ? new Date(a.last_scraped_at).getTime() : 0;
+    const tB = b.last_scraped_at ? new Date(b.last_scraped_at).getTime() : 0;
+    if (tA !== tB) return tA - tB;
+    return b.store_count - a.store_count;
+  });
+
+  for (const row of priorityCandidates) {
+    if (selectedById.size >= batchLimit) break;
+    if (!selectedById.has(row.id)) {
+      selectedById.set(row.id, row);
+    }
+  }
+
+  // Phase 3 Step 2: Fill remaining capacity with oldest stale tail offers (> 24h)
+  if (selectedById.size < batchLimit) {
+    const remaining = batchLimit - selectedById.size;
+    const fetchLimit = Math.min(Math.max(remaining * 2 + selectedById.size, 250), 1000);
+    const { data: tailRows, error: tailErr } = await supabase
+      .from('prices')
+      .select(PRICE_SELECT)
+      .in('store_id', storeIds)
+      .not('product_url', 'is', null)
+      .or(staleFilter)
+      .order('last_scraped_at', { ascending: true, nullsFirst: true })
+      .limit(fetchLimit);
+
+    if (!tailErr && Array.isArray(tailRows)) {
+      for (const raw of tailRows as any[]) {
+        if (selectedById.size >= batchLimit) break;
+        if (selectedById.has(raw.id)) continue;
+        const pid = raw.product_variants?.product_id;
+        const sc = (pid && multiStoreCounts.get(pid)) || 1;
+        const mapped = toOfferRow(raw, storeSlugById, sc, sc >= 2 ? 'priority_multistore' : 'stale_tail');
+        if (mapped) selectedById.set(mapped.id, mapped);
+      }
+    }
+  }
+
+  // Fallback only if zero offers in DB are >24h stale (keeps manual dispatch / smoke tests productive)
+  if (selectedById.size === 0) {
+    const { data: fallbackRows } = await supabase
+      .from('prices')
+      .select(PRICE_SELECT)
+      .in('store_id', storeIds)
+      .not('product_url', 'is', null)
+      .order('last_scraped_at', { ascending: true, nullsFirst: true })
+      .limit(batchLimit);
+
+    for (const raw of (fallbackRows as any[]) || []) {
+      const pid = raw.product_variants?.product_id;
+      const sc = (pid && multiStoreCounts.get(pid)) || 1;
+      const mapped = toOfferRow(raw, storeSlugById, sc, sc >= 2 ? 'priority_multistore' : 'stale_tail');
+      if (mapped && !selectedById.has(mapped.id)) selectedById.set(mapped.id, mapped);
+    }
+  }
+
+  return Array.from(selectedById.values());
+}
+
 export async function runCiRefresh(): Promise<void> {
-  const batchLimit = Math.max(parseInt(process.env.REFRESH_BATCH_LIMIT || '60', 10) || 60, 1);
+  const batchLimit = Math.max(
+    parseInt(process.env.REFRESH_BATCH_LIMIT || String(DEFAULT_BATCH_LIMIT), 10) || DEFAULT_BATCH_LIMIT,
+    1
+  );
 
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
   const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -263,7 +453,9 @@ export async function runCiRefresh(): Promise<void> {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  console.log(`=== PakPrice CI Active Offer Refresh (limit=${batchLimit}, allowCreate=false) ===`);
+  console.log(
+    `=== PakPrice CI Active Offer Refresh (limit=${batchLimit}, perStoreConcurrency=${PER_STORE_CONCURRENCY}, allowCreate=false) ===`
+  );
 
   const { data: stores, error: storeErr } = await supabase
     .from('stores')
@@ -279,81 +471,33 @@ export async function runCiRefresh(): Promise<void> {
   const storeSlugById = new Map<string, string>(stores.map((s) => [s.id, s.slug]));
   const storeIds = stores.map((s) => s.id);
 
-  // Query oldest offers across operational stores
-  const poolLimit = Math.min(Math.max(batchLimit * 4, 240), 1000);
-  const { data: rawRows, error: rowsErr } = await supabase
-    .from('prices')
-    .select(`
-      id,
-      variant_id,
-      store_id,
-      product_url,
-      price,
-      original_price,
-      shipping_fee,
-      last_scraped_at,
-      product_variants!inner (
-        id,
-        product_id,
-        products!inner (
-          id,
-          name
-        )
-      )
-    `)
-    .in('store_id', storeIds)
-    .not('product_url', 'is', null)
-    .order('last_scraped_at', { ascending: true, nullsFirst: true })
-    .limit(poolLimit);
-
-  if (rowsErr || !rawRows || rawRows.length === 0) {
-    console.log(`[CI Refresh] No refresh candidates available (${rowsErr?.message || 'empty'}).`);
+  const queue = await buildPriorityAndTailQueue(supabase, storeIds, storeSlugById, batchLimit);
+  if (queue.length === 0) {
+    console.log('[CI Refresh] No refresh candidates available.');
     return;
   }
 
-  // Count distinct stores per variant to prioritize multi-store products first
-  const candidateVariantIds = [...new Set(rawRows.map((r: any) => r.variant_id))];
-  const { data: storePairs } = await supabase
-    .from('prices')
-    .select('variant_id, store_id')
-    .in('variant_id', candidateVariantIds.slice(0, 500));
+  const priorityCount = queue.filter((r) => r.queue_tier === 'priority_multistore').length;
+  const tailCount = queue.length - priorityCount;
 
-  const storeSetByVariant = new Map<string, Set<string>>();
-  for (const sp of storePairs || []) {
-    if (!storeSetByVariant.has(sp.variant_id)) storeSetByVariant.set(sp.variant_id, new Set());
-    storeSetByVariant.get(sp.variant_id)!.add(sp.store_id);
+  // Check DB storage up front before inserting change-only price_history rows
+  let allowHistoryInserts = true;
+  try {
+    const preStorage = await measureDbStorage(supabase);
+    if (preStorage.databaseMb >= BULK_HISTORY_STORAGE_ABORT_MB) {
+      allowHistoryInserts = false;
+      console.warn(
+        `[CI Refresh] Aborting price_history inserts: DB footprint ${preStorage.databaseMb} MB >= ${BULK_HISTORY_STORAGE_ABORT_MB} MB`
+      );
+    }
+  } catch (err: any) {
+    console.warn(`[CI Refresh] Storage check warning: ${err?.message || err}`);
   }
-
-  const queue: StaleOfferRow[] = (rawRows as any[])
-    .map((r) => {
-      const slug = storeSlugById.get(r.store_id) || '';
-      const prod = r.product_variants?.products;
-      return {
-        id: r.id,
-        variant_id: r.variant_id,
-        store_id: r.store_id,
-        store_slug: slug,
-        product_id: prod?.id || '',
-        product_name: prod?.name || 'Product',
-        product_url: r.product_url,
-        price: Number(r.price),
-        original_price: r.original_price !== null ? Number(r.original_price) : null,
-        shipping_fee: r.shipping_fee !== null ? Number(r.shipping_fee) : 0,
-        last_scraped_at: r.last_scraped_at,
-        store_count: storeSetByVariant.get(r.variant_id)?.size || 1,
-      };
-    })
-    .filter((r) => Boolean(r.store_slug && r.product_url))
-    .sort((a, b) => {
-      if (b.store_count !== a.store_count) return b.store_count - a.store_count;
-      const tA = a.last_scraped_at ? new Date(a.last_scraped_at).getTime() : 0;
-      const tB = b.last_scraped_at ? new Date(b.last_scraped_at).getTime() : 0;
-      return tA - tB;
-    })
-    .slice(0, batchLimit);
 
   const summary = {
     batchSelected: queue.length,
+    priorityMultiStoreSelected: priorityCount,
+    staleTailSelected: tailCount,
     refreshed: 0,
     telemartBulkMatched: 0,
     alFatahBulkMatched: 0,
@@ -361,6 +505,7 @@ export async function runCiRefresh(): Promise<void> {
     priceChanged: 0,
     historyInserted: 0,
     historySkippedUnchanged: 0,
+    historyAbortedStorage: !allowHistoryInserts,
     rejected: 0,
     failed: 0,
     alertsDispatched: 0,
@@ -374,7 +519,7 @@ export async function runCiRefresh(): Promise<void> {
   const priceRepo = new PriceRepository();
   const dispatcher = new AlertNotificationDispatcher();
 
-  // Bulk-fetch Shopify, WooCommerce, and Typesense endpoints for queued stale offers
+  // Pre-fetch Shopify, WooCommerce Store API, and Typesense matches for queued rows
   const telemartHandles = new Set<string>();
   const alFatahSlugs = new Set<string>();
   const naheedUrlKeys = new Set<string>();
@@ -392,22 +537,16 @@ export async function runCiRefresh(): Promise<void> {
   }
 
   const [telemartBulkMap, alFatahBulkMap, naheedBulkMap] = await Promise.all([
-    telemartHandles.size > 0
-      ? fetchTelemartBulkMatches(telemartHandles, telemartScraper)
-      : Promise.resolve(new Map<string, { raw: any; activeOrigin: string }>()),
-    alFatahSlugs.size > 0
-      ? fetchAlFatahBulkMatches(alFatahSlugs)
-      : Promise.resolve(new Map<string, any>()),
-    naheedUrlKeys.size > 0
-      ? fetchNaheedBulkMatches(naheedUrlKeys, naheedScraper)
-      : Promise.resolve(new Map<string, any>()),
+    telemartHandles.size > 0 ? fetchTelemartBulkMatches(telemartHandles) : Promise.resolve(new Map()),
+    alFatahSlugs.size > 0 ? fetchAlFatahBulkMatches(alFatahSlugs) : Promise.resolve(new Map()),
+    naheedUrlKeys.size > 0 ? fetchNaheedBulkMatches(naheedUrlKeys, naheedScraper) : Promise.resolve(new Map()),
   ]);
 
-  for (const row of queue) {
+  const processRow = async (row: StaleOfferRow) => {
     const expectedDomain = STORE_BASE_DOMAINS[row.store_slug];
     if (!expectedDomain || !isValidStoreDomain(row.product_url, expectedDomain)) {
       summary.rejected++;
-      continue;
+      return;
     }
 
     try {
@@ -419,7 +558,7 @@ export async function runCiRefresh(): Promise<void> {
         const match = handle ? telemartBulkMap.get(handle) : null;
         if (!match) {
           summary.failed++;
-          continue;
+          return;
         }
         let targetRaw = match.raw;
         if (variantId && Array.isArray(match.raw?.variants)) {
@@ -439,12 +578,21 @@ export async function runCiRefresh(): Promise<void> {
       } else {
         if (row.store_slug === 'al-fatah') {
           const slug = extractAlFatahSlug(row.product_url);
-          const rawWoo = slug ? alFatahBulkMap.get(slug) : null;
-          if (rawWoo) {
-            scraped = alFatahScraper.extractProductFromJson(rawWoo, 'home-appliances');
-            if (scraped) {
-              finalUrl = scraped.sourceUrl || row.product_url;
-              summary.alFatahBulkMatched++;
+          const matchObj = slug ? alFatahBulkMap.get(slug) : null;
+          if (matchObj) {
+            if (matchObj.kind === 'shopify') {
+              scraped = telemartScraper.extractFromShopifyProduct(matchObj.raw, 'https://alfatah.com.pk');
+              if (scraped) {
+                scraped.storeSlug = 'al-fatah';
+                finalUrl = scraped.sourceUrl || row.product_url;
+                summary.alFatahBulkMatched++;
+              }
+            } else {
+              scraped = alFatahScraper.extractProductFromJson(matchObj, 'home-appliances');
+              if (scraped) {
+                finalUrl = scraped.sourceUrl || row.product_url;
+                summary.alFatahBulkMatched++;
+              }
             }
           }
         } else if (row.store_slug === 'naheed') {
@@ -460,7 +608,7 @@ export async function runCiRefresh(): Promise<void> {
         }
 
         if (!scraped) {
-          await delay(1500);
+          await delay(400 + Math.floor(Math.random() * 250));
           const res = await fetchWithBackoff<string>(row.product_url, {
             headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'text/html,application/xhtml+xml' },
             timeout: 15000,
@@ -469,7 +617,7 @@ export async function runCiRefresh(): Promise<void> {
           finalUrl = res.request?.res?.responseUrl || row.product_url;
           if (typeof res.data !== 'string') {
             summary.failed++;
-            continue;
+            return;
           }
 
           if (row.store_slug === 'priceoye') {
@@ -490,7 +638,7 @@ export async function runCiRefresh(): Promise<void> {
 
       if (!scraped) {
         summary.failed++;
-        continue;
+        return;
       }
 
       const redir = validateStoreRedirect({
@@ -501,7 +649,7 @@ export async function runCiRefresh(): Promise<void> {
       });
       if (!redir.isValid) {
         summary.rejected++;
-        continue;
+        return;
       }
 
       const validation = validatePrice({
@@ -517,7 +665,7 @@ export async function runCiRefresh(): Promise<void> {
 
       if (validation.action === 'rejected') {
         summary.rejected++;
-        continue;
+        return;
       }
 
       const nowIso = new Date().toISOString();
@@ -538,25 +686,26 @@ export async function runCiRefresh(): Promise<void> {
 
       if (updErr) {
         summary.failed++;
-        continue;
+        return;
       }
 
       summary.refreshed++;
 
-      // Strict change-only price_history policy
-      const latestHistory = await priceRepo.getLatestHistoryEntry(row.variant_id, row.store_id);
-      const priceChanged = !latestHistory || Math.abs(Number(latestHistory.price) - validation.price) > 0.01;
+      // Strict change-only price_history policy (> 0.01 PKR delta) + 440 MB guardrail
+      const priceChanged = Math.abs(row.price - validation.price) > 0.01;
       if (priceChanged) {
         summary.priceChanged++;
-        await priceRepo.insertPriceHistory(
-          row.variant_id,
-          row.store_id,
-          validation.price,
-          validation.originalPrice,
-          validation.shippingFee ?? 0,
-          scraped.inStock
-        );
-        summary.historyInserted++;
+        if (allowHistoryInserts) {
+          await priceRepo.insertPriceHistory(
+            row.variant_id,
+            row.store_id,
+            validation.price,
+            validation.originalPrice,
+            validation.shippingFee ?? 0,
+            scraped.inStock
+          );
+          summary.historyInserted++;
+        }
       } else {
         summary.historySkippedUnchanged++;
       }
@@ -577,25 +726,32 @@ export async function runCiRefresh(): Promise<void> {
       summary.failed++;
       console.warn(`[CI Refresh] Failed item ${row.store_slug} ${row.product_url}: ${err.message}`);
     }
+  };
+
+  // Run polite concurrency (4 workers per store queue) so 200+ PDPs complete quickly without hammering any single store
+  const rowsByStore = new Map<string, StaleOfferRow[]>();
+  for (const row of queue) {
+    const list = rowsByStore.get(row.store_slug);
+    if (list) list.push(row);
+    else rowsByStore.set(row.store_slug, [row]);
   }
+
+  await Promise.all(
+    Array.from(rowsByStore.values()).map(async (storeRows) => {
+      let idx = 0;
+      const workers = Array.from({ length: Math.min(PER_STORE_CONCURRENCY, storeRows.length) }, async () => {
+        while (true) {
+          const i = idx++;
+          if (i >= storeRows.length) break;
+          await processRow(storeRows[i]);
+        }
+      });
+      await Promise.all(workers);
+    })
+  );
 
   console.log('[CI Refresh Summary]', JSON.stringify(summary));
-
-  try {
-    const { error: refreshErr } = await supabase.rpc('refresh_product_search_summary');
-    if (refreshErr) {
-      const msg = String(refreshErr.message || '');
-      if (refreshErr.code === 'PGRST202' || msg.includes('Could not find the function')) {
-        console.log('[CI Refresh] refresh_product_search_summary RPC not yet deployed (skipping).');
-      } else {
-        console.warn('[CI Refresh] refresh_product_search_summary warning:', msg);
-      }
-    } else {
-      console.log('[CI Refresh] Refreshed product_search_summary materialized view.');
-    }
-  } catch (err: any) {
-    console.warn('[CI Refresh] refresh_product_search_summary non-fatal error:', err?.message || err);
-  }
+  await finalizeBulkRun(supabase, 'CI Refresh');
 }
 
 if (require.main === module) {

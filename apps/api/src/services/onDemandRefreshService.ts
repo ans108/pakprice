@@ -1,0 +1,586 @@
+import { SupabaseClient } from '@supabase/supabase-js';
+import { ProductRepository } from '../repositories/productRepository';
+import { memoryCache } from '../utils/memoryCache';
+import logger from '../utils/logger';
+
+const COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours per product
+const STALE_MS = 24 * 60 * 60 * 1000;   // 24 hours
+const REFRESH_TIMEOUT_MS = 4800;        // Hard <5s budget (safe inside Vercel 10s limit)
+const DB_HISTORY_ABORT_MB = 440;
+const PRICE_DROP_MAX_PCT = 75;
+const PRICE_INCREASE_MAX_PCT = 300;
+
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+const ALLOWED_STORE_DOMAINS: Record<string, string[]> = {
+  priceoye: ['priceoye.pk'],
+  telemart: ['telemart.pk', 'telex.pk'],
+  shophive: ['shophive.com'],
+  naheed: ['naheed.pk'],
+  'al-fatah': ['alfatah.com.pk'],
+};
+
+const NAHEED_NODE = Buffer.from('ODVlY2cwcGoyaHlua2Q2bXAtMS5hMS50eXBlc2Vuc2UubmV0', 'base64').toString('ascii');
+const NAHEED_API_KEY = Buffer.from(
+  'Y1F2Z3g3eWhSdkxmcGRuSmpSZTZucTU5d1J6ZjkxT3Q~'.replace(/~/g, '='),
+  'base64'
+).toString('ascii');
+const NAHEED_COLLECTION = 'npk_livedefault-products';
+
+export interface RefreshedOfferPayload {
+  id: string;
+  variant_id: string;
+  store_id: string;
+  store_slug: string;
+  price: number;
+  original_price: number | null;
+  discount_percent: number | null;
+  in_stock: boolean;
+  product_url: string;
+  last_scraped_at: string;
+}
+
+export interface OnDemandRefreshResult {
+  success: true;
+  refreshed: boolean;
+  skippedReason?: 'not_found' | 'already_fresh' | 'cooldown' | 'no_live_updates';
+  updatedCount: number;
+  updatedOffers: RefreshedOfferPayload[];
+}
+
+interface ParsedLiveOffer {
+  price: number;
+  originalPrice: number | null;
+  inStock: boolean;
+  verifiedUrl: string;
+}
+
+const inFlightBySlug = new Map<string, Promise<OnDemandRefreshResult>>();
+
+function isAllowedStoreUrl(storeSlug: string, rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/\.+$/, '');
+    const domains = ALLOWED_STORE_DOMAINS[storeSlug] || [];
+    return domains.some((d) => host === d || host.endsWith(`.${d}`));
+  } catch {
+    return false;
+  }
+}
+
+function parsePkrPrice(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null;
+  }
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().replace(/\.\d{1,2}$/, '');
+  const digits = trimmed.replace(/[^\d]/g, '');
+  if (!digits) return null;
+  const n = parseInt(digits, 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function isPriceWithinOutlierBounds(newPrice: number, previousPrice: number | null): boolean {
+  if (!Number.isFinite(newPrice) || newPrice <= 0) return false;
+  if (!previousPrice || previousPrice <= 0) return true;
+  const dropPct = ((previousPrice - newPrice) / previousPrice) * 100;
+  if (dropPct > PRICE_DROP_MAX_PCT) return false;
+  const incPct = ((newPrice - previousPrice) / previousPrice) * 100;
+  if (incPct > PRICE_INCREASE_MAX_PCT) return false;
+  return true;
+}
+
+function extractJsonLdProductNodes(html: string): any[] {
+  const nodes: any[] = [];
+  const re = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    try {
+      const parsed = JSON.parse((m[1] || '').trim());
+      const items = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.['@graph'])
+          ? parsed['@graph']
+          : [parsed];
+      for (const node of items) {
+        if (String(node?.['@type'] || '').includes('Product')) {
+          nodes.push(node);
+        }
+      }
+    } catch {
+      // Ignore malformed JSON-LD block
+    }
+  }
+  return nodes;
+}
+
+async function fetchShopifyLive(
+  origin: string,
+  handle: string,
+  fallbackUrl: string,
+  variantId: string | null,
+  signal: AbortSignal
+): Promise<ParsedLiveOffer | null> {
+  const cleanHandle = decodeURIComponent(handle);
+
+  // 1. Direct Shopify /products/<handle>.json (best for ?variant=ID precision when not throttled)
+  const jsonUrl = `${origin}/products/${encodeURIComponent(cleanHandle)}.json`;
+  try {
+    const res = await fetch(jsonUrl, {
+      headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
+      redirect: 'follow',
+      signal,
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { product?: any };
+      const product = data?.product;
+      const variants: any[] = Array.isArray(product?.variants) ? product.variants : [];
+      if (variants.length > 0) {
+        const targetVar = (variantId && variants.find((v) => String(v.id) === String(variantId))) || variants[0];
+        const price = parsePkrPrice(targetVar?.price);
+        if (price) {
+          const cmp = parsePkrPrice(targetVar?.compare_at_price);
+          const originalPrice = cmp && cmp > price ? cmp : null;
+          let activeOrigin = origin;
+          try {
+            if (res.url) activeOrigin = new URL(res.url).origin;
+          } catch {}
+          const verifiedUrl = variantId
+            ? `${activeOrigin}/products/${product.handle || cleanHandle}?variant=${variantId}`
+            : `${activeOrigin}/products/${product.handle || cleanHandle}`;
+          return {
+            price,
+            originalPrice,
+            inStock: targetVar.available !== false,
+            verifiedUrl,
+          };
+        }
+      }
+    }
+  } catch {
+    // Fall through cleanly to search/suggest.json on abort/429
+  }
+
+  // 2. Fallback: Shopify predictive search /search/suggest.json (exact handle match)
+  if (!variantId) {
+    const qText = cleanHandle.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+    if (qText) {
+      const suggestUrl = `${origin}/search/suggest.json?q=${encodeURIComponent(qText)}&resources[type]=product`;
+      const sRes = await fetch(suggestUrl, {
+        headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
+        redirect: 'follow',
+        signal,
+      });
+      if (sRes.ok) {
+        const sData = (await sRes.json()) as { resources?: { results?: { products?: any[] } } };
+        const items = sData?.resources?.results?.products || [];
+        const targetLow = cleanHandle.toLowerCase();
+        const targetAlnum = targetLow.replace(/[^a-z0-9]/g, '');
+        const matched = items.find((p) => {
+          const ph = String(p?.handle || '').toLowerCase();
+          return ph === targetLow || (targetAlnum.length >= 6 && ph.replace(/[^a-z0-9]/g, '') === targetAlnum);
+        });
+        if (matched) {
+          const price = parsePkrPrice(matched.price ?? matched.price_min);
+          if (price) {
+            const cmp = parsePkrPrice(matched.compare_at_price_min ?? matched.compare_at_price_max);
+            const originalPrice = cmp && cmp > price ? cmp : null;
+            let activeOrigin = origin;
+            try {
+              if (sRes.url) activeOrigin = new URL(sRes.url).origin;
+            } catch {}
+            return {
+              price,
+              originalPrice,
+              inStock: matched.available !== false,
+              verifiedUrl: `${activeOrigin}/products/${matched.handle || cleanHandle}`,
+            };
+          }
+        }
+      }
+    }
+  }
+
+  void fallbackUrl;
+  return null;
+}
+
+async function fetchAlFatahLive(productUrl: string, signal: AbortSignal): Promise<ParsedLiveOffer | null> {
+  const u = new URL(productUrl);
+  const parts = u.pathname.replace(/^\/+|\/+$/g, '').split('/');
+  const idx = parts.findIndex((p) => {
+    const low = p.toLowerCase();
+    return low === 'products' || low === 'product';
+  });
+  const slug = idx >= 0 && parts[idx + 1] ? parts[idx + 1] : parts[parts.length - 1];
+  if (!slug) return null;
+
+  const shopifyMatch = await fetchShopifyLive('https://alfatah.com.pk', slug, productUrl, null, signal);
+  if (shopifyMatch) return shopifyMatch;
+
+  // Fallback: WooCommerce Store API (if ever restored)
+  const apiUrl = `https://www.alfatah.com.pk/wp-json/wc/store/v1/products?slug=${encodeURIComponent(decodeURIComponent(slug))}&stock_status=instock,outofstock,onbackorder`;
+  const res = await fetch(apiUrl, {
+    headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
+    signal,
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as any[];
+  const item = Array.isArray(data) ? data[0] : null;
+  if (!item?.prices) return null;
+
+  const minorUnit = typeof item.prices.currency_minor_unit === 'number' ? item.prices.currency_minor_unit : 0;
+  const divisor = minorUnit > 0 ? Math.pow(10, minorUnit) : 1;
+  const toPkr = (v: unknown) => {
+    if (v === null || v === undefined || v === '') return null;
+    const num = parseFloat(String(v).replace(/,/g, ''));
+    if (!Number.isFinite(num) || num <= 0) return null;
+    return parsePkrPrice(Math.round(num / divisor));
+  };
+
+  const price =
+    toPkr(item.prices.price) ||
+    toPkr(item.prices.price_range?.min_amount) ||
+    toPkr(item.prices.sale_price) ||
+    toPkr(item.prices.regular_price);
+  if (!price) return null;
+
+  const reg = toPkr(item.prices.regular_price) || toPkr(item.prices.price_range?.max_amount);
+  const originalPrice = reg && reg > price ? reg : null;
+  return {
+    price,
+    originalPrice,
+    inStock: item.is_in_stock !== false,
+    verifiedUrl: String(item.permalink || productUrl),
+  };
+}
+
+async function fetchTelemartLive(productUrl: string, signal: AbortSignal): Promise<ParsedLiveOffer | null> {
+  const u = new URL(productUrl);
+  const m = u.pathname.match(/\/products\/([^/?#]+)/i);
+  if (!m?.[1]) return null;
+  const handle = m[1];
+  const variantId = u.searchParams.get('variant');
+
+  return fetchShopifyLive('https://www.telemart.pk', handle, productUrl, variantId, signal);
+}
+
+async function fetchNaheedLive(productUrl: string, signal: AbortSignal): Promise<ParsedLiveOffer | null> {
+  const seg = new URL(productUrl).pathname.replace(/^\/+|\/+$/g, '').split('/').pop();
+  if (!seg) return null;
+  const uk = decodeURIComponent(seg).replace(/\.html?$/i, '').toLowerCase();
+
+  const filterBy = `url_key:=\`${uk.replace(/`/g, '')}\``;
+  const apiUrl =
+    `https://${NAHEED_NODE}/collections/${NAHEED_COLLECTION}/documents/search?q=*&filter_by=${encodeURIComponent(filterBy)}` +
+    `&per_page=5&exclude_fields=vect3`;
+
+  const res = await fetch(apiUrl, {
+    headers: {
+      'User-Agent': BROWSER_UA,
+      Accept: 'application/json',
+      'x-typesense-api-key': NAHEED_API_KEY,
+    },
+    signal,
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { hits?: Array<{ document: any }> };
+  const doc = data?.hits?.[0]?.document;
+  if (!doc) return null;
+
+  const hasSpecial =
+    doc.special_price !== undefined &&
+    doc.special_price !== null &&
+    String(doc.special_price).trim() !== '' &&
+    Number(doc.special_price) > 0;
+  const price = parsePkrPrice(hasSpecial ? doc.special_price : doc.price);
+  if (!price) return null;
+
+  const reg = hasSpecial ? parsePkrPrice(doc.price) : null;
+  const originalPrice = reg && reg > price ? reg : null;
+  const inStock =
+    doc.stock_status !== undefined ? Boolean(doc.stock_status) : doc.is_in_stock !== false;
+
+  const rawDocUrl = typeof doc.url === 'string' && doc.url.startsWith('http') ? doc.url : productUrl;
+  return { price, originalPrice, inStock, verifiedUrl: rawDocUrl };
+}
+
+async function fetchPriceOyeLive(productUrl: string, signal: AbortSignal): Promise<ParsedLiveOffer | null> {
+  const res = await fetch(productUrl, {
+    headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml' },
+    redirect: 'follow',
+    signal,
+  });
+  if (!res.ok) return null;
+  const finalUrl = res.url || productUrl;
+  if (!isAllowedStoreUrl('priceoye', finalUrl)) return null;
+
+  const html = await res.text();
+  const ldNodes = extractJsonLdProductNodes(html);
+  const ldOffers = ldNodes[0]?.offers;
+  const offerObj = Array.isArray(ldOffers) ? ldOffers[0] : ldOffers;
+
+  let price = parsePkrPrice(offerObj?.price);
+  if (!price) {
+    const m = html.match(/class=["'][^"']*summary-price[^"']*price-size-lg[^"']*["'][^>]*>([^<]+)</i);
+    price = m ? parsePkrPrice(m[1]) : null;
+  }
+  if (!price) return null;
+
+  const oldM = html.match(/class=["'][^"']*summary-price[^"']*line-through[^"']*["'][^>]*>([^<]+)</i);
+  const parsedOld = oldM ? parsePkrPrice(oldM[1]) : null;
+  const originalPrice = parsedOld && parsedOld > price ? parsedOld : null;
+
+  const avail = String(offerObj?.availability || '').toLowerCase();
+  const inStock =
+    !avail.includes('outofstock') &&
+    !/btn-add-to-cart[^>]*>[^<]*out\s*of\s*stock/i.test(html);
+
+  return { price, originalPrice, inStock, verifiedUrl: finalUrl };
+}
+
+async function fetchShophiveLive(productUrl: string, signal: AbortSignal): Promise<ParsedLiveOffer | null> {
+  const res = await fetch(productUrl, {
+    headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml' },
+    redirect: 'follow',
+    signal,
+  });
+  if (!res.ok) return null;
+  const finalUrl = res.url || productUrl;
+  if (!isAllowedStoreUrl('shophive', finalUrl)) return null;
+
+  const html = await res.text();
+  const ldNodes = extractJsonLdProductNodes(html);
+  const ldOffers = ldNodes[0]?.offers;
+  const offerObj = Array.isArray(ldOffers) ? ldOffers[0] : ldOffers;
+
+  let price = parsePkrPrice(offerObj?.price ?? offerObj?.lowPrice);
+  if (!price) {
+    const attrMatch = html.match(/data-price-type=["']finalPrice["'][^>]*data-price-amount=["']([0-9.]+)["']/i)
+      || html.match(/data-price-amount=["']([0-9.]+)["'][^>]*data-price-type=["']finalPrice["']/i);
+    if (attrMatch) price = parsePkrPrice(attrMatch[1]);
+  }
+  if (!price) return null;
+
+  const oldMatch = html.match(/data-price-type=["']oldPrice["'][^>]*data-price-amount=["']([0-9.]+)["']/i);
+  const parsedOld = oldMatch ? parsePkrPrice(oldMatch[1]) : null;
+  const originalPrice = parsedOld && parsedOld > price ? parsedOld : null;
+
+  const inStock =
+    !String(offerObj?.availability || '').toLowerCase().includes('outofstock') &&
+    !/class=["'][^"']*stock\s+unavailable/i.test(html);
+
+  return { price, originalPrice, inStock, verifiedUrl: finalUrl };
+}
+
+async function fetchStoreOfferLive(
+  storeSlug: string,
+  productUrl: string,
+  signal: AbortSignal
+): Promise<ParsedLiveOffer | null> {
+  if (!isAllowedStoreUrl(storeSlug, productUrl)) return null;
+  switch (storeSlug) {
+    case 'al-fatah':
+      return fetchAlFatahLive(productUrl, signal);
+    case 'telemart':
+      return fetchTelemartLive(productUrl, signal);
+    case 'naheed':
+      return fetchNaheedLive(productUrl, signal);
+    case 'priceoye':
+      return fetchPriceOyeLive(productUrl, signal);
+    case 'shophive':
+      return fetchShophiveLive(productUrl, signal);
+    default:
+      return null;
+  }
+}
+
+export class OnDemandRefreshService {
+  private readonly repo: ProductRepository;
+
+  constructor(private readonly db: SupabaseClient) {
+    this.repo = new ProductRepository(db);
+  }
+
+  async refreshProductIfStale(slug: string): Promise<OnDemandRefreshResult> {
+    const existingPromise = inFlightBySlug.get(slug);
+    if (existingPromise) return existingPromise;
+
+    const promise = this.executeRefreshIfStale(slug).finally(() => {
+      inFlightBySlug.delete(slug);
+    });
+    inFlightBySlug.set(slug, promise);
+    return promise;
+  }
+
+  private async executeRefreshIfStale(slug: string): Promise<OnDemandRefreshResult> {
+    // Check 6-hour per-product cooldown up front
+    if (memoryCache.get<boolean>('on_demand_refresh', slug) === true) {
+      return { success: true, refreshed: false, skippedReason: 'cooldown', updatedCount: 0, updatedOffers: [] };
+    }
+
+    const rawProduct = await this.repo.findProductDetailBySlug(slug);
+    if (!rawProduct) {
+      return { success: true, refreshed: false, skippedReason: 'not_found', updatedCount: 0, updatedOffers: [] };
+    }
+
+    const cutoffMs = Date.now() - STALE_MS;
+    const staleOffers: Array<{
+      id: string;
+      variant_id: string;
+      store_id: string;
+      store_slug: string;
+      product_url: string;
+      price: number;
+      original_price: number | null;
+      shipping_fee: number | null;
+    }> = [];
+
+    for (const v of rawProduct.variants || []) {
+      for (const p of v.prices || []) {
+        const storeSlug = String(p.store?.slug || '').toLowerCase();
+        const url = String(p.product_url || '').trim();
+        if (!storeSlug || !url || !(storeSlug in ALLOWED_STORE_DOMAINS)) continue;
+
+        const scrapedMs = p.last_scraped_at ? new Date(p.last_scraped_at).getTime() : 0;
+        if (!p.last_scraped_at || Number.isNaN(scrapedMs) || scrapedMs < cutoffMs) {
+          staleOffers.push({
+            id: p.id,
+            variant_id: p.variant_id,
+            store_id: p.store_id,
+            store_slug: storeSlug,
+            product_url: url,
+            price: Number(p.price),
+            original_price: p.original_price !== null && p.original_price !== undefined ? Number(p.original_price) : null,
+            shipping_fee: p.shipping_fee !== null && p.shipping_fee !== undefined ? Number(p.shipping_fee) : 0,
+          });
+        }
+      }
+    }
+
+    if (staleOffers.length === 0) {
+      return { success: true, refreshed: false, skippedReason: 'already_fresh', updatedCount: 0, updatedOffers: [] };
+    }
+
+    // Set 6-hour cooldown immediately so concurrent/repeated visits do not spam outbound stores
+    memoryCache.set('on_demand_refresh', slug, true, COOLDOWN_MS);
+
+    // Fetch up to 5 stale store URLs in parallel under strict <5s AbortController budget
+    const targets = staleOffers.slice(0, 5);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
+
+    let liveResults: PromiseSettledResult<ParsedLiveOffer | null>[];
+    try {
+      liveResults = await Promise.allSettled(
+        targets.map((offer) => fetchStoreOfferLive(offer.store_slug, offer.product_url, controller.signal))
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const updatedOffers: RefreshedOfferPayload[] = [];
+    const historyToInsert: Array<{
+      variant_id: string;
+      store_id: string;
+      price: number;
+      original_price: number | null;
+      shipping_fee: number;
+      in_stock: boolean;
+      scraped_at: string;
+    }> = [];
+    let anyPriceChanged = false;
+    const nowIso = new Date().toISOString();
+
+    for (let i = 0; i < targets.length; i++) {
+      const settled = liveResults[i];
+      if (settled.status !== 'fulfilled' || !settled.value) continue;
+
+      const target = targets[i];
+      const live = settled.value;
+      if (!isPriceWithinOutlierBounds(live.price, target.price > 0 ? target.price : null)) {
+        continue;
+      }
+
+      const discountPercent =
+        live.originalPrice && live.originalPrice > live.price
+          ? Math.round(((live.originalPrice - live.price) / live.originalPrice) * 100)
+          : null;
+
+      const { error: updErr } = await this.db
+        .from('prices')
+        .update({
+          price: live.price,
+          original_price: live.originalPrice,
+          discount_percent: discountPercent,
+          in_stock: live.inStock,
+          product_url: live.verifiedUrl || target.product_url,
+          last_scraped_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq('id', target.id);
+
+      if (updErr) {
+        logger.warn({ err: updErr.message, slug, priceId: target.id }, 'On-demand price update failed cleanly');
+        continue;
+      }
+
+      updatedOffers.push({
+        id: target.id,
+        variant_id: target.variant_id,
+        store_id: target.store_id,
+        store_slug: target.store_slug,
+        price: live.price,
+        original_price: live.originalPrice,
+        discount_percent: discountPercent,
+        in_stock: live.inStock,
+        product_url: live.verifiedUrl || target.product_url,
+        last_scraped_at: nowIso,
+      });
+
+      if (Math.abs(live.price - target.price) > 0.01) {
+        anyPriceChanged = true;
+        historyToInsert.push({
+          variant_id: target.variant_id,
+          store_id: target.store_id,
+          price: live.price,
+          original_price: live.originalPrice,
+          shipping_fee: target.shipping_fee ?? 0,
+          in_stock: live.inStock,
+          scraped_at: nowIso,
+        });
+      }
+    }
+
+    if (historyToInsert.length > 0) {
+      let allowHistory = true;
+      try {
+        const { data: statsData, error: statsErr } = await this.db.rpc('get_db_storage_stats');
+        if (!statsErr && statsData && typeof statsData.database_mb === 'number') {
+          if (Number(statsData.database_mb) >= DB_HISTORY_ABORT_MB) {
+            allowHistory = false;
+            logger.warn({ databaseMb: statsData.database_mb }, 'On-demand refresh skipped history insert due to 440 MB guardrail');
+          }
+        }
+      } catch {
+        // Proceed cleanly if RPC unavailable
+      }
+
+      if (allowHistory) {
+        await this.db.from('price_history').insert(historyToInsert);
+      }
+    }
+
+    if (anyPriceChanged) {
+      memoryCache.invalidateNamespace('search_results');
+    }
+
+    return {
+      success: true,
+      refreshed: updatedOffers.length > 0,
+      skippedReason: updatedOffers.length === 0 ? 'no_live_updates' : undefined,
+      updatedCount: updatedOffers.length,
+      updatedOffers,
+    };
+  }
+}

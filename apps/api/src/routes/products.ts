@@ -1,7 +1,11 @@
 import { Router } from 'express';
 import { productsController } from '../controllers/productsController';
 import { priceHistoryController } from '../controllers/priceHistoryController';
-import { compareRateLimitMiddleware, priceHistoryRateLimitMiddleware } from '../middleware/rateLimit';
+import {
+  compareRateLimitMiddleware,
+  priceHistoryRateLimitMiddleware,
+  onDemandRefreshRateLimitMiddleware,
+} from '../middleware/rateLimit';
 import { publicEdgeCache } from '../middleware/cacheControl';
 
 const router = Router();
@@ -25,5 +29,8 @@ router.get('/:slug/offers', catalogCache, productsController.offers);
 
 // GET /api/v1/products/:slug/price-history
 router.get('/:slug/price-history', catalogCache, priceHistoryRateLimitMiddleware, priceHistoryController.getHistory);
+
+// POST /api/v1/products/:slug/refresh-if-stale
+router.post('/:slug/refresh-if-stale', onDemandRefreshRateLimitMiddleware, productsController.refreshIfStale);
 
 export default router;

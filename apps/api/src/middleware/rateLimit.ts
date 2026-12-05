@@ -70,3 +70,12 @@ export const contactRateLimitMiddleware = rateLimit({
   legacyHeaders: false,
   handler: buildRateLimitResponse('Too many contact submissions. Please wait 15 minutes and try again.'),
 });
+
+/** Rate limiter for non-blocking on-demand product stale-offer refreshes */
+export const onDemandRefreshRateLimitMiddleware = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 20,             // 20 requests per minute per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: buildRateLimitResponse('Too many refresh requests. Please wait a minute.'),
+});

@@ -2,7 +2,7 @@ name: Refresh Active Prices & Keep-Alive
 
 on:
   schedule:
-    # Runs every 8 hours UTC
+    # Runs every 8 hours UTC (Priority Multi-Store + Stale Tail PDPs)
     - cron: '0 */8 * * *'
   workflow_dispatch:
 
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   refresh-prices:
-    name: Refresh Bounded Active Offers & Ping API
+    name: Refresh Bounded Priority & Tail Offers + Keep-Alive
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -32,16 +32,20 @@ jobs:
       - name: Build shared workspace
         run: npm run build:shared
 
-      - name: Refresh up to 80 active store offers across 5 core stores
+      - name: Keep-alive ping to Vercel API & Supabase
+        env:
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+        run: |
+          API_URL="${API_BASE_URL:-https://pakprice-api.vercel.app}"
+          curl -fsS "${API_URL%/}/health/ready" || true
+
+      - name: Refresh up to 200 priority multi-store & stale tail offers
         env:
           NODE_ENV: production
+          REFRESH_BATCH_LIMIT: '200'
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
           NEXT_PUBLIC_SITE_URL: https://pakprice-lime.vercel.app
-        run: npx tsx scripts/ci-refresh-active-offers.ts
-
-      - name: Keep-alive ping to Vercel API & Supabase
-        if: always()
-        run: curl -fsS https://pakprice-api.vercel.app/health/ready || true
+        run: npx tsx apps/scraper/src/scripts/ci-refresh-active-offers.ts

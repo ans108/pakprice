@@ -99,6 +99,37 @@ export const productService = {
     );
     return response.data.data;
   },
+
+  /**
+   * Non-blocking trigger to silently refresh stale (>24h) offers when a shopper views a PDP.
+   * Never throws so it cannot disrupt page rendering.
+   */
+  async refreshIfStale(slug: string): Promise<{
+    success: boolean;
+    refreshed: boolean;
+    updatedCount: number;
+    updatedOffers: Array<{
+      id: string;
+      variant_id: string;
+      store_id: string;
+      store_slug: string;
+      price: number;
+      original_price: number | null;
+      discount_percent: number | null;
+      in_stock: boolean;
+      product_url: string;
+      last_scraped_at: string;
+    }>;
+  } | null> {
+    try {
+      const response = await apiClient.post(
+        `/api/v1/products/${encodeURIComponent(slug)}/refresh-if-stale`
+      );
+      return response.data ?? null;
+    } catch {
+      return null;
+    }
+  },
 };
 
 // ────────────────────────────────────────────────────────────

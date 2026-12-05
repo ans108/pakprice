@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { supabase, isSupabaseConfigured } from '../database/supabase';
 import { ProductService } from '../services/productService';
+import { OnDemandRefreshService } from '../services/onDemandRefreshService';
 import logger from '../utils/logger';
 import {
   parsePagination,
@@ -244,6 +245,44 @@ export const productsController = {
     } catch (err) {
       logger.error({ err, slug }, 'productsController.offers failed');
       internalErrorResponse(res);
+    }
+  },
+
+  /**
+   * POST /api/v1/products/:slug/refresh-if-stale
+   *
+   * Lightweight bounded background refresh when a product has offers >24h old.
+   * Respects 6-hour per-product cooldown and hard <5s timeout.
+   */
+  async refreshIfStale(req: Request, res: Response): Promise<void> {
+    if (!isSupabaseConfigured || !supabase) {
+      dbNotConfiguredResponse(res);
+      return;
+    }
+
+    const slug = validateSlug(req.params.slug ?? '');
+    if (!slug) {
+      notFoundResponse(res, 'Product');
+      return;
+    }
+
+    try {
+      const refreshService = new OnDemandRefreshService(supabase);
+      const result = await refreshService.refreshProductIfStale(slug);
+      if (result.skippedReason === 'not_found') {
+        notFoundResponse(res, 'Product');
+        return;
+      }
+      res.status(200).json(result);
+    } catch (err) {
+      logger.warn({ err, slug }, 'productsController.refreshIfStale non-fatal failure');
+      res.status(200).json({
+        success: true,
+        refreshed: false,
+        skippedReason: 'no_live_updates',
+        updatedCount: 0,
+        updatedOffers: [],
+      });
     }
   },
 };

@@ -18,6 +18,7 @@ import {
   Check,
 } from 'lucide-react';
 import type { ProductVariantWithPrices, ProductWithRelations } from '@/types';
+import { productService } from '@/services/productService';
 import { recordRecentProduct } from '@/lib/recentActivity';
 import ProductImage from '@/components/products/ProductImage';
 import VariantSelector from '@/components/products/VariantSelector';
@@ -41,11 +42,17 @@ interface ProductDetailClientProps {
  * Bottom Zone (Full width): Price Intelligence & Store-by-Store comparison analytics.
  */
 export default function ProductDetailClient({ product, variants }: ProductDetailClientProps) {
+  const [variantsState, setVariantsState] = useState<ProductVariantWithPrices[]>(variants);
   const [selectedId, setSelectedId] = useState<string>(variants[0]?.id ?? '');
   const [alertModalOpen, setAlertModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const refreshTriggeredSlugRef = React.useRef<string | null>(null);
 
-  const selected = variants.find((v) => v.id === selectedId) ?? variants[0] ?? null;
+  React.useEffect(() => {
+    setVariantsState(variants);
+  }, [variants]);
+
+  const selected = variantsState.find((v) => v.id === selectedId) ?? variantsState[0] ?? null;
 
   React.useEffect(() => {
     recordRecentProduct({
@@ -55,6 +62,49 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
       brandName: product.brand?.name,
     });
   }, [product.slug, product.name, product.category?.slug, product.brand?.name]);
+
+  // Silent non-blocking refresh when any offer is >24h stale (updates live state in-place)
+  React.useEffect(() => {
+    if (refreshTriggeredSlugRef.current === product.slug) return;
+    const staleCutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+    const hasStaleOffer = variants.some((v) =>
+      (v.prices || []).some((p: any) => {
+        if (!p.last_scraped_at) return true;
+        const ts = new Date(p.last_scraped_at).getTime();
+        return Number.isNaN(ts) || ts < staleCutoffMs;
+      })
+    );
+    if (!hasStaleOffer) return;
+
+    refreshTriggeredSlugRef.current = product.slug;
+    let active = true;
+    productService.refreshIfStale(product.slug).then((res) => {
+      if (!active || !res?.refreshed || !res.updatedOffers?.length) return;
+      const byPriceId = new Map(res.updatedOffers.map((o) => [o.id, o]));
+      setVariantsState((prev) =>
+        prev.map((v) => ({
+          ...v,
+          prices: (v.prices || []).map((p: any) => {
+            const upd = byPriceId.get(p.id);
+            if (!upd) return p;
+            return {
+              ...p,
+              price: upd.price,
+              original_price: upd.original_price,
+              discount_percent: upd.discount_percent,
+              in_stock: upd.in_stock,
+              product_url: upd.product_url || p.product_url,
+              last_scraped_at: upd.last_scraped_at,
+            };
+          }),
+        }))
+      );
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [product.slug, variants]);
 
   const handleShare = async () => {
     const url = typeof window !== 'undefined' ? window.location.href : '';
@@ -118,11 +168,11 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
       return t.startsWith('https://') && t.length > 12;
     };
     if (isValid(product.image_url)) urls.add(product.image_url!.trim());
-    for (const v of variants) {
+    for (const v of variantsState) {
       if (isValid(v.image_url)) urls.add(v.image_url!.trim());
     }
     return Array.from(urls);
-  }, [product.image_url, variants]);
+  }, [product.image_url, variantsState]);
 
   const [activeImageUrl, setActiveImageUrl] = useState<string | null>(null);
 
@@ -483,13 +533,13 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
           )}
 
           {/* Variant Selector */}
-          {variants.length > 1 && (
+          {variantsState.length > 1 && (
             <div>
               <h2 className="font-display text-sm font-bold text-[#111111] mb-3">
                 Select Configuration
               </h2>
               <VariantSelector
-                variants={variants}
+                variants={variantsState}
                 selectedId={selectedId}
                 onChange={setSelectedId}
               />

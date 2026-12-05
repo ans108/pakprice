@@ -1,0 +1,116 @@
+name: Daily Bulk Price Refresh (5 Stores)
+
+on:
+  schedule:
+    # Runs daily at 21:00 UTC (2:00 AM PKT)
+    - cron: '0 21 * * *'
+  workflow_dispatch:
+    inputs:
+      max_pages:
+        description: 'Optional max pages/requests for fast smoke test (leave blank for full sweep)'
+        required: false
+        default: ''
+
+concurrency:
+  group: pakprice-daily-bulk-refresh
+  cancel-in-progress: true
+
+jobs:
+  bulk-apis:
+    name: Bulk-API Sweep (Al-Fatah, Telemart, Naheed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build shared workspace
+        run: npm run build:shared
+
+      - name: Run daily bulk API sweep (Al-Fatah, Telemart, Naheed)
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+        run: |
+          if [ -n "${{ github.event.inputs.max_pages }}" ]; then
+            npx tsx apps/scraper/src/scripts/bulk-refresh-apis.ts --max-pages=${{ github.event.inputs.max_pages }}
+          else
+            npx tsx apps/scraper/src/scripts/bulk-refresh-apis.ts
+          fi
+
+  bulk-categories:
+    name: Category-Listing Sweep (PriceOye, Shophive)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build shared workspace
+        run: npm run build:shared
+
+      - name: Run daily category listing sweep (PriceOye, Shophive)
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+        run: |
+          if [ -n "${{ github.event.inputs.max_pages }}" ]; then
+            npx tsx apps/scraper/src/scripts/bulk-refresh-categories.ts --max-categories=${{ github.event.inputs.max_pages }}
+          else
+            npx tsx apps/scraper/src/scripts/bulk-refresh-categories.ts
+          fi
+
+  final-storage-and-freshness-report:
+    name: Refresh Search View & Log DB Storage Stats
+    needs: [bulk-apis, bulk-categories]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build shared workspace
+        run: npm run build:shared
+
+      - name: Log catalog freshness, storage quota & refresh search summary
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+        run: npx tsx apps/scraper/src/scripts/log-freshness-summary.ts
