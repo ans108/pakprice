@@ -62,16 +62,24 @@ export class ProductMatcher {
     if (isValidIdentifier) {
       const match = await this.productRepo.getVariantByIdentifier(storeId, scraped.sourceIdentifierType, rawSourceId);
       if (match) {
-        logger.info({ variantId: match.variant.id, strategy: 'StoreIdentifier' }, 'Product matched');
-        return {
-          status: 'matched',
-          method: 'store_identifier',
-          confidence: 1.0,
-          product: match.product,
-          variant: match.variant,
-          candidates: [],
-          reason: `Store identifier match: ${scraped.sourceIdentifierType}=${scraped.sourceIdentifier}`,
-        };
+        const ramOk = specsCompatible(scraped.ramGb ?? null, match.variant.ram_gb);
+        const storageOk = specsCompatible(scraped.storageGb ?? null, match.variant.storage_gb);
+        if (ramOk && storageOk) {
+          logger.info({ variantId: match.variant.id, strategy: 'StoreIdentifier' }, 'Product matched');
+          return {
+            status: 'matched',
+            method: 'store_identifier',
+            confidence: 1.0,
+            product: match.product,
+            variant: match.variant,
+            candidates: [],
+            reason: `Store identifier match: ${scraped.sourceIdentifierType}=${scraped.sourceIdentifier}`,
+          };
+        }
+        logger.debug(
+          { variantId: match.variant.id, scrapedSpecs: [scraped.ramGb, scraped.storageGb], dbSpecs: [match.variant.ram_gb, match.variant.storage_gb] },
+          'Skipping Tier 2 StoreIdentifier due to explicit RAM/storage spec mismatch'
+        );
       }
     }
 
@@ -82,16 +90,24 @@ export class ProductMatcher {
     if (scraped.sourceUrl && typeof repoWithUrl.getVariantByStoreUrl === 'function') {
       const urlMatch = await repoWithUrl.getVariantByStoreUrl(storeId, scraped.sourceUrl);
       if (urlMatch) {
-        logger.info({ variantId: urlMatch.variant.id, strategy: 'StoreUrl' }, 'Product matched by exact store URL');
-        return {
-          status: 'matched',
-          method: 'store_url',
-          confidence: 1.0,
-          product: urlMatch.product,
-          variant: urlMatch.variant,
-          candidates: [],
-          reason: `Store URL match: ${scraped.sourceUrl}`,
-        };
+        const ramOk = specsCompatible(scraped.ramGb ?? null, urlMatch.variant.ram_gb);
+        const storageOk = specsCompatible(scraped.storageGb ?? null, urlMatch.variant.storage_gb);
+        if (ramOk && storageOk) {
+          logger.info({ variantId: urlMatch.variant.id, strategy: 'StoreUrl' }, 'Product matched by exact store URL');
+          return {
+            status: 'matched',
+            method: 'store_url',
+            confidence: 1.0,
+            product: urlMatch.product,
+            variant: urlMatch.variant,
+            candidates: [],
+            reason: `Store URL match: ${scraped.sourceUrl}`,
+          };
+        }
+        logger.debug(
+          { variantId: urlMatch.variant.id, scrapedSpecs: [scraped.ramGb, scraped.storageGb], dbSpecs: [urlMatch.variant.ram_gb, urlMatch.variant.storage_gb] },
+          'Skipping Tier 2B StoreUrl due to explicit RAM/storage spec mismatch'
+        );
       }
     }
 

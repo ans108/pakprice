@@ -69,7 +69,10 @@ export function normalizeCanonicalUrlKey(rawUrl: string): string {
     const canonicalHost = host === 'telex.pk' ? 'telemart.pk' : host;
     const pathname = parsed.pathname.replace(/\/+$/, '').toLowerCase();
     const variant = parsed.searchParams.get('variant');
-    return variant ? `${canonicalHost}${pathname}?variant=${variant}` : `${canonicalHost}${pathname}`;
+    if (variant) return `${canonicalHost}${pathname}?variant=${variant}`;
+    const storage = parsed.searchParams.get('storage');
+    if (storage) return `${canonicalHost}${pathname}?storage=${storage.toLowerCase()}`;
+    return `${canonicalHost}${pathname}`;
   } catch {
     return rawUrl.trim().replace(/\/+$/, '').toLowerCase();
   }

@@ -1,4 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
+import { extractPriceOyeVariantsFromDataPrices, matchPriceOyeVariantOffer } from '@pakprice/shared';
 import { ProductRepository } from '../repositories/productRepository';
 import { memoryCache } from '../utils/memoryCache';
 import logger from '../utils/logger';
@@ -305,7 +306,11 @@ async function fetchNaheedLive(productUrl: string, signal: AbortSignal): Promise
   return { price, originalPrice, inStock, verifiedUrl: rawDocUrl };
 }
 
-async function fetchPriceOyeLive(productUrl: string, signal: AbortSignal): Promise<ParsedLiveOffer | null> {
+async function fetchPriceOyeLive(
+  productUrl: string,
+  signal: AbortSignal,
+  variantSpecs?: { ramGb: number | null; storageGb: number | null }
+): Promise<ParsedLiveOffer | null> {
   const res = await fetch(productUrl, {
     headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml' },
     redirect: 'follow',
@@ -316,6 +321,35 @@ async function fetchPriceOyeLive(productUrl: string, signal: AbortSignal): Promi
   if (!isAllowedStoreUrl('priceoye', finalUrl)) return null;
 
   const html = await res.text();
+  const dataOffers = extractPriceOyeVariantsFromDataPrices(html);
+  if (dataOffers.length >= 2) {
+    const matched = matchPriceOyeVariantOffer(dataOffers, {
+      ramGb: variantSpecs?.ramGb ?? null,
+      storageGb: variantSpecs?.storageGb ?? null,
+      productUrl,
+    });
+    if (matched) {
+      return {
+        price: matched.price,
+        originalPrice: matched.originalPrice,
+        inStock: matched.inStock,
+        verifiedUrl: productUrl,
+      };
+    }
+    // Never overwrite a specific variant tier with a different tier's default JSON-LD price
+    if (variantSpecs?.ramGb != null || variantSpecs?.storageGb != null || /storage=/i.test(productUrl)) {
+      return null;
+    }
+  } else if (dataOffers.length === 1) {
+    const single = dataOffers[0];
+    return {
+      price: single.price,
+      originalPrice: single.originalPrice,
+      inStock: single.inStock,
+      verifiedUrl: finalUrl,
+    };
+  }
+
   const ldNodes = extractJsonLdProductNodes(html);
   const ldOffers = ldNodes[0]?.offers;
   const offerObj = Array.isArray(ldOffers) ? ldOffers[0] : ldOffers;
@@ -376,7 +410,8 @@ async function fetchShophiveLive(productUrl: string, signal: AbortSignal): Promi
 async function fetchStoreOfferLive(
   storeSlug: string,
   productUrl: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  variantSpecs?: { ramGb: number | null; storageGb: number | null }
 ): Promise<ParsedLiveOffer | null> {
   if (!isAllowedStoreUrl(storeSlug, productUrl)) return null;
   switch (storeSlug) {
@@ -387,7 +422,7 @@ async function fetchStoreOfferLive(
     case 'naheed':
       return fetchNaheedLive(productUrl, signal);
     case 'priceoye':
-      return fetchPriceOyeLive(productUrl, signal);
+      return fetchPriceOyeLive(productUrl, signal, variantSpecs);
     case 'shophive':
       return fetchShophiveLive(productUrl, signal);
     default:
@@ -434,6 +469,8 @@ export class OnDemandRefreshService {
       price: number;
       original_price: number | null;
       shipping_fee: number | null;
+      ram_gb: number | null;
+      storage_gb: number | null;
     }> = [];
 
     for (const v of rawProduct.variants || []) {
@@ -453,6 +490,8 @@ export class OnDemandRefreshService {
             price: Number(p.price),
             original_price: p.original_price !== null && p.original_price !== undefined ? Number(p.original_price) : null,
             shipping_fee: p.shipping_fee !== null && p.shipping_fee !== undefined ? Number(p.shipping_fee) : 0,
+            ram_gb: v.ram_gb ?? null,
+            storage_gb: v.storage_gb ?? null,
           });
         }
       }
@@ -473,7 +512,12 @@ export class OnDemandRefreshService {
     let liveResults: PromiseSettledResult<ParsedLiveOffer | null>[];
     try {
       liveResults = await Promise.allSettled(
-        targets.map((offer) => fetchStoreOfferLive(offer.store_slug, offer.product_url, controller.signal))
+        targets.map((offer) =>
+          fetchStoreOfferLive(offer.store_slug, offer.product_url, controller.signal, {
+            ramGb: offer.ram_gb,
+            storageGb: offer.storage_gb,
+          })
+        )
       );
     } finally {
       clearTimeout(timer);

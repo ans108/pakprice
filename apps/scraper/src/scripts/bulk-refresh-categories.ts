@@ -358,6 +358,11 @@ async function sweepStoreCategories(params: {
               index.rowsByCanonicalUrl.get(`${storeSlug}:${noHtmlKey}`) ||
               [];
 
+            // Category listing cards show only 1 default price; never overwrite ambiguous multi-variant rows sharing the base URL.
+            if (!cKey.includes('?') && matchedRows.length > 1) {
+              continue;
+            }
+
             for (const existing of matchedRows) {
               candidates.push({
                 existing,

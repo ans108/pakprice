@@ -12,7 +12,12 @@ import {
   withRetry,
   StoreAccessBlockedError
 } from '../../utils/scraperUtils';
-import { extractRamFromTitle, extractStorageFromTitle } from '@pakprice/shared';
+import {
+  extractRamFromTitle,
+  extractStorageFromTitle,
+  extractPriceOyeVariantsFromDataPrices,
+  matchPriceOyeVariantOffer,
+} from '@pakprice/shared';
 
 export class PriceOyeScraper extends BaseScraper {
   private browser: Browser | null = null;
@@ -91,11 +96,14 @@ export class PriceOyeScraper extends BaseScraper {
             }
             const link = uniqueLinks[i];
             try {
-              const product = await withRetry(async () => {
-                return await this.scrapeProductPage(page, link);
+              const variants = await withRetry(async () => {
+                return await this.scrapeAllVariants(link, page);
               });
 
-              if (product) {
+              for (const product of variants) {
+                if (scraperConfig.maxProducts && products.length >= scraperConfig.maxProducts) {
+                  break;
+                }
                 const validProduct = this.validateProduct(product);
                 if (validProduct) products.push(validProduct);
               }
@@ -158,6 +166,184 @@ export class PriceOyeScraper extends BaseScraper {
 
     const html = await page.content();
     return this.extractProductFromHtml(html, url);
+  }
+
+  public async scrapeAllVariants(url: string, page?: Page): Promise<ScrapedProductSchemaType[]> {
+    logger.debug({ store: this.storeSlug, url }, 'Scraping all PriceOye product variants');
+    if (page) {
+      try {
+        const response = await page.request.get(url, {
+          headers: { 'User-Agent': scraperConfig.userAgent },
+          timeout: 15000,
+        });
+        if (response.ok()) {
+          const html = await response.text();
+          const all = this.extractAllVariantsFromHtml(html, url);
+          if (all.length > 0) return all;
+        }
+      } catch (fastErr: any) {
+        logger.debug({ store: this.storeSlug, url, err: fastErr.message }, 'Fast multi-variant fetch fallback to navigation');
+      }
+
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: scraperConfig.navigationTimeoutMs });
+      await this.checkAntiBotBlock(page, url);
+      if (page.url().includes('404')) return [];
+      const html = await page.content();
+      return this.extractAllVariantsFromHtml(html, url);
+    }
+
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': scraperConfig.userAgent,
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return [];
+    const finalUrl = res.url || url;
+    if (finalUrl.includes('404')) return [];
+    const html = await res.text();
+    return this.extractAllVariantsFromHtml(html, finalUrl);
+  }
+
+  /**
+   * Extract every distinct Storage/RAM configuration from a PriceOye PDP
+   * (`window.product_data.product_config.dataPrices`), preserving the default active
+   * chip's canonical URL and product_id while assigning distinct spec-qualified
+   * identifiers and `?storage=...` URLs to additional tiers so all variants are
+   * scraped cleanly without collapsing in DB.
+   */
+  public extractAllVariantsFromHtml(html: string, url: string): ScrapedProductSchemaType[] {
+    let cleanUrl = url;
+    try {
+      const parsed = new URL(url);
+      parsed.searchParams.delete('storage');
+      parsed.hash = '';
+      cleanUrl = parsed.toString();
+    } catch {
+      cleanUrl = url.split('?')[0].split('#')[0];
+    }
+
+    const base = this.extractProductFromHtml(html, cleanUrl);
+    if (!base) return [];
+
+    const dataOffers = extractPriceOyeVariantsFromDataPrices(html);
+    if (dataOffers.length < 2) {
+      return [base];
+    }
+
+    const $ = cheerio.load(html);
+    const activeChipText = $(
+      '.po-variant-card a[data-vars-location="storage"].active, .product-variant a[data-vars-location="storage"].active, li.size-item.active a'
+    )
+      .first()
+      .text()
+      .trim();
+    const activeRam = activeChipText ? extractRamFromTitle(activeChipText) : base.ramGb;
+    const activeStorage = activeChipText ? extractStorageFromTitle(activeChipText) : base.storageGb;
+
+    let activeOffer = dataOffers.find(
+      (o) => o.storageGb === activeStorage && (activeRam === null || o.ramGb === activeRam)
+    );
+    if (!activeOffer) {
+      activeOffer =
+        dataOffers.find((o) => o.price === base.price) ||
+        dataOffers[0];
+    }
+
+    // Strip any trailing spec token on the base product title when generating variant-specific names
+    const cleanRootName = normalizeWhitespace(
+      base.name
+        .replace(/\(\s*\d{1,4}\s*(?:GB|TB)(?:\s*[-–,/]\s*\d{1,3}\s*GB(?:\s*RAM)?)?\s*\)/gi, ' ')
+        .replace(/\(\s*\d{1,3}\s*GB(?:\s*[-–,/]\s*\d{1,4}\s*(?:GB|TB))?\s*\)/gi, ' ')
+        .replace(/\b\d{1,4}\s*(?:GB|TB)\s*[-–]\s*\d{1,3}\s*GB\s*RAM\b/gi, ' ')
+        .replace(/\b\d{1,3}\s*GB\s*[\/+, ]\s*\d{1,4}\s*(?:GB|TB)\b/gi, ' ')
+        .replace(/\b\d{1,2}\s*[\/+]\s*\d{2,4}\s*(?:GB|TB)\b/gi, ' ')
+        .replace(/\b(?:64|128|256|512)\s*GB\b|\b[12]\s*TB\b/gi, ' ')
+    ) || base.name;
+
+    const results: ScrapedProductSchemaType[] = [];
+    for (const offer of dataOffers) {
+      const isDefault =
+        offer.ramGb === activeOffer.ramGb && offer.storageGb === activeOffer.storageGb;
+
+      const baseId = offer.productId || base.sourceIdentifier;
+      const storageLabel =
+        offer.storageGb !== null
+          ? offer.storageGb >= 1024
+            ? `${offer.storageGb / 1024}TB`
+            : `${offer.storageGb}GB`
+          : null;
+      const specTitleSuffix = [offer.ramGb !== null ? `${offer.ramGb}GB` : null, storageLabel]
+        .filter(Boolean)
+        .join(' ');
+
+      const variantUrl = isDefault
+        ? cleanUrl
+        : `${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}storage=${encodeURIComponent(offer.storageSlug)}`;
+
+      const variantIdentifier = isDefault
+        ? base.sourceIdentifier
+        : `${baseId}:${offer.ramGb ?? 0}gb:${offer.storageGb ?? 0}gb`;
+
+      results.push({
+        ...base,
+        name: isDefault ? base.name : (specTitleSuffix ? `${cleanRootName} ${specTitleSuffix}` : base.name),
+        sourceUrl: variantUrl,
+        sourceIdentifier: variantIdentifier,
+        sourceIdentifierType: offer.productId ? 'product_id' : base.sourceIdentifierType,
+        price: offer.price,
+        originalPrice: offer.originalPrice,
+        discountPercent: offer.discountPercent,
+        inStock: offer.inStock,
+        ramGb: offer.ramGb,
+        storageGb: offer.storageGb,
+      });
+    }
+
+    // Keep default/active chip first so callers indexing [0] preserve default behavior
+    results.sort((a, b) => {
+      const aDef = a.sourceUrl === cleanUrl ? 0 : 1;
+      const bDef = b.sourceUrl === cleanUrl ? 0 : 1;
+      if (aDef !== bDef) return aDef - bDef;
+      return (a.storageGb ?? 0) - (b.storageGb ?? 0) || (a.ramGb ?? 0) - (b.ramGb ?? 0);
+    });
+
+    return results;
+  }
+
+  /**
+   * Extract the exact variant matching `target` (URL `?storage=` or `(ramGb, storageGb)`)
+   * from a PriceOye HTML document. Returns null instead of a wrong default tier price
+   * when the PDP has multiple storage/RAM tiers and none matches the requested tier.
+   */
+  public extractMatchingVariantFromHtml(
+    html: string,
+    url: string,
+    target: { ramGb?: number | null; storageGb?: number | null; productUrl?: string | null }
+  ): ScrapedProductSchemaType | null {
+    const all = this.extractAllVariantsFromHtml(html, url);
+    if (all.length === 0) return null;
+    if (all.length === 1) return all[0];
+
+    const dataOffers = extractPriceOyeVariantsFromDataPrices(html);
+    const matchedOffer = matchPriceOyeVariantOffer(dataOffers, {
+      ramGb: target.ramGb ?? null,
+      storageGb: target.storageGb ?? null,
+      productUrl: target.productUrl ?? url,
+    });
+    if (matchedOffer) {
+      const hit = all.find(
+        (v) => v.ramGb === matchedOffer.ramGb && v.storageGb === matchedOffer.storageGb
+      );
+      if (hit) return hit;
+    }
+
+    if (target.ramGb != null || target.storageGb != null || /storage=/i.test(target.productUrl || '')) {
+      return null;
+    }
+    return all[0];
   }
 
   /**

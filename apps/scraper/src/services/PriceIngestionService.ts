@@ -94,11 +94,21 @@ export class PriceIngestionService {
         let categorySlug: string | null = null;
         const nameLower = scraped.name.toLowerCase();
         const urlLower = (scraped.sourceUrl || '').toLowerCase();
-        if (urlLower.includes('/smart-phones') || nameLower.includes('iphone') || nameLower.includes('mobile') || nameLower.includes('galaxy s') || nameLower.includes('galaxy a')) {
+        if (
+          urlLower.includes('/smart-phones') ||
+          /priceoye\.pk\/mobiles(?:\/|$)/i.test(urlLower) ||
+          nameLower.includes('iphone') ||
+          nameLower.includes('smartphone') ||
+          nameLower.includes('mobile') ||
+          nameLower.includes('galaxy s') ||
+          nameLower.includes('galaxy a') ||
+          nameLower.includes('galaxy z') ||
+          nameLower.includes('galaxy m')
+        ) {
           categorySlug = 'mobiles';
         } else if (urlLower.includes('/laptops') || nameLower.includes('macbook') || nameLower.includes('laptop') || nameLower.includes('thinkpad')) {
           categorySlug = 'laptops';
-        } else if (urlLower.includes('/tablets') || nameLower.includes('tab') || nameLower.includes('ipad')) {
+        } else if (urlLower.includes('/tablets') || /priceoye\.pk\/tablets(?:\/|$)/i.test(urlLower) || nameLower.includes('ipad') || /\btab\b/i.test(nameLower)) {
           categorySlug = 'tablets';
         } else if (urlLower.includes('/smart-watches') || nameLower.includes('watch')) {
           categorySlug = 'smart-watches';

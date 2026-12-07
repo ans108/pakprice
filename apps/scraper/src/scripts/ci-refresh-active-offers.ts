@@ -55,6 +55,8 @@ interface StaleOfferRow {
   original_price: number | null;
   shipping_fee: number | null;
   last_scraped_at: string | null;
+  ram_gb?: number | null;
+  storage_gb?: number | null;
   store_count: number;
   queue_tier: 'priority_multistore' | 'stale_tail';
 }
@@ -282,6 +284,8 @@ const PRICE_SELECT = `
   product_variants!inner (
     id,
     product_id,
+    ram_gb,
+    storage_gb,
     products!inner (
       id,
       name
@@ -312,6 +316,8 @@ function toOfferRow(
     original_price: raw.original_price !== null && raw.original_price !== undefined ? Number(raw.original_price) : null,
     shipping_fee: raw.shipping_fee !== null && raw.shipping_fee !== undefined ? Number(raw.shipping_fee) : 0,
     last_scraped_at: raw.last_scraped_at || null,
+    ram_gb: raw.product_variants?.ram_gb ?? null,
+    storage_gb: raw.product_variants?.storage_gb ?? null,
     store_count: storeCount,
     queue_tier: tier,
   };
@@ -621,8 +627,15 @@ export async function runCiRefresh(): Promise<void> {
           }
 
           if (row.store_slug === 'priceoye') {
-            const ext = priceOyeScraper.extractProductFromHtml(res.data, finalUrl);
+            const ext = priceOyeScraper.extractMatchingVariantFromHtml(res.data, finalUrl, {
+              ramGb: row.ram_gb ?? null,
+              storageGb: row.storage_gb ?? null,
+              productUrl: row.product_url,
+            });
             scraped = ext ? (priceOyeScraper as any).validateProduct(ext) : null;
+            if (scraped && ext?.sourceUrl) {
+              finalUrl = ext.sourceUrl;
+            }
           } else if (row.store_slug === 'shophive') {
             const ext = shophiveScraper.extractProductFromHtml(res.data, finalUrl, 'electronics');
             scraped = ext ? (shophiveScraper as any).validateProduct(ext) : null;

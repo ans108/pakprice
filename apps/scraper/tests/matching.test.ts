@@ -892,6 +892,72 @@ async function runAsyncMatcherTests() {
   assertEqual(isConflictingProductFamily('Lacoste L.12.12 Ladies Eau De Parfum', 'Lacoste L.12.12 Silver Grey Eau De Parfum For Men'), true, 'Group J16: Ladies vs For Men fragrance conflicts');
   assertEqual(isConflictingProductFamily('More & More Hotpot EB9135 Small', 'More & More Hotpot EB9135 Large'), true, 'Group J17: Small vs Large physical size conflicts');
   assertEqual(extractCanonicalModelCodes('UGreen Ergonomic Wireless Mouse, 4000DPI, Black, 90395', 'UGreen').includes('4000dpi'), false, 'Group J18: 4000DPI sensitivity rejected as model code');
+
+  // Group K: Increment 10B Universal Smartphone RAM/Storage Parser & Cross-Variant Isolation
+  const formatVariants4x64 = [
+    'Samsung Galaxy A08 64GB - 4GB RAM',
+    'Samsung Galaxy A08 4GB 64GB',
+    'Samsung Galaxy A08 4GB/64GB',
+    'Samsung Galaxy A08 4/64GB',
+    'Samsung Galaxy A08 4+64GB',
+    'Samsung Galaxy A08 4GB + 64GB',
+    'Samsung Galaxy A08 (4GB, 64GB)',
+  ];
+  const expectedSig4x64 = buildCanonicalSignature(formatVariants4x64[0], 'Samsung').signature;
+  for (const title of formatVariants4x64) {
+    assertEqual(extractRamFromTitle(title), 4, `Group K-4/64 RAM: ${title}`);
+    assertEqual(extractStorageFromTitle(title), 64, `Group K-4/64 Storage: ${title}`);
+    assertEqual(buildCanonicalSignature(title, 'Samsung').signature, expectedSig4x64, `Group K-4/64 Signature: ${title}`);
+  }
+
+  const formatVariants4x128 = [
+    'Samsung Galaxy A08 128GB - 4GB RAM',
+    'Samsung Galaxy A08 (4GB, 128GB)',
+    'Samsung Galaxy A08 4GB/128GB',
+    'Samsung Galaxy A08 4+128GB',
+    'Samsung Galaxy A08 4/128GB',
+  ];
+  for (const title of formatVariants4x128) {
+    assertEqual(extractRamFromTitle(title), 4, `Group K-4/128 RAM: ${title}`);
+    assertEqual(extractStorageFromTitle(title), 128, `Group K-4/128 Storage: ${title}`);
+  }
+
+  const formatVariants6x128 = [
+    'Samsung Galaxy A08 128GB - 6GB RAM',
+    'Samsung Galaxy A08 (6GB, 128GB)',
+    'Samsung Galaxy A08 6GB/128GB',
+    'Samsung Galaxy A08 6+128GB',
+    'Samsung Galaxy A08 6/128GB',
+  ];
+  for (const title of formatVariants6x128) {
+    assertEqual(extractRamFromTitle(title), 6, `Group K-6/128 RAM: ${title}`);
+    assertEqual(extractStorageFromTitle(title), 128, `Group K-6/128 Storage: ${title}`);
+  }
+
+  // Storage-only Apple iPhone formats (ramGb = null)
+  assertEqual(extractRamFromTitle('Apple iPhone 16 128GB'), null, 'Group K-iPhone128 RAM null');
+  assertEqual(extractStorageFromTitle('Apple iPhone 16 128GB'), 128, 'Group K-iPhone128 Storage 128');
+  assertEqual(extractRamFromTitle('Apple iPhone 16 Pro Max 256GB'), null, 'Group K-iPhone256 RAM null');
+  assertEqual(extractStorageFromTitle('Apple iPhone 16 Pro Max 256GB'), 256, 'Group K-iPhone256 Storage 256');
+  assertEqual(extractRamFromTitle('Apple iPhone 16 Pro Max 512GB'), null, 'Group K-iPhone512 RAM null');
+  assertEqual(extractStorageFromTitle('Apple iPhone 16 Pro Max 512GB'), 512, 'Group K-iPhone512 Storage 512');
+  assertEqual(extractRamFromTitle('Apple iPhone 16 Pro Max 1TB'), null, 'Group K-iPhone1TB RAM null');
+  assertEqual(extractStorageFromTitle('Apple iPhone 16 Pro Max 1TB'), 1024, 'Group K-iPhone1TB Storage 1024');
+
+  // High-RAM phones where RAM equals a valid storage tier (16GB RAM must NOT overwrite 256GB/512GB storage)
+  assertEqual(extractRamFromTitle('OnePlus 13 512GB - 16GB RAM'), 16, 'Group K-16GB RAM parsed');
+  assertEqual(extractStorageFromTitle('OnePlus 13 512GB - 16GB RAM'), 512, 'Group K-512GB storage not shadowed by 16GB RAM');
+  assertEqual(extractRamFromTitle('Xiaomi 15 Ultra 16GB/1TB'), 16, 'Group K-16GB/1TB RAM parsed');
+  assertEqual(extractStorageFromTitle('Xiaomi 15 Ultra 16GB/1TB'), 1024, 'Group K-16GB/1TB storage parsed as 1024');
+
+  // Cross-variant isolation: 4/64, 4/128, 6/128 MUST NEVER merge together
+  const v4_64 = { ram: extractRamFromTitle('Samsung Galaxy A08 64GB - 4GB RAM'), storage: extractStorageFromTitle('Samsung Galaxy A08 64GB - 4GB RAM') };
+  const v4_128 = { ram: extractRamFromTitle('Samsung Galaxy A08 128GB - 4GB RAM'), storage: extractStorageFromTitle('Samsung Galaxy A08 128GB - 4GB RAM') };
+  const v6_128 = { ram: extractRamFromTitle('Samsung Galaxy A08 128GB - 6GB RAM'), storage: extractStorageFromTitle('Samsung Galaxy A08 128GB - 6GB RAM') };
+  assertEqual(v4_64.ram === v4_128.ram && v4_64.storage === v4_128.storage, false, 'Group K-Iso: 4/64 vs 4/128 isolated');
+  assertEqual(v4_128.ram === v6_128.ram && v4_128.storage === v6_128.storage, false, 'Group K-Iso: 4/128 vs 6/128 isolated');
+  assertEqual(specsCompatible(v4_64.ram, v4_64.storage, null, v4_128.ram, v4_128.storage, null), false, 'Group K-specsCompatible: 4/64 != 4/128');
+  assertEqual(specsCompatible(v4_128.ram, v4_128.storage, null, v6_128.ram, v6_128.storage, null), false, 'Group K-specsCompatible: 4/128 != 6/128');
 }
 
 runAsyncMatcherTests().then(() => {

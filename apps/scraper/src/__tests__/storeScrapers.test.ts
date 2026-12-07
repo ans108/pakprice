@@ -436,6 +436,48 @@ if (fs.existsSync(priceoyeFixturePath)) {
   const bundleProd = priceoyeScraper.extractProductFromHtml(bundleHtml, 'https://priceoye.pk/test-phone');
   assert(bundleProd !== null && bundleProd.price === 30000, 'PriceOye parses main price in bundled HTML');
   assert(bundleProd !== null && bundleProd.originalPrice === 40000, 'PriceOye avoids concatenating multiple line-through elements', bundleProd?.originalPrice);
+
+  // Increment 10B: Multi-variant Storage/RAM extraction + spec-targeted refresh matching
+  const multiVariantHtml = `<html><head>
+    <meta property="og:image" content="https://images.priceoye.pk/samsung-galaxy-a08-pakistan-priceoye.jpg" />
+  </head><body>
+    <h1 class="product-title">Samsung Galaxy A08</h1>
+    <input type="hidden" name="product_id" value="18091" />
+    <div class="summary-price price-size-lg">Rs. 55,999</div>
+    <ul class="po-variant-card">
+      <li class="size-item active"><a class="active" data-vars-location="storage">64GB - 4GB RAM</a></li>
+      <li class="size-item"><a data-vars-location="storage">128GB - 4GB RAM</a></li>
+      <li class="size-item"><a data-vars-location="storage">128GB - 6GB RAM</a></li>
+    </ul>
+    <script>
+      window.product_data = {"product_config":{"dataPrices":{
+        "dark_blue":{
+          "64gb - 4gb ram":[{"product_id":18091,"flavor_id":33311,"product_price":"55,999","retail_price":"55,999","product_availability":"In Stock","product_availability_index":1,"stock_qty":6,"product_size":"64gb - 4gb ram","product_color":"dark_blue"}],
+          "128gb - 4gb ram":[{"product_id":18091,"flavor_id":33312,"product_price":"67,999","retail_price":"67,999","product_availability":"In Stock","product_availability_index":1,"stock_qty":8,"product_size":"128gb - 4gb ram","product_color":"dark_blue"}],
+          "128gb - 6gb ram":[{"product_id":18091,"flavor_id":33313,"product_price":"78,999","retail_price":"78,999","product_availability":"In Stock","product_availability_index":1,"stock_qty":6,"product_size":"128gb - 6gb ram","product_color":"dark_blue"}]
+        },
+        "silver":{
+          "64gb - 4gb ram":[{"product_id":18091,"flavor_id":33314,"product_price":"55,999","retail_price":"55,999","product_availability":"Out Of Stock","product_availability_index":"3","stock_qty":0,"product_size":"64gb - 4gb ram","product_color":"silver"}],
+          "128gb - 4gb ram":[{"product_id":18091,"flavor_id":33315,"product_price":"67,999","retail_price":"67,999","product_availability":"In Stock","product_availability_index":1,"stock_qty":9,"product_size":"128gb - 4gb ram","product_color":"silver"}]
+        }
+      }}};
+    </script>
+  </body></html>`;
+  const multiUrl = 'https://priceoye.pk/mobiles/samsung/samsung-galaxy-a08';
+  const multiVariants = priceoyeScraper.extractAllVariantsFromHtml(multiVariantHtml, multiUrl);
+  assert(multiVariants.length === 3, 'PriceOye extracts all 3 storage/RAM variants from dataPrices', multiVariants.length);
+
+  const mv64 = multiVariants.find((v) => v.ramGb === 4 && v.storageGb === 64);
+  const mv128_4 = multiVariants.find((v) => v.ramGb === 4 && v.storageGb === 128);
+  const mv128_6 = multiVariants.find((v) => v.ramGb === 6 && v.storageGb === 128);
+  assert(mv64?.price === 55999 && mv64?.sourceUrl === multiUrl, 'PriceOye default 4GB/64GB preserves canonical URL & price 55999', mv64);
+  assert(mv128_4?.price === 67999 && mv128_4?.sourceUrl.includes('storage=128gb-4gb-ram'), 'PriceOye 4GB/128GB extracts 67999 with distinct ?storage URL', mv128_4);
+  assert(mv128_6?.price === 78999 && mv128_6?.sourceIdentifier === '18091:6gb:128gb', 'PriceOye 6GB/128GB extracts 78999 with distinct variant identifier', mv128_6);
+
+  const matched128 = priceoyeScraper.extractMatchingVariantFromHtml(multiVariantHtml, multiUrl, { ramGb: 4, storageGb: 128 });
+  assert(matched128?.price === 67999, 'PriceOye targeted variant lookup matches 4GB/128GB without falling back to 64GB', matched128?.price);
+  const matchedWrongTier = priceoyeScraper.extractMatchingVariantFromHtml(multiVariantHtml, multiUrl, { ramGb: 8, storageGb: 256 });
+  assert(matchedWrongTier === null, 'PriceOye targeted lookup returns null on missing tier instead of corrupting with default chip');
 } else {
   console.warn('⚠️ priceoye_product.html fixture not found, skipping fixture extraction test');
 }

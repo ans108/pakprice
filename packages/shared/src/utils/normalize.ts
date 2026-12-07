@@ -145,7 +145,13 @@ export function parseRam(raw: string | number | null | undefined): number | null
   if (raw === null || raw === undefined) return null;
   if (typeof raw === 'number') return raw > 0 ? Math.round(raw) : null;
 
-  const s = String(raw).trim().toUpperCase().replace(/\s+/g, '');
+  const rawStr = String(raw).trim();
+  if (/[\/+]|ram|\d+\s*gb.*\d+\s*(?:gb|tb)/i.test(rawStr)) {
+    const extracted = extractRamFromTitle(rawStr);
+    if (extracted !== null) return extracted;
+  }
+
+  const s = rawStr.toUpperCase().replace(/\s+/g, '');
   const match = s.match(/^(\d+(?:\.\d+)?)\s*GB?$/);
   if (!match) {
     // Try bare integer
@@ -178,7 +184,8 @@ export function parseStorage(raw: string | number | null | undefined): number | 
   if (raw === null || raw === undefined) return null;
   if (typeof raw === 'number') return raw > 0 ? Math.round(raw) : null;
 
-  const s = String(raw).trim().toUpperCase().replace(/\s+/g, '');
+  const rawStr = String(raw).trim();
+  const s = rawStr.toUpperCase().replace(/\s+/g, '');
 
   // TB match
   const tbMatch = s.match(/^(\d+(?:\.\d+)?)\s*TB?$/);
@@ -192,6 +199,12 @@ export function parseStorage(raw: string | number | null | undefined): number | 
   if (gbMatch) {
     const gb = parseFloat(gbMatch[1]);
     return gb > 0 ? Math.round(gb) : null;
+  }
+
+  // Combined RAM+storage chip strings e.g. "128GB - 4GB RAM", "4+64GB"
+  if (/[\/+]|ram|rom|storage|ssd|\d+\s*gb.*\d+\s*(?:gb|tb)/i.test(rawStr)) {
+    const extracted = extractStorageFromTitle(rawStr);
+    if (extracted !== null) return extracted;
   }
 
   // Bare integer — treated as GB
@@ -350,17 +363,19 @@ export function extractRamFromTitle(title: string): number | null {
     if (val > 0 && val <= 128) return val;
   }
 
-  const slashPair = s.match(/\b(\d{1,3})[-\s]*GB\s*[\/+]\s*(\d{1,4})[-\s]*(?:GB|TB)/i);
+  const slashPair = s.match(/\b(\d{1,3})[-\s]*GB\s*[\/+]\s*(\d{1,4})[-\s]*(GB|TB)\b/i);
   if (slashPair) {
     const ram = parseInt(slashPair[1], 10);
-    const storage = parseInt(slashPair[2], 10);
+    const unit = slashPair[3].toUpperCase();
+    const storage = parseInt(slashPair[2], 10) * (unit === 'TB' ? 1024 : 1);
     if (ram > 0 && ram <= 128 && storage > ram) return ram;
   }
 
-  const spacePair = s.match(/\b(\d{1,3})[-\s]*GB\s+(\d{1,4})[-\s]*(?:GB|TB)/i);
-  if (spacePair) {
-    const ram = parseInt(spacePair[1], 10);
-    const storage = parseInt(spacePair[2], 10);
+  const spaceOrCommaPair = s.match(/\b(\d{1,3})[-\s]*GB(?:\s*,\s*|\s+)(\d{1,4})[-\s]*(GB|TB)\b/i);
+  if (spaceOrCommaPair) {
+    const ram = parseInt(spaceOrCommaPair[1], 10);
+    const unit = spaceOrCommaPair[3].toUpperCase();
+    const storage = parseInt(spaceOrCommaPair[2], 10) * (unit === 'TB' ? 1024 : 1);
     if (ram > 0 && ram <= 128 && storage > ram) return ram;
   }
 
@@ -370,25 +385,26 @@ export function extractRamFromTitle(title: string): number | null {
     if (val > 0 && val <= 128) return val;
   }
 
-  // Compact Pakistani retailer shorthand without explicit "GB", e.g. "12/256", "8/128"
-  const compactSlash = extractCompactRamStorageSlash(s);
-  if (compactSlash) return compactSlash.ram;
+  // Compact Pakistani retailer shorthand without explicit "GB" on RAM, e.g. "4/64GB", "4+64GB", "12/256"
+  const compactPair = extractCompactRamStoragePair(s);
+  if (compactPair) return compactPair.ram;
 
   return null;
 }
 
 const COMPACT_SLASH_RAMS = new Set([2, 3, 4, 6, 8, 12, 16, 24, 32]);
-const COMPACT_SLASH_STORAGES = new Set([16, 32, 64, 128, 256, 512, 1024]);
+const COMPACT_SLASH_STORAGES = new Set([16, 32, 64, 128, 256, 512, 1024, 2048]);
 
-function extractCompactRamStorageSlash(s: string): { ram: number; storage: number } | null {
+function extractCompactRamStoragePair(s: string): { ram: number; storage: number } | null {
   const matches = [
     ...s.matchAll(
-      /(?<![\d/])\b(\d{1,2})\s*\/\s*(\d{2,4})\b(?!\s*(?:(?:hz|fps|w|watts?|mah|ml|l|ltrs?|g|gm|kg|kgs|mm|cm|in|inch(?:es)?)\b|["″]))/gi
+      /(?<![\d/+.-])\b(\d{1,2})\s*[\/+]\s*(\d{1,4})(?:\s*(GB|TB))?\b(?!\s*(?:\/|mp|hz|fps|w|watts?|mah|ml|l|ltrs?|g|gm|kg|kgs|mm|cm|in|inch(?:es)?)\b|["″])/gi
     ),
   ];
   for (const m of matches) {
     const ram = parseInt(m[1], 10);
-    const storage = parseInt(m[2], 10);
+    const unit = (m[3] || '').toUpperCase();
+    const storage = parseInt(m[2], 10) * (unit === 'TB' ? 1024 : 1);
     if (COMPACT_SLASH_RAMS.has(ram) && COMPACT_SLASH_STORAGES.has(storage) && storage > ram) {
       return { ram, storage };
     }
@@ -402,14 +418,14 @@ function extractCompactRamStorageSlash(s: string): { ram: number; storage: numbe
 
 /**
  * Extract storage in GB from a product title string.
- * Avoids camera megapixels and model numbers.
+ * Avoids camera megapixels and explicit RAM tokens (e.g. "16GB RAM").
  * Returns null if no confident storage extraction is possible.
  */
 export function extractStorageFromTitle(title: string): number | null {
   if (!title) return null;
   const s = title.trim();
 
-  const tbMatch = s.match(/\b(\d{1,2})[-\s]*TB\b/i);
+  const tbMatch = s.match(/\b(\d{1,2})[-\s]*TB\b(?!\s*RAM\b)/i);
   if (tbMatch) {
     const val = parseInt(tbMatch[1], 10);
     if (val > 0 && val <= 16) return val * 1024;
@@ -422,10 +438,11 @@ export function extractStorageFromTitle(title: string): number | null {
     if (val > 0) return val;
   }
 
-  const slashPair = s.match(/\b\d{1,3}[-\s]*GB\s*[\/+]\s*(\d{1,4})[-\s]*GB/i);
-  if (slashPair) {
-    const val = parseInt(slashPair[1], 10);
-    if (val > 0) return val;
+  const slashOrCommaPair = s.match(/\b(\d{1,3})[-\s]*GB\s*(?:[\/+]|\s*,\s*)\s*(\d{1,4})[-\s]*GB\b(?!\s*RAM\b)/i);
+  if (slashOrCommaPair) {
+    const ram = parseInt(slashOrCommaPair[1], 10);
+    const val = parseInt(slashOrCommaPair[2], 10);
+    if (val > ram) return val;
   }
 
   const VALID_STORAGE = [16, 32, 64, 128, 256, 512, 1024, 2048];
@@ -434,12 +451,14 @@ export function extractStorageFromTitle(title: string): number | null {
     const match = allGb[i];
     const val = parseInt(match[1], 10);
     const prefix = s.substring(0, match.index!);
+    const suffix = s.substring(match.index! + match[0].length);
     if (/\d+\s*MP\s*$/i.test(prefix)) continue;
+    if (/^\s*RAM\b/i.test(suffix)) continue;
     if (VALID_STORAGE.includes(val)) return val;
   }
 
-  const compactSlash = extractCompactRamStorageSlash(s);
-  if (compactSlash) return compactSlash.storage;
+  const compactPair = extractCompactRamStoragePair(s);
+  if (compactPair) return compactPair.storage;
 
   return null;
 }
@@ -920,6 +939,10 @@ export function buildCanonicalSignature(
     s = s.replace(pat, ' ');
   }
   s = s
+    .replace(/\b(\d{1,2})\s*[\/+]\s*(\d{2,4})\s*(gb|tb)\b/gi, '$1gb $2$3')
+    .replace(/\b(\d{1,3})\s*gb\s*[\/+,]\s*(\d{1,4})\s*(gb|tb)\b/gi, '$1gb $2$3')
+    .replace(/\b(2|3|4|6|8|12|16|24|32)\s*[\/+]\s*(16|32|64|128|256|512|1024)\b(?!\s*(?:\/|mp|hz|fps|w|watts?|mah|ml|l|g|kg|mm|cm|in|["″]))/gi, '$1gb $2gb')
+    .replace(/\b(\d{1,4})\s*(gb|tb)\s*(?:[-–,]\s*|\s+)(\d{1,3})\s*gb\s*ram\b/gi, '$1$2 $3gb')
     .replace(/([a-z]{2,5}-\d{2,}[a-z0-9]*)\s*\/\s*[0-9a-z()_-]+/gi, '$1')
     .replace(/[″”]/g, '"')
     .replace(/\b(\d{1,2}(?:\.\d{1,2})?)\s*(?:-?\s*inch(?:es)?|")/gi, '$1in')
@@ -1100,7 +1123,7 @@ export function isConflictingProductFamily(nameA: string, nameB: string): boolea
       .replace(/\bipx?\d+\b/gi, ' ')
       .replace(/\b\d{1,2}(?:\.\d{1,2})?\s*(?:-?\s*inch(?:es)?|\s*in\b|\s*")/gi, ' ')
       .replace(/\b\d+\s*x\s*\d+\b/gi, ' ')
-      .replace(/(?<![\d/])\b(?:2|3|4|6|8|12|16|24|32)\s*\/\s*(?:16|32|64|128|256|512|1024)\b/gi, ' ')
+      .replace(/(?<![\d/+])\b(?:2|3|4|6|8|12|16|24|32)\s*[\/+]\s*(?:16|32|64|128|256|512|1024|2048)(?:\s*(?:GB|TB))?\b/gi, ' ')
       .replace(/\b\d+(?:\.\d+)?\s*(?:w|watt|watts|mah|db|hours?|h|hrs?|hz|khz|nits|fps|cft|ton|btu|meter|m|mm|cm|in|inch|inches|gb|tb)\b/gi, ' ')
       .replace(/\b\d+(?:\.\d+)?\s*(?:ml|ltrs?|liters?|litres?|kgs?|gms?|grams?|mg|fl\.?\s*oz|oz|lbs?)\b/gi, ' ')
       .replace(/\b(?:0?\.\d+|[1789]|\d{2,4})\s*(?:l|g)\b/gi, ' ')
