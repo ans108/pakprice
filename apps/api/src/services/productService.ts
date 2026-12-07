@@ -506,8 +506,6 @@ function getEligibleLowestPrice(prices: any[]): { lowestPrice: number | null; hi
     return { lowestPrice: null, highestPrice: null };
   }
 
-  const highestPrice = Math.max(...valid.map((p) => p.price));
-
   const freshInStock: number[] = [];
   const staleInStock: number[] = [];
   const otherInStock: number[] = [];
@@ -526,14 +524,19 @@ function getEligibleLowestPrice(prices: any[]): { lowestPrice: number | null; hi
   }
 
   let lowestPrice: number | null = null;
+  let highestPrice: number | null = null;
   if (freshInStock.length > 0) {
     lowestPrice = Math.min(...freshInStock);
+    highestPrice = Math.max(...freshInStock);
   } else if (staleInStock.length > 0) {
     lowestPrice = Math.min(...staleInStock);
+    highestPrice = Math.max(...staleInStock);
   } else if (otherInStock.length > 0) {
     lowestPrice = Math.min(...otherInStock);
+    highestPrice = Math.max(...otherInStock);
   } else {
     lowestPrice = Math.min(...allPrices);
+    highestPrice = Math.max(...allPrices);
   }
 
   return { lowestPrice, highestPrice };
@@ -543,15 +546,26 @@ function mapProduct(raw: any): ProductWithRelations {
   let lowest_price: number | null = null;
   let highest_price: number | null = null;
   const storeIds = new Set<string>();
-  
+
   let default_variant_id: string | null = null;
 
   if (raw.variants && Array.isArray(raw.variants) && raw.variants.length > 0) {
-    // Deterministic selection of default variant:
-    // 1. Variant offering lowest eligible price (aligns with "From Rs. X" on card)
-    // 2. Earliest created_at timestamp
-    // 3. Ascending UUID string tiebreaker
+    // Deterministic selection of default variant matching PDP UX:
+    // 1. Highest count of active store offers (tie-broken by having in-stock offers)
+    // 2. Lowest eligible price
+    // 3. Earliest created_at + ascending UUID tiebreaker
+    const countVariantStores = (v: any) =>
+      new Set((v.prices || []).filter((p: any) => p && typeof p.price === 'number' && p.price > 0).map((p: any) => p.store_id || p.id)).size;
+    const hasInStock = (v: any) =>
+      (v.prices || []).some((p: any) => p && p.in_stock === true && typeof p.price === 'number' && p.price > 0);
+
     const sortedVariants = [...raw.variants].sort((a: any, b: any) => {
+      const storesDiff = countVariantStores(b) - countVariantStores(a);
+      if (storesDiff !== 0) return storesDiff;
+
+      const stockDiff = (hasInStock(b) ? 1 : 0) - (hasInStock(a) ? 1 : 0);
+      if (stockDiff !== 0) return stockDiff;
+
       const { lowestPrice: minA } = getEligibleLowestPrice(a.prices || []);
       const { lowestPrice: minB } = getEligibleLowestPrice(b.prices || []);
 
@@ -568,20 +582,48 @@ function mapProduct(raw: any): ProductWithRelations {
       return String(a.id || '').localeCompare(String(b.id || ''));
     });
 
-    default_variant_id = sortedVariants[0]?.id ?? null;
+    const defaultVar = sortedVariants[0];
+    default_variant_id = defaultVar?.id ?? null;
 
-    const allPrices: any[] = [];
+    // Collect store_count across all active variants and compute same-variant in-stock savings
+    let bestInStockVariantPrice: number | null = null;
+    let maxSameVariantSavings = 0;
+
     for (const v of raw.variants) {
-      if (v.prices && Array.isArray(v.prices)) {
-        for (const p of v.prices) {
-          allPrices.push(p);
-          if (p.store_id) storeIds.add(p.store_id);
+      const vPrices: any[] = Array.isArray(v.prices) ? v.prices : [];
+      for (const p of vPrices) {
+        if (p.store_id) storeIds.add(p.store_id);
+      }
+
+      const { lowestPrice: vLow } = getEligibleLowestPrice(vPrices);
+      if (vLow !== null && (bestInStockVariantPrice === null || vLow < bestInStockVariantPrice)) {
+        bestInStockVariantPrice = vLow;
+      }
+
+      const inStockPrices = vPrices
+        .filter((p) => p && p.in_stock === true && typeof p.price === 'number' && p.price > 0)
+        .map((p) => Number(p.price));
+      if (inStockPrices.length >= 2) {
+        const spread = Math.max(...inStockPrices) - Math.min(...inStockPrices);
+        if (spread > maxSameVariantSavings) {
+          maxSameVariantSavings = spread;
         }
       }
     }
-    const { lowestPrice: eligibleLowest, highestPrice: eligibleHighest } = getEligibleLowestPrice(allPrices);
-    lowest_price = eligibleLowest;
-    highest_price = eligibleHighest;
+
+    // Card displays the default variant's lowest price & same-variant savings when default has in-stock offers,
+    // or best available lowest_price paired strictly with same-variant spread (zero cross-variant/OOS inflation).
+    const defaultStats = defaultVar ? getEligibleLowestPrice(defaultVar.prices || []) : { lowestPrice: null, highestPrice: null };
+    if (hasInStock(defaultVar) && defaultStats.lowestPrice !== null) {
+      lowest_price = defaultStats.lowestPrice;
+      const defInStock = (defaultVar.prices || [])
+        .filter((p: any) => p && p.in_stock === true && typeof p.price === 'number' && p.price > 0)
+        .map((p: any) => Number(p.price));
+      highest_price = defInStock.length >= 2 ? Math.max(...defInStock) : lowest_price;
+    } else {
+      lowest_price = bestInStockVariantPrice;
+      highest_price = lowest_price !== null ? lowest_price + maxSameVariantSavings : null;
+    }
   }
 
   return {

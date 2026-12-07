@@ -939,6 +939,7 @@ export function buildCanonicalSignature(
     s = s.replace(pat, ' ');
   }
   s = s
+    .replace(/\bsamsung\s+(?:galaxy\s+)?([asmzf]\d{2,3}[a-z]?)\b/gi, 'samsung galaxy $1')
     .replace(/\b(\d{1,2})\s*[\/+]\s*(\d{2,4})\s*(gb|tb)\b/gi, '$1gb $2$3')
     .replace(/\b(\d{1,3})\s*gb\s*[\/+,]\s*(\d{1,4})\s*(gb|tb)\b/gi, '$1gb $2$3')
     .replace(/\b(2|3|4|6|8|12|16|24|32)\s*[\/+]\s*(16|32|64|128|256|512|1024)\b(?!\s*(?:\/|mp|hz|fps|w|watts?|mah|ml|l|g|kg|mm|cm|in|["″]))/gi, '$1gb $2gb')
@@ -1171,4 +1172,173 @@ export function specsCompatible(
   }
 
   return scrapedValue === existingValue;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Canonical Smartphone Key & PTA Status Isolation (Increment 10B.1)
+// ────────────────────────────────────────────────────────────────────────────
+
+export type PhonePtaStatus = 'pta' | 'non_pta' | 'jv' | 'unknown';
+
+export interface CanonicalPhoneKey {
+  brandKey: string;
+  modelKey: string;
+  ptaStatus: PhonePtaStatus;
+  modifiers: string[];
+}
+
+const PHONE_MODIFIERS = new Set([
+  '4g', '5g', 'lte', 'pro', 'max', 'promax', 'proplus', 'ultra', 'plus', 'lite',
+  'fe', 'mini', 'se', 'neo', 'turbo', 'gt', 'fold', 'flip', 'air', 'prime',
+  'core', 'play', 'power', 'edge', 'racing', 'active', 'youth', 'classic',
+]);
+
+const KNOWN_PHONE_BRANDS = [
+  'samsung', 'apple', 'xiaomi', 'redmi', 'poco', 'infinix', 'tecno', 'vivo',
+  'oppo', 'realme', 'oneplus', 'honor', 'nokia', 'google', 'motorola', 'huawei',
+  'itel', 'sparx', 'dcode', 'vgotel', 'sego', 'nothing', 'zte', 'sony', 'meizu',
+];
+
+/**
+ * Extract canonical smartphone model identity while treating "Galaxy" as optional
+ * for Samsung A/S/M/F/Z phones and stripping color words (including common typos
+ * like "Voilet") and hardware marketing boilerplate ("Dust Protected", "6.7 Inches",
+ * "PLS LCD Display", "5000mAh Battery", etc.), while strictly isolating modifiers
+ * (4G/5G/Pro/Pro Max/Ultra/Plus/Lite/FE/etc.) and PTA Approved vs Non-PTA/JV status.
+ */
+export function extractPhoneModelKey(
+  rawName: string,
+  brandName?: string | null
+): CanonicalPhoneKey | null {
+  const decoded = decodeHtmlEntities(rawName || '');
+  let s = decoded.toLowerCase();
+
+  let ptaStatus: PhonePtaStatus = 'unknown';
+  if (/\b(?:non[\s-]?pta|without\s+pta)\b/i.test(s)) {
+    ptaStatus = 'non_pta';
+  } else if (/\bjv\b/i.test(s)) {
+    ptaStatus = 'jv';
+  } else if (/\bpta(?:\s*approved)?\b/i.test(s)) {
+    ptaStatus = 'pta';
+  }
+
+  // Strip RAM/storage tokens FIRST before converting "+" to " plus "
+  s = s
+    .replace(/\b(\d{1,2})\s*[\/+]\s*(\d{2,4})\s*(?:gb|tb)?\b/gi, ' ')
+    .replace(/\b(\d{1,4})\s*(?:gb|tb)\s*(?:[-–,]\s*|\s+)(\d{1,3})\s*gb\s*ram\b/gi, ' ')
+    .replace(/\b(\d{1,3})\s*gb\s*(?:[\/+,]|and)?\s*(\d{1,4})\s*(?:gb|tb)\b/gi, ' ')
+    .replace(/\b(\d{1,4})\s*(?:gb|tb)\b(?:\s*(?:ram|rom|storage|ssd|internal))?/gi, ' ')
+    .replace(/\(\s*\)/g, ' ');
+
+  // Preserve tier/grade "+" distinction ("Pro+" -> "pro plus", "Z3+" -> "z3 plus")
+  s = s.replace(/\bpro\s*\+/g, ' pro plus ').replace(/([a-z0-9])\+(?!\d)/g, '$1 plus ');
+
+  // Strip retailer marketing boilerplate and hardware spec essays (keeping model codes intact)
+  const stripPatterns: RegExp[] = [
+    /\bwith\s+official\s+(?:brand\s+)?warranty\b/gi,
+    /\bofficial\s+(?:brand\s+)?warranty\b/gi,
+    /\b(?:brand\s+)?warranty\b/gi,
+    /\b\d+\s*years?\s*(?:official\s*)?warranty\b/gi,
+    /\b(?:non[\s-]?pta|without\s+pta|pta\s*approved|pta)\b/gi,
+    /\b(?:dual[\s-]?sim|single[\s-]?sim|hybrid[\s-]?sim|e-?sim)\b/gi,
+    /\bfactory\s*unlocked\b/gi,
+    /\b(?:pin\s*pack|box\s*pack|100%\s*original|global\s*version|price\s*in\s*pakistan|free\s*shipping)\b/gi,
+    /\b(?:smartphone|smart\s+phone|mobile\s+phone|mobile\s+set|cell\s*phone)\b/gi,
+    /\b\d{1,2}(?:\.\d{1,2})?\s*(?:-?\s*inch(?:es)?|["″])\s*(?:hd\+?|fhd\+?|uhd|qhd\+?|amoled|super\s*amoled|ips|pls|lcd|oled|ltpo)?\s*(?:display|screen)?\b/gi,
+    /\b(?:pls|ips|tft)\s*lcd\s*(?:display|screen)?\b/gi,
+    /\b(?:super\s+)?amoled\s*(?:display|screen)?\b/gi,
+    /\b(?:lcd|oled|retina|hd\+?)\s*(?:display|screen)\b/gi,
+    /\b\d{3,5}\s*mah(?:\s*battery)?\b/gi,
+    /\b\d{1,3}\s*w\b(?:\s*fast\s*charg\w*)?/gi,
+    /\b\d{1,3}\s*mp\b(?:\s*(?:ai|rear|front|main|selfie|dual|triple|quad)?\s*camera)?/gi,
+    /\bip\d{2}\b(?:\s*dust(?:\s+(?:tight|protected))?(?:\s*(?:&|and)\s*water\s*resistant)?|\s*water\s*resistant)?/gi,
+    /\bdust\s*(?:tight|protected)?(?:\s*(?:&|and)\s*water\s*resistant)?\b/gi,
+    /\bwater\s*resistant\b/gi,
+    /\b(?:octa|quad|hexa)[\s-]?core\b/gi,
+    /\bandroid\s*\d+(?:\.\d+)?\b/gi,
+    /\b(?:5g|4g)\s*smartphone\b/gi,
+  ];
+  for (const pat of stripPatterns) {
+    s = s.replace(pat, ' ');
+  }
+
+  // Strip swatch letter artifacts before colors (e.g. ",B Light Voilet" -> "Light Voilet")
+  s = s.replace(/(?:^|,)\s*[a-z]\b(?=\s+(?:light|dark|cosmic|deep|natural|desert|midnight|obsidian|onyx|phantom|titanium|awesome|ocean|sand|mist|lime|marble|ice|space|pearl|black|white|silver|gold|blue|green|purple|violet|voilet|gray|grey|pink|red|teal|bronze|cream|mint|coral|orange|yellow))/gi, ' ');
+
+  // Strip parenthesized, multi-word, and trailing retail color names (including typos like "voilet")
+  s = s
+    .replace(
+      /\(\s*(?:cosmic\s+orange|deep\s+blue|midnight\s+black|obsidian\s+black|dark\s+blue|light\s+(?:violet|voilet|green|blue)|ocean\s+blue|sand\s+gold|mist\s+purple|lime\s+green|space\s+gray|natural\s+titanium|desert\s+titanium|black\s+titanium|white\s+titanium|black|white|silver|gold|blue|green|purple|violet|voilet|gray|grey|pink|red|teal|bronze|cream|mint|coral|orange|yellow|titanium|desert|ultramarine|starlight)\s*\)/gi,
+      ' '
+    )
+    .replace(
+      /\b(?:midnight\s+black|obsidian\s+black|onyx\s+black|phantom\s+black|cosmic\s+orange|deep\s+blue|natural\s+titanium|desert\s+titanium|black\s+titanium|white\s+titanium|blue\s+titanium|titanium\s+(?:black|gray|grey|white|silver|desert|natural|blue)|awesome\s+(?:black|white|navy|iceblue|lilac|lemon|violet|voilet)|ocean\s+blue|dark\s+blue|light\s+(?:blue|violet|voilet|green)|sand\s+gold|mist\s+purple|lime\s+green|marble\s+gray|ice\s+blue|space\s+gray|pearl\s+white|starlight|ultramarine)\b/gi,
+      ' '
+    );
+
+  let prevLen = -1;
+  while (s.length !== prevLen) {
+    prevLen = s.length;
+    s = s
+      .replace(
+        /(?:,|\s-\s|\s+in|\s+)\s*\b(?:black|white|silver|gold|blue|green|purple|violet|voilet|gray|grey|pink|red|teal|bronze|cream|mint|coral|orange|yellow|desert)\b\s*$/gi,
+        ''
+      )
+      .trim();
+  }
+
+  // Treat "Galaxy" as optional for Samsung A/S/M/F/Z smartphones
+  s = s.replace(/\bsamsung\s+(?:galaxy\s+)?([asmzf]\d{1,3}[a-z]?)\b/gi, 'samsung galaxy $1');
+  s = s.replace(/\bpro\s+max\b/g, 'promax').replace(/\bpro\s+plus\b/g, 'proplus');
+
+  const normBrand = brandName ? brandName.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+  const cleaned = s.replace(/[^a-z0-9.]+/g, ' ').replace(/(?:^|\s)\.|\.(?=\s|$)/g, ' ').trim();
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return null;
+
+  let brandKey = normBrand;
+  if (!brandKey) {
+    const firstMatch = KNOWN_PHONE_BRANDS.find((b) => tokens.includes(b));
+    if (firstMatch) brandKey = firstMatch;
+  }
+  if (brandKey === 'redmi' || brandKey === 'poco') brandKey = 'xiaomi';
+  if (!brandKey) brandKey = tokens[0];
+
+  const stopWords = new Set([
+    'with', 'and', 'for', 'the', 'by', 'of', 'in', 'set', 'display', 'battery',
+    'camera', 'official', 'warranty', 'sim', 'dual', 'single', 'protected', 'tight',
+    'water', 'resistant', 'dust', 'approved',
+  ]);
+  const modelTokens: string[] = [];
+  const modifiers: string[] = [];
+
+  for (const tok of tokens) {
+    if (stopWords.has(tok)) continue;
+    if (tok === brandKey) continue;
+    if (brandKey === 'xiaomi' && tok === 'xiaomi') continue;
+    if (PHONE_MODIFIERS.has(tok)) modifiers.push(tok);
+    modelTokens.push(tok);
+  }
+
+  if (modelTokens.length === 0) return null;
+  const joined = modelTokens.join(' ');
+  if (!/\d|\b(?:fold|flip|find|magic|pixel|razr|nord)\b/i.test(joined)) return null;
+
+  modifiers.sort();
+  return {
+    brandKey,
+    modelKey: normalizeProductName(joined),
+    ptaStatus,
+    modifiers,
+  };
+}
+
+/**
+ * PTA Approved vs Non-PTA / JV isolation:
+ * Non-PTA and JV listings NEVER compare against PTA Approved or unknown listings.
+ */
+export function phonePtaCompatible(a: PhonePtaStatus, b: PhonePtaStatus): boolean {
+  if (a === 'non_pta' || b === 'non_pta') return a === b;
+  if (a === 'jv' || b === 'jv') return a === b;
+  return true;
 }

@@ -958,6 +958,37 @@ async function runAsyncMatcherTests() {
   assertEqual(v4_128.ram === v6_128.ram && v4_128.storage === v6_128.storage, false, 'Group K-Iso: 4/128 vs 6/128 isolated');
   assertEqual(specsCompatible(v4_64.ram, v4_64.storage, null, v4_128.ram, v4_128.storage, null), false, 'Group K-specsCompatible: 4/64 != 4/128');
   assertEqual(specsCompatible(v4_128.ram, v4_128.storage, null, v6_128.ram, v6_128.storage, null), false, 'Group K-specsCompatible: 4/128 != 6/128');
+
+  // Group L: Increment 10B.1 Canonical Phone Model Key + Naheed A07 Color-Duplicates + iPhone PTA Isolation
+  const { extractPhoneModelKey, phonePtaCompatible } = await import('@pakprice/shared');
+  const a07Canon = extractPhoneModelKey('Samsung Galaxy A07 Dual Sim With Official Warranty', 'Samsung');
+  const a07Naheed1 = extractPhoneModelKey('Samsung A07 Smartphone, 6.7 Inches PLS LCD Display, 6 + 128GB, 5000mAh Battery, IP54 Dust Protected & Water Resistant, Green', 'Samsung');
+  const a07Naheed2 = extractPhoneModelKey('Samsung A07 Smartphone, 6.7 Inches PLS LCD Display, 6 + 128GB, 5000mAh, IP54 Dust & Water Resistant,B Light Voilet', 'Samsung');
+  const a07Naheed3 = extractPhoneModelKey('Samsung A07 Smartphone, 6.7 Inches PLS LCD Display, 4 + 128GB, 5000mAh Battery, IP54 Dust Protected & Water Resistant, Green', 'Samsung');
+  const a07sKey = extractPhoneModelKey('Samsung Galaxy A07s', 'Samsung');
+  const s25OptA = extractPhoneModelKey('Samsung Galaxy S25 Ultra 12GB 256GB Titanium Gray', 'Samsung');
+  const s25OptB = extractPhoneModelKey('Samsung S25 Ultra 12GB/256GB Black', 'Samsung');
+
+  assertEqual(a07Canon?.modelKey, 'galaxy a07', 'Group L-A07 base modelKey');
+  assertEqual(a07Naheed1?.modelKey, 'galaxy a07', 'Group L-A07 Naheed Dust Protected Green matches galaxy a07');
+  assertEqual(a07Naheed2?.modelKey, 'galaxy a07', 'Group L-A07 Naheed ",B Light Voilet" matches galaxy a07');
+  assertEqual(a07Naheed3?.modelKey, 'galaxy a07', 'Group L-A07 Naheed 4+128GB Green matches galaxy a07');
+  assertEqual(a07sKey?.modelKey, 'galaxy a07s', 'Group L-A07s stays strictly isolated from A07');
+  assertEqual(s25OptA?.modelKey, 'galaxy s25 ultra', 'Group L-S25 Ultra canonical key');
+  assertEqual(s25OptB?.modelKey, 'galaxy s25 ultra', 'Group L-Samsung S25 Ultra (missing Galaxy) matches Galaxy S25 Ultra');
+  assertEqual(extractRamFromTitle('Samsung A07 Smartphone, 6.7 Inches PLS LCD Display, 6 + 128GB, 5000mAh Battery, IP54 Dust Protected & Water Resistant, Green'), 6, 'Group L-Naheed 6+128GB RAM=6');
+  assertEqual(extractStorageFromTitle('Samsung A07 Smartphone, 6.7 Inches PLS LCD Display, 6 + 128GB, 5000mAh Battery, IP54 Dust Protected & Water Resistant, Green'), 128, 'Group L-Naheed 6+128GB Storage=128');
+
+  const p17Pta = extractPhoneModelKey('Apple iPhone 17 Pro 256GB PTA Approved With Official Warranty', 'Apple');
+  const p17NonPta = extractPhoneModelKey('Apple iPhone 17 Pro 256GB Non PTA', 'Apple');
+  const p17Jv = extractPhoneModelKey('Apple iPhone 17 Pro 256GB JV', 'Apple');
+  const p17Po = extractPhoneModelKey('Apple iPhone 17 Pro', 'Apple');
+  assertEqual(p17Pta?.ptaStatus, 'pta', 'Group L-iPhone 17 Pro PTA status');
+  assertEqual(p17NonPta?.ptaStatus, 'non_pta', 'Group L-iPhone 17 Pro Non-PTA status');
+  assertEqual(p17Jv?.ptaStatus, 'jv', 'Group L-iPhone 17 Pro JV status');
+  assertEqual(phonePtaCompatible(p17Pta!.ptaStatus, p17NonPta!.ptaStatus), false, 'Group L-PTA vs Non-PTA blocked');
+  assertEqual(phonePtaCompatible(p17Pta!.ptaStatus, p17Jv!.ptaStatus), false, 'Group L-PTA vs JV blocked');
+  assertEqual(phonePtaCompatible(p17Pta!.ptaStatus, p17Po!.ptaStatus), true, 'Group L-PTA vs unlabelled compatible (price guard enforces parity)');
 }
 
 runAsyncMatcherTests().then(() => {

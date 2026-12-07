@@ -21,7 +21,7 @@ import type { ProductVariantWithPrices, ProductWithRelations } from '@/types';
 import { productService } from '@/services/productService';
 import { recordRecentProduct } from '@/lib/recentActivity';
 import ProductImage from '@/components/products/ProductImage';
-import VariantSelector from '@/components/products/VariantSelector';
+import VariantSelector, { formatVariantConfigLabel, getVariantStoreCount } from '@/components/products/VariantSelector';
 import { StoreOfferMatrix } from '@/components/products/StoreOfferMatrix';
 import { PriceHistoryChart } from '@/components/products/PriceHistoryChart';
 import { FavoriteButton } from '@/components/products/FavoriteButton';
@@ -41,15 +41,45 @@ interface ProductDetailClientProps {
  * Right Column (lg:col-span-7): Title, actions, Best Price banner, Variant selector, Store Offers.
  * Bottom Zone (Full width): Price Intelligence & Store-by-Store comparison analytics.
  */
+/**
+ * Pick the default variant on PDP load:
+ *  1. Highest count of active store offers (tie-broken by having in-stock offers)
+ *  2. Lowest valid in-stock price (or lowest overall price if all offers OOS)
+ * Ensures the user never lands on a 1-store orphan variant when another configuration has 2-4 stores.
+ */
+function pickDefaultVariantId(variants: ProductVariantWithPrices[]): string {
+  if (!variants || variants.length === 0) return '';
+  const ranked = [...variants].sort((a, b) => {
+    const storesA = getVariantStoreCount(a);
+    const storesB = getVariantStoreCount(b);
+    if (storesA !== storesB) return storesB - storesA;
+
+    const inStockA = (a.prices || []).filter((p: any) => p.in_stock && p.price > 0).map((p: any) => Number(p.price));
+    const inStockB = (b.prices || []).filter((p: any) => p.in_stock && p.price > 0).map((p: any) => Number(p.price));
+
+    const hasStockA = inStockA.length > 0 ? 1 : 0;
+    const hasStockB = inStockB.length > 0 ? 1 : 0;
+    if (hasStockA !== hasStockB) return hasStockB - hasStockA;
+
+    const minA = inStockA.length > 0 ? Math.min(...inStockA) : Math.min(...(a.prices || []).map((p: any) => Number(p.price) || Infinity));
+    const minB = inStockB.length > 0 ? Math.min(...inStockB) : Math.min(...(b.prices || []).map((p: any) => Number(p.price) || Infinity));
+    if (minA !== minB) return minA - minB;
+
+    return String(a.id).localeCompare(String(b.id));
+  });
+  return ranked[0]?.id ?? variants[0]?.id ?? '';
+}
+
 export default function ProductDetailClient({ product, variants }: ProductDetailClientProps) {
   const [variantsState, setVariantsState] = useState<ProductVariantWithPrices[]>(variants);
-  const [selectedId, setSelectedId] = useState<string>(variants[0]?.id ?? '');
+  const [selectedId, setSelectedId] = useState<string>(() => pickDefaultVariantId(variants));
   const [alertModalOpen, setAlertModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const refreshTriggeredSlugRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     setVariantsState(variants);
+    setSelectedId((prev) => (variants.some((v) => v.id === prev) ? prev : pickDefaultVariantId(variants)));
   }, [variants]);
 
   const selected = variantsState.find((v) => v.id === selectedId) ?? variantsState[0] ?? null;
@@ -458,6 +488,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
               return !isStale;
             }) ?? [];
             const verifiedStoreCount = new Set(verifiedOffers.map((p: any) => p.store_id || p.store?.id || p.store?.slug)).size;
+            const totalSelectedStores = selected ? getVariantStoreCount(selected) : 0;
 
             const staleOffers = selected?.prices?.filter((p: any) => {
               if (!p.in_stock || !p.price || p.price <= 0) return false;
@@ -467,6 +498,18 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
               return isStale;
             }) ?? [];
             const staleStoreCount = new Set(staleOffers.map((p: any) => p.store_id || p.store?.id || p.store?.slug)).size;
+
+            const selectedConfigLabel = selected ? formatVariantConfigLabel(selected) : '';
+            const otherConfigLabels = variantsState.length > 1
+              ? Array.from(
+                  new Set(
+                    variantsState
+                      .filter((v) => v.id !== selected?.id)
+                      .map((v) => formatVariantConfigLabel(v))
+                      .filter((lbl) => lbl && lbl !== selectedConfigLabel)
+                  )
+                )
+              : [];
 
             return (
               <div
@@ -488,7 +531,9 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                           Rs. {lowestPrice.toLocaleString('en-PK')}
                         </span>
                         <span className="text-xs sm:text-sm font-medium text-[#15803D]">
-                          &mdash; Best price across {verifiedStoreCount} {verifiedStoreCount === 1 ? 'store' : 'stores'}
+                          {totalSelectedStores > verifiedStoreCount
+                            ? <>&mdash; Best in-stock price ({verifiedStoreCount} of {totalSelectedStores} stores in stock)</>
+                            : <>&mdash; Best price across {verifiedStoreCount} {verifiedStoreCount === 1 ? 'store' : 'stores'}</>}
                         </span>
                       </div>
                     </>
@@ -512,9 +557,19 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                         Availability Status
                       </span>
                       <span className="font-display text-lg font-bold text-[#111111]">
-                        Currently out of stock across tracked stores
+                        {totalSelectedStores > 0
+                          ? `Currently out of stock across ${totalSelectedStores} tracked ${totalSelectedStores === 1 ? 'store' : 'stores'}`
+                          : 'Currently out of stock across tracked stores'}
                       </span>
                     </>
+                  )}
+                  {variantsState.length > 1 && selectedConfigLabel && (
+                    <p className="text-xs text-[#57534E] mt-1.5">
+                      Showing <span className="font-semibold text-[#111111]">{selectedConfigLabel}</span> ({totalSelectedStores} {totalSelectedStores === 1 ? 'store' : 'stores'})
+                      {otherConfigLabels.length > 0 && (
+                        <> &middot; Also available in {otherConfigLabels.join(', ')}</>
+                      )}
+                    </p>
                   )}
                 </div>
 
@@ -536,7 +591,7 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
           {variantsState.length > 1 && (
             <div>
               <h2 className="font-display text-sm font-bold text-[#111111] mb-3">
-                Select Configuration
+                Select Storage / Configuration
               </h2>
               <VariantSelector
                 variants={variantsState}

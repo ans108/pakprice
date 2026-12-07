@@ -1,21 +1,56 @@
 'use client';
 
 import React from 'react';
-import type { ProductVariant } from '@/types';
+import type { ProductVariantWithPrices } from '@/types';
 import { cn } from '@/utils/cn';
 
 interface VariantSelectorProps {
-  variants: ProductVariant[];
+  variants: ProductVariantWithPrices[];
   selectedId: string | null;
   onChange: (variantId: string) => void;
 }
 
+export function getVariantStoreCount(variant: ProductVariantWithPrices): number {
+  const storeKeys = new Set<string>();
+  for (const p of variant.prices || []) {
+    if (!p || typeof p.price !== 'number' || p.price <= 0) continue;
+    const key = String((p as any).store_id || (p as any).store?.id || (p as any).store?.slug || p.id);
+    storeKeys.add(key);
+  }
+  return storeKeys.size;
+}
+
+export function formatVariantConfigLabel(
+  variant: ProductVariantWithPrices,
+  includeColor = false
+): string {
+  const parts: string[] = [];
+  if (variant.ram_gb !== null && variant.ram_gb !== undefined) {
+    parts.push(`${variant.ram_gb}GB`);
+  }
+  if (variant.storage_gb !== null && variant.storage_gb !== undefined) {
+    parts.push(
+      variant.storage_gb >= 1024
+        ? `${variant.storage_gb / 1024}TB`
+        : `${variant.storage_gb}GB`
+    );
+  }
+  const baseSpec = parts.join(' / ');
+  if (baseSpec) {
+    if (includeColor && variant.color && variant.color.trim()) {
+      return `${baseSpec} (${variant.color.trim()})`;
+    }
+    return baseSpec;
+  }
+  if (variant.color && variant.color.trim()) return variant.color.trim();
+  return variant.name && variant.name !== 'Default' ? variant.name : 'Standard';
+}
+
 /**
- * VariantSelector — interactive variant picker.
+ * VariantSelector — Pure-White Editorial Jet Black configuration pill bar.
  *
- * Groups variants by RAM → Storage → Color.
- * Selecting a combination updates the selectedId.
- * Only shows groups that have data (e.g. if no RAM field, no RAM row).
+ * Displays every available variant as a touch-friendly 44px+ pill with its exact
+ * RAM/Storage label and store offer count badge (e.g. "256GB · 3 stores").
  */
 export default function VariantSelector({
   variants,
@@ -24,189 +59,77 @@ export default function VariantSelector({
 }: VariantSelectorProps) {
   if (variants.length === 0) return null;
 
-  // If only one variant, no selection UI needed
   if (variants.length === 1) {
+    const count = getVariantStoreCount(variants[0]);
+    const label = formatVariantConfigLabel(variants[0], true);
     return (
-      <div className="p-3 rounded-xl border border-[#E7E5E4] bg-[#F5F5F4]/60 text-sm text-[#57534E]">
-        {variants[0].name}
+      <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border border-[#E7E5E4] bg-[#F5F5F4]/70 text-xs sm:text-sm font-medium text-[#111111]">
+        <span>{label}</span>
+        {count > 0 && (
+          <span className="px-2 py-0.5 rounded-full bg-white border border-[#E7E5E4] text-[11px] font-semibold text-[#57534E] tabular-nums">
+            {count} {count === 1 ? 'store' : 'stores'}
+          </span>
+        )}
       </div>
     );
   }
 
-  // ── Derive unique values ──────────────────────────────────────────────
-  const ramOptions = uniqueSorted(variants.map((v) => v.ram_gb).filter(notNull));
-  const storageOptions = uniqueSorted(variants.map((v) => v.storage_gb).filter(notNull));
-  const colorOptions = unique(variants.map((v) => v.color).filter(notNullStr));
+  // Detect whether multiple variants share identical (ram_gb, storage_gb) differing only by color
+  const tierCounts = new Map<string, number>();
+  for (const v of variants) {
+    const key = `${v.ram_gb ?? 'n'}:${v.storage_gb ?? 'n'}`;
+    tierCounts.set(key, (tierCounts.get(key) || 0) + 1);
+  }
 
-  const selected = variants.find((v) => v.id === selectedId) ?? variants[0];
+  const ordered = [...variants].sort((a, b) => {
+    const stoA = a.storage_gb ?? Number.MAX_SAFE_INTEGER;
+    const stoB = b.storage_gb ?? Number.MAX_SAFE_INTEGER;
+    if (stoA !== stoB) return stoA - stoB;
+    const ramA = a.ram_gb ?? Number.MAX_SAFE_INTEGER;
+    const ramB = b.ram_gb ?? Number.MAX_SAFE_INTEGER;
+    if (ramA !== ramB) return ramA - ramB;
+    return getVariantStoreCount(b) - getVariantStoreCount(a);
+  });
 
-  const handleRamClick = (ram: number) => {
-    // Find first variant with this RAM that's compatible with current selection
-    const next =
-      variants.find(
-        (v) => v.ram_gb === ram && v.storage_gb === selected.storage_gb && v.color === selected.color
-      ) ??
-      variants.find((v) => v.ram_gb === ram && v.storage_gb === selected.storage_gb) ??
-      variants.find((v) => v.ram_gb === ram);
-    if (next) onChange(next.id);
-  };
-
-  const handleStorageClick = (storage: number) => {
-    const next =
-      variants.find(
-        (v) => v.storage_gb === storage && v.ram_gb === selected.ram_gb && v.color === selected.color
-      ) ??
-      variants.find((v) => v.storage_gb === storage && v.ram_gb === selected.ram_gb) ??
-      variants.find((v) => v.storage_gb === storage);
-    if (next) onChange(next.id);
-  };
-
-  const handleColorClick = (color: string) => {
-    const next =
-      variants.find(
-        (v) => v.color === color && v.ram_gb === selected.ram_gb && v.storage_gb === selected.storage_gb
-      ) ??
-      variants.find((v) => v.color === color && v.ram_gb === selected.ram_gb) ??
-      variants.find((v) => v.color === color);
-    if (next) onChange(next.id);
-  };
+  const selected = ordered.find((v) => v.id === selectedId) ?? ordered[0];
 
   return (
-    <div className="space-y-4">
-      {/* RAM options */}
-      {ramOptions.length > 0 && (
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2">
-            RAM
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {ramOptions.map((ram) => {
-              const isActive = selected.ram_gb === ram;
-              const available = variants.some((v) => v.ram_gb === ram);
-              return (
-                <button
-                  key={ram}
-                  type="button"
-                  disabled={!available}
-                  onClick={() => handleRamClick(ram)}
-                  className={cn(
-                    'px-4 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-full border text-sm font-medium transition-all',
-                    isActive
-                      ? 'border-[#111111] bg-[#111111] text-white'
-                      : 'border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111]',
-                    !available && 'opacity-40 cursor-not-allowed'
-                  )}
-                  aria-pressed={isActive}
-                  aria-label={`Select ${ram}GB RAM`}
-                >
-                  {ram}GB
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Select storage configuration">
+      {ordered.map((variant) => {
+        const isActive = variant.id === selected.id;
+        const tierKey = `${variant.ram_gb ?? 'n'}:${variant.storage_gb ?? 'n'}`;
+        const hasDuplicateTier = (tierCounts.get(tierKey) || 0) > 1;
+        const label = formatVariantConfigLabel(variant, hasDuplicateTier);
+        const storeCount = getVariantStoreCount(variant);
 
-      {/* Storage options */}
-      {storageOptions.length > 0 && (
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2">
-            Storage
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {storageOptions.map((storage) => {
-              const isActive = selected.storage_gb === storage;
-              const available = variants.some((v) => v.storage_gb === storage);
-              const label = storage >= 1024 ? `${storage / 1024}TB` : `${storage}GB`;
-              return (
-                <button
-                  key={storage}
-                  type="button"
-                  disabled={!available}
-                  onClick={() => handleStorageClick(storage)}
-                  className={cn(
-                    'px-4 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-full border text-sm font-medium transition-all',
-                    isActive
-                      ? 'border-[#111111] bg-[#111111] text-white'
-                      : 'border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111]',
-                    !available && 'opacity-40 cursor-not-allowed'
-                  )}
-                  aria-pressed={isActive}
-                  aria-label={`Select ${label} storage`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Color options */}
-      {colorOptions.length > 0 && (
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2">
-            Color
-            {selected.color && (
-              <span className="ml-2 normal-case font-medium text-[#111111]">
-                &mdash; {selected.color}
-              </span>
+        return (
+          <button
+            key={variant.id}
+            type="button"
+            role="radio"
+            aria-checked={isActive}
+            onClick={() => onChange(variant.id)}
+            className={cn(
+              'inline-flex items-center gap-2 px-4 py-2 min-h-[44px] rounded-full border text-sm font-medium transition-all cursor-pointer',
+              isActive
+                ? 'border-[#111111] bg-[#111111] text-white shadow-sm'
+                : 'border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111]'
             )}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {colorOptions.map((color) => {
-              const isActive = selected.color === color;
-              const available = variants.some((v) => v.color === color);
-              return (
-                <button
-                  key={color}
-                  type="button"
-                  disabled={!available}
-                  onClick={() => handleColorClick(color)}
-                  className={cn(
-                    'px-4 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-full border text-sm transition-all',
-                    isActive
-                      ? 'border-[#111111] bg-[#111111] text-white font-medium'
-                      : 'border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111]',
-                    !available && 'opacity-40 cursor-not-allowed'
-                  )}
-                  aria-pressed={isActive}
-                  aria-label={`Select ${color} color`}
-                >
-                  {color}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Selected variant summary */}
-      <div className="p-3 rounded-xl border border-[#E7E5E4] bg-[#F5F5F4]/60 text-xs sm:text-sm text-[#57534E]">
-        <span className="font-semibold text-[#111111]">Selected: </span>
-        {selected.name}
-        {selected.model_number && (
-          <span className="ml-2 text-xs font-mono text-[#78716C]">({selected.model_number})</span>
-        )}
-        {selected.sku && (
-          <span className="ml-2 text-xs text-[#78716C]">SKU: {selected.sku}</span>
-        )}
-      </div>
+          >
+            <span className="whitespace-nowrap">{label}</span>
+            <span
+              className={cn(
+                'px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums whitespace-nowrap',
+                isActive
+                  ? 'bg-white/15 text-white'
+                  : 'bg-[#F5F5F4] text-[#78716C]'
+              )}
+            >
+              {storeCount} {storeCount === 1 ? 'store' : 'stores'}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
-}
-
-// ── Helpers ───────────────────────────────────────────────────
-
-function notNull<T>(v: T | null | undefined): v is T {
-  return v !== null && v !== undefined;
-}
-function notNullStr(v: string | null | undefined): v is string {
-  return v !== null && v !== undefined && v.trim() !== '';
-}
-function uniqueSorted(arr: number[]): number[] {
-  return [...new Set(arr)].sort((a, b) => a - b);
-}
-function unique(arr: string[]): string[] {
-  return [...new Set(arr)];
 }

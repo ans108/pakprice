@@ -61,7 +61,16 @@ export function StoreOfferMatrix({
         (p.product_url && p.product_url.toLowerCase().includes(store.slug))
     );
 
-    if (priceRow && typeof priceRow.price === 'number' && priceRow.price > 0 && priceRow.in_stock) {
+    if (priceRow && typeof priceRow.price === 'number' && priceRow.price > 0) {
+      if (!priceRow.in_stock) {
+        return {
+          store,
+          status: 'out_of_stock' as const,
+          priceRow,
+          searchUrl: priceRow.product_url || getStoreSearchUrl(store.slug, productName),
+        };
+      }
+
       const isStale = priceRow.last_scraped_at
         ? Date.now() - new Date(priceRow.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
         : false;
@@ -85,14 +94,14 @@ export function StoreOfferMatrix({
   const activeOffers = storeStatuses
     .filter((s) => s.priceRow !== null)
     .sort((a, b) => {
-      const order = { verified: 0, stale: 1, no_listing: 2 };
+      const order = { verified: 0, stale: 1, out_of_stock: 2, no_listing: 3 };
       const diff = order[a.status] - order[b.status];
       if (diff !== 0) return diff;
       return (a.priceRow?.price || 0) - (b.priceRow?.price || 0);
     });
 
   const unavailableStores = storeStatuses.filter((s) => s.priceRow === null);
-  const freshVerifiedCount = activeOffers.filter((s) => s.status === 'verified').length;
+  const inStockCount = activeOffers.filter((s) => s.priceRow?.in_stock).length;
 
   return (
     <div
@@ -105,9 +114,11 @@ export function StoreOfferMatrix({
           Compare Store Offers
         </h2>
         <span className="text-xs font-medium text-[#78716C] font-price tabular-nums">
-          {freshVerifiedCount > 0
-            ? `${freshVerifiedCount} ${freshVerifiedCount === 1 ? 'verified store' : 'verified stores'}`
-            : `${activeOffers.length} ${activeOffers.length === 1 ? 'store offer' : 'store offers'}`}
+          {activeOffers.length > 0
+            ? inStockCount < activeOffers.length
+              ? `${activeOffers.length} ${activeOffers.length === 1 ? 'store' : 'stores'} (${inStockCount} in stock)`
+              : `${activeOffers.length} ${activeOffers.length === 1 ? 'verified store' : 'verified stores'}`
+            : '0 store offers'}
         </span>
       </div>
 
