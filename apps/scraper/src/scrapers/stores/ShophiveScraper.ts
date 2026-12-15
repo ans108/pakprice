@@ -265,11 +265,39 @@ export class ShophiveScraper extends BaseScraper {
       : null;
     const imageUrl = normalizeImageUrl(rawImageClean);
 
-    // 6. Stock status
+    // 6. Stock status (check DOM classes, JSON-LD availability, stock area text, and add-to-cart button)
     const unavailableEl = $('.stock.unavailable, .out-of-stock');
     const availableEl = $('.stock.available');
+    const stockAreaText = $('.product-info-stock-sku, .product-info-main .stock').text().toLowerCase();
+    const cartBtn = $('#product-addtocart-button, button.tocart').first();
+    const hasMagentoMain = $('.product-info-main, .product-add-form').length > 0;
+    const missingOrDisabledBtn =
+      (cartBtn.length > 0 && cartBtn.is('[disabled], .disabled')) ||
+      (hasMagentoMain && cartBtn.length === 0 && availableEl.length === 0);
+
+    let ldOos = false;
+    $('script[type="application/ld+json"]').each((_, s) => {
+      try {
+        const parsed = JSON.parse($(s).html() || '{}');
+        const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
+        for (const node of list) {
+          if (String(node?.['@type'] || '').includes('Product') && node.offers) {
+            const offs = Array.isArray(node.offers) ? node.offers : [node.offers];
+            if (offs.some((o: any) => /outofstock|soldout|discontinued/i.test(String(o?.availability || '')))) {
+              ldOos = true;
+            }
+          }
+        }
+      } catch {}
+    });
+
     let inStock = true;
-    if (unavailableEl.length > 0) {
+    if (
+      unavailableEl.length > 0 ||
+      ldOos ||
+      missingOrDisabledBtn ||
+      /\b(?:out\s*of\s*stock|sold\s*out)\b/i.test(stockAreaText)
+    ) {
       inStock = false;
     } else if (availableEl.length > 0) {
       inStock = availableEl.text().toLowerCase().includes('in stock');

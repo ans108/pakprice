@@ -255,7 +255,10 @@ export class AlFatahScraper extends BaseScraper {
     const sourceIdentifierType: 'sku' | 'product_id' | 'url_slug' = sku ? 'sku' : (item.id ? 'product_id' : 'url_slug');
 
     const imageUrl = normalizeImageUrl(item.images?.[0]?.src || null);
-    const inStock = item.is_in_stock ?? true;
+    const inStock =
+      typeof item.is_in_stock === 'boolean'
+        ? item.is_in_stock
+        : item.is_purchasable === true;
 
     const rawBrand = item.brands?.[0]?.name || null;
     const brand = rawBrand ? normalizeWhitespace(decodeHtmlEntities(String(rawBrand))) : null;
@@ -409,9 +412,15 @@ export class AlFatahScraper extends BaseScraper {
 
     // Stock
     let inStock = true;
-    if (offerObj?.availability) {
-      inStock = String(offerObj.availability).toLowerCase().includes('instock');
-    } else if ($('.stock.out-of-stock, p.out-of-stock').length > 0) {
+    const availLower = String(offerObj?.availability || '').toLowerCase();
+    const hasOosDom = $('.stock.out-of-stock, p.out-of-stock, .outofstock').length > 0;
+    const addCartBtn = $('button[name="add-to-cart"], .single_add_to_cart_button').first();
+    const disabledCartBtn = addCartBtn.length > 0 && addCartBtn.is('[disabled], .disabled');
+    if (availLower) {
+      inStock = availLower.includes('instock') && !hasOosDom && !disabledCartBtn;
+    } else if (hasOosDom || disabledCartBtn) {
+      inStock = false;
+    } else if ($('form.cart').length > 0 && addCartBtn.length === 0) {
       inStock = false;
     }
 

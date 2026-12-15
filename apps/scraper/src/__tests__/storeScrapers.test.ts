@@ -760,6 +760,189 @@ for (const slug of expectedStores) {
   assert(instance?.getStoreSlug().toLowerCase() === slug.replace('_', '-'), `Instance has correct storeSlug for '${slug}'`);
 }
 
+// ============================================================
+// 15. Increment 10C: Stock & Discontinued Detection Tests
+// ============================================================
+section('Increment 10C — PriceOye DISCONTINUED, All-Sold-Out & Shopify available: false');
+
+{
+  // PriceOye DISCONTINUED listing (even with misleading schema.org/InStock JSON-LD & 3rd-party stock entry)
+  const discontinuedHtml = `<html><head>
+    <script type="application/ld+json">
+      {"@type":"Product","name":"Apple iPhone 6s Plus","productID":113,"brand":"Apple","offers":{"@type":"Offer","price":"38799.00","availability":"http://schema.org/InStock"}}
+    </script>
+  </head><body>
+    <div id="product-section">
+      <div class="ribbon ribbon_discontinued">DISCONTINUED</div>
+      <div id="product-summary">
+        <div class="product-title-with-badge"><span class="product-title-text">Apple iPhone 6s Plus</span></div>
+        <span class="summary-price price-size-lg">Rs 38,799</span>
+        <div class="po-variant-card">
+          <div class="product-variant"><ul class="colors"><li class="active"><span class="sold-out-tag active"></span>Grey</li><li><span class="sold-out-tag"></span>Silver</li></ul></div>
+          <div class="product-variant"><ul class="sizes colors"><li class="size-item active sold-out"><a><span>32GB</span></a></li><li class="size-item sold-out"><a><span>64GB</span></a></li></ul></div>
+        </div>
+        <div id="compare-desktop-btn"><a class="btn btn-primary" href="/compare">Compare</a></div>
+      </div>
+    </div>
+    <script>
+      window.product_data = {"product_status":"discontinued","fb_metadata":{"availability":"out of stock"},"product_config":{"dataPrices":{"grey":{"64gb":[{"product_id":113,"product_price":"30,500","product_availability":"In Stock","product_availability_index":"1","store_id":3,"stock_qty":0}]}}}};
+    </script>
+  </body></html>`;
+
+  const discRes = priceoyeScraper.extractProductFromHtml(
+    discontinuedHtml,
+    'https://priceoye.pk/mobiles/apple/apple-iphone-6s-plus'
+  );
+  assert(discRes !== null, 'PriceOye discontinued parser still returns metadata for purge classification');
+  assert(discRes?.isDiscontinued === true, 'PriceOye DISCONTINUED ribbon & product_status marks isDiscontinued=true', discRes?.isDiscontinued);
+  assert(discRes?.inStock === false, 'PriceOye DISCONTINUED listing forces inStock=false despite lying JSON-LD InStock', discRes?.inStock);
+
+  const discVariants = priceoyeScraper.extractAllVariantsFromHtml(
+    discontinuedHtml,
+    'https://priceoye.pk/mobiles/apple/apple-iphone-6s-plus'
+  );
+  assert(
+    discVariants.every((v) => v.isDiscontinued === true && v.inStock === false),
+    'PriceOye multi-variant discontinued phone propagates isDiscontinued=true and inStock=false to all tiers'
+  );
+}
+
+{
+  // PriceOye Soundpeats Q3 Pro ANC style non-tiered OOS listing (array dataPrices + product_avail_index=3 + sold-out color chip + no Buy button)
+  const poOosEarbudsHtml = `<html><head>
+    <script type="application/ld+json">
+      {"@type":"Product","name":"Soundpeats Q3 Pro ANC Wireless Earbuds","productID":14672,"brand":"Soundpeats","offers":{"@type":"Offer","price":"5395.00","availability":"http://schema.org/InStock"}}
+    </script>
+  </head><body>
+    <div id="product-summary">
+      <h3>Soundpeats Q3 Pro ANC Wireless Earbuds</h3>
+      <span class="summary-price price-size-lg">Rs 5,395</span>
+      <div class="po-variant-card">
+        <div class="product-variant"><ul class="colors"><li class="active"><span class="sold-out-tag active"></span>Black</li></ul></div>
+      </div>
+      <div id="order-desktop-button" class="action-btn">
+        <form id="order-form"><input type="hidden" name="product_avail_index" value="3"><input type="hidden" name="stockQty" value="0"></form>
+        <a class="ga-dataset btn btn-primary">Compare</a>
+      </div>
+    </div>
+    <script>
+      window.product_data = {"product_status":"launched","fb_metadata":{"availability":"out of stock"},"product_config":{"dataPrices":{"black":[[{"product_id":14672,"product_price":"5,395","product_availability":"Out Of Stock","product_availability_index":"3","store_id":9999,"stock_qty":0}]]}}};
+    </script>
+  </body></html>`;
+
+  const poOosEarbuds = priceoyeScraper.extractProductFromHtml(
+    poOosEarbudsHtml,
+    'https://priceoye.pk/wireless-earbuds/soundpeats/soundpeats-q3-pro-anc-wireless-earbuds'
+  );
+  assert(poOosEarbuds !== null && poOosEarbuds.isDiscontinued === false, 'Launched OOS earbuds are not misclassified as discontinued');
+  assert(poOosEarbuds?.inStock === false, 'PriceOye OOS non-tiered listing with sold-out chip & avail_index=3 marks inStock=false', poOosEarbuds?.inStock);
+
+  // Distributor-fulfilled PriceOye listing has warehouse `stock_qty: 0` alongside `"In Stock"` & index `"1"`
+  const poDropshipInStockHtml = `<html><head>
+    <script type="application/ld+json">
+      {"@type":"Product","name":"Aurafit AM29 Smartwatch","productID":15837,"brand":"Aurafit","offers":{"@type":"Offer","price":"10499.00","availability":"http://schema.org/InStock"}}
+    </script>
+  </head><body>
+    <div id="product-summary">
+      <h3>Aurafit AM29 Smartwatch</h3>
+      <span class="summary-price price-size-lg">Rs 10,499</span>
+      <div class="po-variant-card"><div class="product-variant"><ul class="colors"><li class="active">Black</li></ul></div></div>
+      <form id="order-form"><input type="hidden" name="product_avail_index" value="1"><input type="hidden" name="stockQty" value="0"></form>
+    </div>
+    <script>
+      window.product_data = {"product_status":"launched","fb_metadata":{"availability":"in stock"},"product_config":{"dataPrices":{"black":[[{"product_id":15837,"product_price":"10,499","product_availability":"In Stock","product_availability_index":"1","store_id":9999,"stock_qty":0}]]}}};
+    </script>
+  </body></html>`;
+  const poDropshipRes = priceoyeScraper.extractProductFromHtml(
+    poDropshipInStockHtml,
+    'https://priceoye.pk/smart-watches/assorted/aurafit-am29-smartwatch'
+  );
+  assert(poDropshipRes !== null && poDropshipRes.inStock === true && poDropshipRes.isDiscontinued === false, 'PriceOye distributor-fulfilled listing with stock_qty:0 and avail_index=1 preserves inStock=true');
+}
+
+{
+  // PriceOye multi-variant where EVERY Color & Storage chip is Sold Out and no Buy Now button exists
+  const allChipsSoldOutHtml = `<html><body>
+    <h1 class="product-title">Test Phone All Sold Out</h1>
+    <input type="hidden" name="product_id" value="99001" />
+    <div class="summary-price price-size-lg">Rs. 45,000</div>
+    <div class="po-variant-card">
+      <div class="product-variant"><ul class="colors"><li class="sold-out"><a>Black (Sold Out)</a></li><li class="sold-out"><a>Blue (Sold Out)</a></li></ul></div>
+      <div class="product-variant"><ul class="sizes colors"><li class="size-item sold-out"><a>64GB</a></li><li class="size-item sold-out"><a>128GB</a></li></ul></div>
+    </div>
+    <div class="action-btn"><button class="btn" disabled>Notify Me</button><a class="btn btn-primary">Compare</a></div>
+    <script>
+      window.product_data = {"product_status":"launched","product_config":{"dataPrices":{
+        "black":{"64gb":[{"product_id":99001,"product_price":"45,000","product_availability":"Out Of Stock","product_availability_index":"3","stock_qty":0}]},
+        "blue":{"128gb":[{"product_id":99001,"product_price":"52,000","product_availability":"In Stock","product_availability_index":"1","stock_qty":1}]}
+      }}};
+    </script>
+  </body></html>`;
+
+  const allSoldRes = priceoyeScraper.extractProductFromHtml(allChipsSoldOutHtml, 'https://priceoye.pk/mobiles/test/all-sold');
+  assert(allSoldRes !== null && allSoldRes.inStock === false, 'PriceOye with every Color & Storage chip marked Sold Out returns inStock=false', allSoldRes?.inStock);
+
+  const allSoldVars = priceoyeScraper.extractAllVariantsFromHtml(allChipsSoldOutHtml, 'https://priceoye.pk/mobiles/test/all-sold');
+  assert(
+    allSoldVars.length > 0 && allSoldVars.every((v) => v.inStock === false),
+    'PriceOye extractAllVariantsFromHtml propagates all-chips Sold Out to inStock=false'
+  );
+}
+
+{
+  // PriceOye JSON-LD Discontinued schema check
+  const ldDiscHtml = `<html><head>
+    <script type="application/ld+json">
+      {"@type":"Product","name":"Old Phone Discontinued","productID":777,"offers":{"@type":"Offer","price":"15000","availability":"https://schema.org/Discontinued"}}
+    </script>
+  </head><body></body></html>`;
+  const ldDiscRes = priceoyeScraper.extractProductFromHtml(ldDiscHtml, 'https://priceoye.pk/mobiles/old/phone');
+  assert(ldDiscRes !== null && ldDiscRes.isDiscontinued === true && ldDiscRes.inStock === false, 'JSON-LD schema.org/Discontinued sets isDiscontinued=true and inStock=false');
+}
+
+{
+  // Telemart & Al-Fatah Shopify JSON `available: false` and missing `available` (`undefined`) must NEVER default to inStock=true
+  const oosShopify = {
+    id: 9444277584092,
+    title: 'Soundpeats Q3 Pro ANC Wireless Earbuds',
+    handle: 'soundpeats-q3-pro-anc-wireless-earbuds',
+    vendor: 'Soundpeats',
+    variants: [{ id: 1, price: '4899.00', available: false }],
+  };
+  const oosRes = telemartScraper.extractFromShopifyProduct(oosShopify);
+  assert(oosRes !== null && oosRes.inStock === false, 'Shopify JSON available:false sets inStock=false cleanly', oosRes?.inStock);
+
+  const missingAvailShopify = {
+    id: 9444277584093,
+    title: 'Missing Avail Item',
+    handle: 'missing-avail-item',
+    variants: [{ id: 2, price: '5000.00' }],
+  };
+  const missingAvailRes = telemartScraper.extractFromShopifyProduct(missingAvailShopify);
+  assert(missingAvailRes !== null && missingAvailRes.inStock === false, 'Shopify JSON missing `available` field does not fabricate inStock=true', missingAvailRes?.inStock);
+
+  const multiTierShopify = {
+    id: 9444277584094,
+    title: 'Multi Variant Phone',
+    handle: 'multi-variant-phone',
+    variants: [
+      { id: 10, price: '50000.00', available: false },
+      { id: 11, price: '55000.00', available: true },
+    ],
+  };
+  const multiTierRes = telemartScraper.extractFromShopifyProduct(multiTierShopify);
+  assert(multiTierRes !== null && multiTierRes.inStock === true, 'Shopify JSON with any available:true variant reports inStock=true');
+
+  const telemartOosHtml = `<html><body>
+    <script>window.out_of_stock = "Sold Out";</script>
+    <h1>Soundpeats Q3 Pro ANC Wireless Earbuds</h1>
+    <div class="price-item--regular">Rs. 4,899</div>
+    <form action="/cart/add"><button name="add" disabled>Sold Out</button></form>
+  </body></html>`;
+  const tmHtmlRes = telemartScraper.extractFromHtml(telemartOosHtml, 'https://www.telemart.pk/products/soundpeats-q3-pro-anc-wireless-earbuds');
+  assert(tmHtmlRes !== null && tmHtmlRes.inStock === false, 'Telemart HTML with disabled Sold Out button returns inStock=false', tmHtmlRes?.inStock);
+}
+
 // Summary
 console.log('\n══════════════════════════════════════════════════');
 console.log(`  RESULTS: ${passed} passed, ${failed} failed`);

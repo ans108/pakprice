@@ -236,7 +236,10 @@ async function sweepTelemart(
             const vCompare = matchedVar.compare_at_price ? parsePrice(String(matchedVar.compare_at_price)) : null;
             const vOrig = vCompare && vCompare > vPrice ? vCompare : null;
             const vDisc = vOrig ? Math.round(((vOrig - vPrice) / vOrig) * 100) : null;
-            const vInStock = matchedVar.available !== false;
+            const vInStock =
+              typeof matchedVar.available === 'boolean'
+                ? matchedVar.available === true
+                : Number(matchedVar.inventory_quantity) > 0;
             const verifiedUrl = `${activeOrigin}/products/${rawHandle}?variant=${variantId}`;
             candidates.push({
               existing,

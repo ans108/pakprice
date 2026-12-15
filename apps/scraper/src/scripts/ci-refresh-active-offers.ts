@@ -34,6 +34,7 @@ import {
   extractTelemartHandleAndVariant,
   finalizeBulkRun,
 } from '../utils/bulkRefreshHelpers';
+import { purgeDiscontinuedOffer } from '../services/purgeDiscontinuedOffers';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 dotenv.config({ path: path.resolve(process.cwd(), 'apps/api/.env') });
@@ -68,7 +69,7 @@ async function fetchShopifyViaSuggest(
   const queryText = handle.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
   if (!queryText) return null;
 
-  const url = `${origin}/search/suggest.json?q=${encodeURIComponent(queryText)}&resources[type]=product`;
+  const url = `${origin}/search/suggest.json?q=${encodeURIComponent(queryText)}&resources[type]=product&resources[options][unavailable_products]=show`;
   try {
     const res = await fetchWithBackoff<any>(url, {
       headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'application/json' },
@@ -103,7 +104,7 @@ async function fetchShopifyViaSuggest(
           id: match.id || handle,
           price: match.price ?? match.price_min,
           compare_at_price: match.compare_at_price_min ?? match.compare_at_price_max ?? null,
-          available: match.available !== false,
+          available: match.available === true,
         },
       ],
     };
@@ -514,6 +515,7 @@ export async function runCiRefresh(): Promise<void> {
     historyAbortedStorage: !allowHistoryInserts,
     rejected: 0,
     failed: 0,
+    discontinuedPurged: 0,
     alertsDispatched: 0,
   };
 
@@ -562,24 +564,24 @@ export async function runCiRefresh(): Promise<void> {
       if (row.store_slug === 'telemart') {
         const { handle, variantId } = extractTelemartHandleAndVariant(row.product_url);
         const match = handle ? telemartBulkMap.get(handle) : null;
-        if (!match) {
-          summary.failed++;
-          return;
-        }
-        let targetRaw = match.raw;
-        if (variantId && Array.isArray(match.raw?.variants)) {
-          const matchedVariant = match.raw.variants.find((v: any) => String(v.id) === String(variantId));
-          if (matchedVariant) {
-            targetRaw = { ...match.raw, id: matchedVariant.id, variants: [matchedVariant] };
+        if (match) {
+          let targetRaw = match.raw;
+          if (variantId && Array.isArray(match.raw?.variants)) {
+            const matchedVariant = match.raw.variants.find((v: any) => String(v.id) === String(variantId));
+            if (matchedVariant) {
+              targetRaw = { ...match.raw, id: matchedVariant.id, variants: [matchedVariant] };
+              scraped = telemartScraper.extractFromShopifyProduct(targetRaw, match.activeOrigin);
+            }
+          } else {
+            scraped = telemartScraper.extractFromShopifyProduct(targetRaw, match.activeOrigin);
           }
-        }
-        scraped = telemartScraper.extractFromShopifyProduct(targetRaw, match.activeOrigin);
-        finalUrl = variantId
-          ? `${match.activeOrigin}/products/${match.raw.handle}?variant=${variantId}`
-          : `${match.activeOrigin}/products/${match.raw.handle}`;
-        if (scraped) {
-          scraped.sourceUrl = finalUrl;
-          summary.telemartBulkMatched++;
+          if (scraped) {
+            finalUrl = variantId
+              ? `${match.activeOrigin}/products/${match.raw.handle}?variant=${variantId}`
+              : `${match.activeOrigin}/products/${match.raw.handle}`;
+            scraped.sourceUrl = finalUrl;
+            summary.telemartBulkMatched++;
+          }
         }
       } else {
         if (row.store_slug === 'al-fatah') {
@@ -615,11 +617,28 @@ export async function runCiRefresh(): Promise<void> {
 
         if (!scraped) {
           await delay(400 + Math.floor(Math.random() * 250));
-          const res = await fetchWithBackoff<string>(row.product_url, {
-            headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'text/html,application/xhtml+xml' },
-            timeout: 15000,
-            maxRetries: 2,
-          });
+          let res: any;
+          try {
+            res = await fetchWithBackoff<string>(row.product_url, {
+              headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'text/html,application/xhtml+xml' },
+              timeout: 15000,
+              maxRetries: 2,
+            });
+          } catch (fetchErr: any) {
+            const httpStatus = fetchErr?.response?.status;
+            if (httpStatus === 404 || httpStatus === 410) {
+              const pRes = await purgeDiscontinuedOffer(supabase, {
+                priceId: row.id,
+                variantId: row.variant_id,
+                productId: row.product_id,
+                storeId: row.store_id,
+                reason: 'http_404_410',
+              });
+              if (pRes.purged) summary.discontinuedPurged++;
+              return;
+            }
+            throw fetchErr;
+          }
           finalUrl = res.request?.res?.responseUrl || row.product_url;
           if (typeof res.data !== 'string') {
             summary.failed++;
@@ -645,8 +664,23 @@ export async function runCiRefresh(): Promise<void> {
           } else if (row.store_slug === 'al-fatah') {
             const ext = alFatahScraper.extractProductFromHtml(res.data, finalUrl, 'home-appliances');
             scraped = ext ? (alFatahScraper as any).validateProduct(ext) : null;
+          } else if (row.store_slug === 'telemart') {
+            const ext = telemartScraper.extractFromHtml(res.data, finalUrl);
+            scraped = ext ? (telemartScraper as any).validateProduct(ext) : null;
           }
         }
+      }
+
+      if (scraped?.isDiscontinued) {
+        const pRes = await purgeDiscontinuedOffer(supabase, {
+          priceId: row.id,
+          variantId: row.variant_id,
+          productId: row.product_id,
+          storeId: row.store_id,
+          reason: 'discontinued',
+        });
+        if (pRes.purged) summary.discontinuedPurged++;
+        return;
       }
 
       if (!scraped) {

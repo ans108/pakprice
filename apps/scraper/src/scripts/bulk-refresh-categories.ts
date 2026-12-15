@@ -21,9 +21,11 @@ import * as cheerio from 'cheerio';
 import { STORE_CATEGORY_MAP } from '../config/categoryMap';
 import { delay, parsePrice } from '../utils/scraperUtils';
 import { fetchWithBackoff } from './crawl-checkpoint';
+import { purgeDiscontinuedOffer } from '../services/purgeDiscontinuedOffers';
 import {
   BULK_BROWSER_USER_AGENT,
   BulkRefreshCandidateUpdate,
+  PreloadedPriceRow,
   PreloadedStoreIndex,
   createBulkSupabaseClient,
   finalizeBulkRun,
@@ -81,6 +83,7 @@ interface ParsedCategoryCard {
   price: number;
   originalPrice: number | null;
   inStock: boolean;
+  isDiscontinued?: boolean;
 }
 
 function parsePriceOyeCategoryCards(html: string): ParsedCategoryCard[] {
@@ -95,6 +98,12 @@ function parsePriceOyeCategoryCards(html: string): ParsedCategoryCard[] {
     const fullUrl = cleanHref.startsWith('http') ? cleanHref : `https://priceoye.pk${cleanHref.startsWith('/') ? '' : '/'}${cleanHref}`;
     if (!fullUrl.startsWith('https://priceoye.pk/') || /\/(search|login|signup|compare)\b/i.test(fullUrl)) return;
 
+    const cardText = $(el).text();
+    const isDiscontinued =
+      $(el).hasClass('discontinued') ||
+      $(el).find('.ribbon_discontinued, .discontinued, .po-discontinued').length > 0 ||
+      /\bdiscontinued\b/i.test(cardText);
+
     const priceText =
       $(el).find('.price-box').first().text().trim() ||
       $(el).find('.price').first().text().trim();
@@ -105,13 +114,14 @@ function parsePriceOyeCategoryCards(html: string): ParsedCategoryCard[] {
     const oldParsed = parsePrice(oldText);
     const originalPrice = oldParsed && oldParsed > price ? oldParsed : null;
 
-    const cardText = $(el).text();
     const inStock =
+      !isDiscontinued &&
       !$(el).hasClass('out-of-stock') &&
-      $(el).find('.out-of-stock, .sold-out').length === 0 &&
+      !$(el).hasClass('sold-out') &&
+      $(el).find('.out-of-stock, .sold-out, .sold-out-tag').length === 0 &&
       !/\b(?:out\s*of\s*stock|sold\s*out|discontinued|coming\s*soon)\b/i.test(cardText);
 
-    cards.push({ url: fullUrl, price, originalPrice, inStock });
+    cards.push({ url: fullUrl, price, originalPrice, inStock, isDiscontinued });
   });
 
   return cards;
@@ -167,8 +177,8 @@ function parseShophiveCategoryCards(html: string): ParsedCategoryCard[] {
 
     const cardText = $(el).text();
     const inStock =
-      $(el).find('.stock.unavailable, .out-of-stock').length === 0 &&
-      !/\bout\s*of\s*stock\b/i.test(cardText);
+      $(el).find('.stock.unavailable, .out-of-stock, .sold-out').length === 0 &&
+      !/\b(?:out\s*of\s*stock|sold\s*out)\b/i.test(cardText);
 
     cards.push({ url: fullUrl, price, originalPrice, inStock });
   });
@@ -289,10 +299,17 @@ async function sweepStoreCategories(params: {
   maxCategories: number | null;
   maxPagesPerCat: number;
   maxDurationMs?: number;
-}): Promise<{ categoriesSwept: number; pagesFetched: number; cardsParsed: number; candidates: BulkRefreshCandidateUpdate[] }> {
+}): Promise<{
+  categoriesSwept: number;
+  pagesFetched: number;
+  cardsParsed: number;
+  candidates: BulkRefreshCandidateUpdate[];
+  discontinuedRows: PreloadedPriceRow[];
+}> {
   const { storeSlug, categoryUrls, index, maxCategories, maxPagesPerCat, maxDurationMs = 15 * 60 * 1000 } = params;
   const targets = maxCategories !== null ? categoryUrls.slice(0, maxCategories) : categoryUrls;
   const candidates: BulkRefreshCandidateUpdate[] = [];
+  const discontinuedRows: PreloadedPriceRow[] = [];
   let pagesFetched = 0;
   let cardsParsed = 0;
   const deadlineMs = Date.now() + maxDurationMs;
@@ -364,6 +381,10 @@ async function sweepStoreCategories(params: {
             }
 
             for (const existing of matchedRows) {
+              if (card.isDiscontinued) {
+                discontinuedRows.push(existing);
+                continue;
+              }
               candidates.push({
                 existing,
                 newPrice: card.price,
@@ -390,9 +411,9 @@ async function sweepStoreCategories(params: {
   );
 
   console.log(
-    `[Bulk Categories] ${storeSlug} finished: categories=${targets.length}, pages=${pagesFetched}, cardsParsed=${cardsParsed}, matchedRows=${candidates.length}`
+    `[Bulk Categories] ${storeSlug} finished: categories=${targets.length}, pages=${pagesFetched}, cardsParsed=${cardsParsed}, matchedRows=${candidates.length}, discontinued=${discontinuedRows.length}`
   );
-  return { categoriesSwept: targets.length, pagesFetched, cardsParsed, candidates };
+  return { categoriesSwept: targets.length, pagesFetched, cardsParsed, candidates, discontinuedRows };
 }
 
 export async function runBulkCategoryRefresh(): Promise<void> {
@@ -415,6 +436,7 @@ export async function runBulkCategoryRefresh(): Promise<void> {
   console.log(`[Bulk Categories] Preloaded ${index.totalRowsLoaded.toLocaleString()} DB price rows into memory Maps.`);
 
   const allCandidates: BulkRefreshCandidateUpdate[] = [];
+  const allDiscontinuedRows: PreloadedPriceRow[] = [];
   const storeSummaries: Record<string, any> = {};
 
   if (selectedStores.includes('priceoye')) {
@@ -431,8 +453,10 @@ export async function runBulkCategoryRefresh(): Promise<void> {
       pagesFetched: r.pagesFetched,
       cardsParsed: r.cardsParsed,
       matchedRows: r.candidates.length,
+      discontinuedDetected: r.discontinuedRows.length,
     };
     allCandidates.push(...r.candidates);
+    allDiscontinuedRows.push(...r.discontinuedRows);
   }
 
   if (selectedStores.includes('shophive')) {
@@ -449,11 +473,25 @@ export async function runBulkCategoryRefresh(): Promise<void> {
       pagesFetched: r.pagesFetched,
       cardsParsed: r.cardsParsed,
       matchedRows: r.candidates.length,
+      discontinuedDetected: r.discontinuedRows.length,
     };
     allCandidates.push(...r.candidates);
+    allDiscontinuedRows.push(...r.discontinuedRows);
   }
 
   const dbStats = await flushBulkUpdates(supabase, allCandidates, 'Bulk Categories', 300);
+
+  let discontinuedPurged = 0;
+  for (const dRow of allDiscontinuedRows) {
+    const pRes = await purgeDiscontinuedOffer(supabase, {
+      priceId: dRow.id,
+      variantId: dRow.variant_id,
+      storeId: dRow.store_id,
+      reason: 'discontinued',
+    });
+    if (pRes.purged) discontinuedPurged++;
+  }
+
   const storageStats = await finalizeBulkRun(supabase, 'Bulk Categories');
 
   console.log(
@@ -461,6 +499,7 @@ export async function runBulkCategoryRefresh(): Promise<void> {
     JSON.stringify({
       stores: storeSummaries,
       ...dbStats,
+      discontinuedPurged,
       databaseMb: storageStats?.databaseMb ?? null,
     })
   );

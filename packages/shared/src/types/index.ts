@@ -412,6 +412,7 @@ export interface ScrapedProduct {
   discountPercent?: number | null;
   shippingFee?: number | null;
   inStock: boolean;
+  isDiscontinued?: boolean;
   stockCount?: number | null;
   ramGb?: number | null;
   storageGb?: number | null;

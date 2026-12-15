@@ -16,6 +16,7 @@ import {
   extractRamFromTitle,
   extractStorageFromTitle,
   extractPriceOyeVariantsFromDataPrices,
+  inspectPriceOyePageStatus,
   matchPriceOyeVariantOffer,
 } from '@pakprice/shared';
 
@@ -101,6 +102,10 @@ export class PriceOyeScraper extends BaseScraper {
               });
 
               for (const product of variants) {
+                if (product.isDiscontinued) {
+                  logger.info({ store: this.storeSlug, link, name: product.name }, 'Skipping discontinued PriceOye product');
+                  continue;
+                }
                 if (scraperConfig.maxProducts && products.length >= scraperConfig.maxProducts) {
                   break;
                 }
@@ -296,7 +301,8 @@ export class PriceOyeScraper extends BaseScraper {
         price: offer.price,
         originalPrice: offer.originalPrice,
         discountPercent: offer.discountPercent,
-        inStock: offer.inStock,
+        inStock: base.isDiscontinued ? false : offer.inStock,
+        isDiscontinued: base.isDiscontinued,
         ramGb: offer.ramGb,
         storageGb: offer.storageGb,
       });
@@ -455,10 +461,14 @@ export class PriceOyeScraper extends BaseScraper {
       normalizeImageUrl($('.product-image img').attr('data-src')) ||
       null;
 
-    // 4. Availability
+    // 4. Availability & Discontinued detection (NEVER blindly trust JSON-LD InStock)
+    const pageStatus = inspectPriceOyePageStatus(html);
     const btnText = $('.btn-add-to-cart, .add-cart-btn').text().toLowerCase();
-    const ldAvailability = String(ldProduct?.offers?.availability || '').toLowerCase();
-    const inStock = !btnText.includes('out of stock') && !ldAvailability.includes('outofstock');
+    const hasDisabledOrOosBtn =
+      $('.btn-add-to-cart[disabled], .add-cart-btn[disabled], .sold-out-btn').length > 0 ||
+      /\b(?:out\s*of\s*stock|sold\s*out|notify\s*me|discontinued)\b/i.test(btnText);
+    const inStock = pageStatus.inStock && !hasDisabledOrOosBtn && !pageStatus.isDiscontinued;
+    const isDiscontinued = pageStatus.isDiscontinued;
 
     // 5. Identifiers
     const rawId = $('input[name="product_id"]').val() || (ldProduct && ldProduct.productID) || null;
@@ -518,6 +528,7 @@ export class PriceOyeScraper extends BaseScraper {
       discountPercent,
       shippingFee: 0,
       inStock,
+      isDiscontinued,
       stockCount: null,
       ramGb,
       storageGb,

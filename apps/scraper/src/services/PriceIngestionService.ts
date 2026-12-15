@@ -32,6 +32,15 @@ export class PriceIngestionService {
     try {
       const allowCreate = options?.allowCreate ?? true;
 
+      // ── Step 0: Never ingest discontinued products ──
+      if (scraped.isDiscontinued) {
+        logger.info(
+          { product: scraped.name, storeSlug: scraped.storeSlug, url: scraped.sourceUrl },
+          'Rejecting discontinued product before matching/ingestion'
+        );
+        return { action: 'rejected', reason: 'Discontinued product' };
+      }
+
       // ── Step 1: Basic price safety check (fast reject before matching) ──
       if (!scraped.price || !Number.isFinite(scraped.price) || scraped.price <= 0) {
         logger.warn({ product: scraped.name, price: scraped.price }, 'Rejecting invalid scraped price');

@@ -178,8 +178,12 @@ export class TelemartScraper extends BaseScraper {
       imageUrl = normalizeImageUrl(raw.image.src);
     }
 
-    // Availability
-    const inStock = firstVariant.available !== false;
+    // Availability: require explicit positive boolean `available === true` across variants (Shopify /products.json),
+    // never trusting `undefined !== false` blindly from stripped endpoints.
+    const hasBooleanAvail = variants.some((v: any) => typeof v?.available === 'boolean');
+    const inStock = hasBooleanAvail
+      ? variants.some((v: any) => v?.available === true)
+      : variants.some((v: any) => Number(v?.inventory_quantity) > 0);
 
     // Identifier priority: stable store product ID -> variant SKU -> handle
     let sourceIdentifier = String(raw.id || firstVariant.id || '');
@@ -259,6 +263,41 @@ export class TelemartScraper extends BaseScraper {
       normalizeImageUrl($('.product__media img').attr('src')) ||
       null;
 
+    const htmlNoScripts = html.replace(/<script\b[\s\S]*?<\/script>/gi, ' ');
+    let ldOutOfStock = false;
+    $('script[type="application/ld+json"]').each((_, el) => {
+      try {
+        const parsed = JSON.parse($(el).html() || '{}');
+        const nodes = Array.isArray(parsed) ? parsed : Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
+        for (const n of nodes) {
+          if (String(n?.['@type'] || '').includes('Product') && n.offers) {
+            const offs = Array.isArray(n.offers) ? n.offers : [n.offers];
+            const avs = offs.map((o: any) => String(o?.availability || '').toLowerCase()).filter(Boolean);
+            if (avs.length > 0 && avs.every((a: string) => /outofstock|soldout|discontinued/.test(a))) {
+              ldOutOfStock = true;
+            }
+          }
+        }
+      } catch {}
+    });
+
+    const cartBtn = $('button[name="add"], form[action*="/cart/add"] button[type="submit"], .product-form__submit').first();
+    const cartBtnText = cartBtn.text().toLowerCase();
+    const hasCartForm = $('form[action*="/cart/add"]').length > 0;
+    const isBtnOos =
+      cartBtn.length > 0 &&
+      (cartBtn.is('[disabled], .disabled') || /\b(?:sold\s*out|out\s*of\s*stock|unavailable|notify)\b/i.test(cartBtnText));
+    const hasOosEl = $('.sold-out, .out-of-stock, .badge--sold-out').length > 0;
+    const hasOosBodyText = /\b(?:sold\s*out|out\s*of\s*stock)\b/i.test(
+      htmlNoScripts.match(/<main\b[\s\S]*?<\/main>/i)?.[0] || ''
+    );
+    const inStock =
+      !ldOutOfStock &&
+      !isBtnOos &&
+      !hasOosEl &&
+      !(hasCartForm && cartBtn.length === 0) &&
+      !hasOosBodyText;
+
     const sku = normalizeWhitespace($('.product.attribute.sku .value, .sku').first().text()) || null;
     const urlSlug = url.split('/').pop()?.split('?')[0] || null;
 
@@ -278,7 +317,7 @@ export class TelemartScraper extends BaseScraper {
       originalPrice: originalPrice && originalPrice > price ? originalPrice : null,
       discountPercent: null,
       shippingFee: 0,
-      inStock: true,
+      inStock,
       stockCount: null,
       ramGb: extractRamFromTitle(name),
       storageGb: extractStorageFromTitle(name),

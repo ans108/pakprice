@@ -76,10 +76,19 @@ export class NaheedScraper extends BaseScraper {
         ? rawUrl
         : `https://www.naheed.pk/${String(slug || '').replace(/^\/+/, '')}`;
     const sourceIdentifier = String(doc.sku || slug || doc.id);
+    const stockStatusPositive =
+      doc.stock_status !== undefined && doc.stock_status !== null
+        ? doc.stock_status === 1 || doc.stock_status === '1' || doc.stock_status === true
+        : true;
+    const isInStockFlag =
+      doc.is_in_stock !== undefined && doc.is_in_stock !== null
+        ? doc.is_in_stock === true || doc.is_in_stock === 1 || doc.is_in_stock === '1'
+        : true;
     const inStock =
-      doc.stock_status !== undefined
-        ? Boolean(doc.stock_status)
-        : doc.is_in_stock !== false;
+      (doc.stock_status !== undefined && doc.stock_status !== null) ||
+      (doc.is_in_stock !== undefined && doc.is_in_stock !== null)
+        ? stockStatusPositive && isInStockFlag
+        : false;
     const rawBrand = Array.isArray(doc.manufacturer)
       ? doc.manufacturer[0]
       : typeof doc.manufacturer === 'string'
@@ -221,14 +230,20 @@ export class NaheedScraper extends BaseScraper {
 
     // 6. Stock status
     let inStock = true;
+    const unavailableEl = $('.stock.unavailable, .out-of-stock');
+    const stockAreaText = $('.product-info-stock-sku, .product-info-main .stock').text().toLowerCase();
+    const hasOosText = unavailableEl.length > 0 || /\b(?:out\s*of\s*stock|sold\s*out)\b/i.test(stockAreaText);
+    const addCartBtn = $('#product-addtocart-button, button.tocart').first();
+    const cartDisabled = addCartBtn.length > 0 && addCartBtn.is('[disabled], .disabled');
     if (jsonLdProduct?.offers) {
       const offer = Array.isArray(jsonLdProduct.offers) ? jsonLdProduct.offers[0] : jsonLdProduct.offers;
       if (offer?.availability) {
-        inStock = String(offer.availability).toLowerCase().includes('instock');
+        inStock = String(offer.availability).toLowerCase().includes('instock') && !hasOosText && !cartDisabled;
+      } else if (hasOosText || cartDisabled) {
+        inStock = false;
       }
-    } else {
-      const unavailable = $('.stock.unavailable, .out-of-stock');
-      if (unavailable.length > 0) inStock = false;
+    } else if (hasOosText || cartDisabled) {
+      inStock = false;
     }
 
     const brand = jsonLdProduct?.brand?.name || $('.product.attribute.manufacturer .value, .brand a').first().text().trim() || null;

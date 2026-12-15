@@ -27,6 +27,7 @@ export const ScrapedProductSchema = z.object({
   shippingFee: z.number().min(0).nullable().optional(),
   
   inStock: z.boolean(),
+  isDiscontinued: z.boolean().optional(),
   stockCount: z.number().min(0).nullable().optional(),
   
   ramGb: z.number().min(0).nullable().optional(),

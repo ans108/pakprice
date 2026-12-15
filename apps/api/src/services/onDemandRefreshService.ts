@@ -1,5 +1,11 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { extractPriceOyeVariantsFromDataPrices, matchPriceOyeVariantOffer } from '@pakprice/shared';
+import {
+  DiscontinuedPurgeReason,
+  extractPriceOyeVariantsFromDataPrices,
+  inspectPriceOyePageStatus,
+  matchPriceOyeVariantOffer,
+  purgeDiscontinuedOffer,
+} from '@pakprice/shared';
 import { ProductRepository } from '../repositories/productRepository';
 import { memoryCache } from '../utils/memoryCache';
 import logger from '../utils/logger';
@@ -47,6 +53,7 @@ export interface OnDemandRefreshResult {
   refreshed: boolean;
   skippedReason?: 'not_found' | 'already_fresh' | 'cooldown' | 'no_live_updates';
   updatedCount: number;
+  purgedCount?: number;
   updatedOffers: RefreshedOfferPayload[];
 }
 
@@ -56,6 +63,11 @@ interface ParsedLiveOffer {
   inStock: boolean;
   verifiedUrl: string;
 }
+
+type LiveFetchOutcome =
+  | ParsedLiveOffer
+  | { kind: 'purge'; reason: DiscontinuedPurgeReason }
+  | null;
 
 const inFlightBySlug = new Map<string, Promise<OnDemandRefreshResult>>();
 
@@ -121,26 +133,30 @@ async function fetchShopifyLive(
   fallbackUrl: string,
   variantId: string | null,
   signal: AbortSignal
-): Promise<ParsedLiveOffer | null> {
+): Promise<LiveFetchOutcome> {
   const cleanHandle = decodeURIComponent(handle);
 
-  // 1. Direct Shopify /products/<handle>.json (best for ?variant=ID precision when not throttled)
-  const jsonUrl = `${origin}/products/${encodeURIComponent(cleanHandle)}.json`;
+  // 1. Shopify Ajax `.js` endpoint: includes exact per-variant boolean `available` (unlike `.json` which omits it)
+  const jsUrl = `${origin}/products/${encodeURIComponent(cleanHandle)}.js`;
   try {
-    const res = await fetch(jsonUrl, {
-      headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
+    const res = await fetch(jsUrl, {
+      headers: { Accept: 'application/json' },
       redirect: 'follow',
       signal,
     });
+    if (res.status === 404 || res.status === 410) {
+      return { kind: 'purge', reason: 'http_404_410' };
+    }
     if (res.ok) {
-      const data = (await res.json()) as { product?: any };
-      const product = data?.product;
+      const product = (await res.json()) as any;
       const variants: any[] = Array.isArray(product?.variants) ? product.variants : [];
       if (variants.length > 0) {
         const targetVar = (variantId && variants.find((v) => String(v.id) === String(variantId))) || variants[0];
-        const price = parsePkrPrice(targetVar?.price);
+        const rawCents = Number(targetVar?.price);
+        const price = Number.isFinite(rawCents) && rawCents > 0 ? Math.round(rawCents / 100) : null;
         if (price) {
-          const cmp = parsePkrPrice(targetVar?.compare_at_price);
+          const rawCmp = Number(targetVar?.compare_at_price);
+          const cmp = Number.isFinite(rawCmp) && rawCmp > 0 ? Math.round(rawCmp / 100) : null;
           const originalPrice = cmp && cmp > price ? cmp : null;
           let activeOrigin = origin;
           try {
@@ -149,64 +165,115 @@ async function fetchShopifyLive(
           const verifiedUrl = variantId
             ? `${activeOrigin}/products/${product.handle || cleanHandle}?variant=${variantId}`
             : `${activeOrigin}/products/${product.handle || cleanHandle}`;
+          const inStock = variantId
+            ? targetVar?.available === true
+            : variants.some((v) => v?.available === true);
           return {
             price,
             originalPrice,
-            inStock: targetVar.available !== false,
+            inStock,
             verifiedUrl,
           };
         }
       }
     }
   } catch {
-    // Fall through cleanly to search/suggest.json on abort/429
+    // Fall through cleanly to search/suggest.json and HTML on abort/429
   }
 
-  // 2. Fallback: Shopify predictive search /search/suggest.json (exact handle match)
+  // 2. Fallback: Shopify predictive search `/search/suggest.json` with unavailable_products=show (has exact `available` boolean!)
   if (!variantId) {
     const qText = cleanHandle.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
     if (qText) {
-      const suggestUrl = `${origin}/search/suggest.json?q=${encodeURIComponent(qText)}&resources[type]=product`;
-      const sRes = await fetch(suggestUrl, {
-        headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
-        redirect: 'follow',
-        signal,
-      });
-      if (sRes.ok) {
-        const sData = (await sRes.json()) as { resources?: { results?: { products?: any[] } } };
-        const items = sData?.resources?.results?.products || [];
-        const targetLow = cleanHandle.toLowerCase();
-        const targetAlnum = targetLow.replace(/[^a-z0-9]/g, '');
-        const matched = items.find((p) => {
-          const ph = String(p?.handle || '').toLowerCase();
-          return ph === targetLow || (targetAlnum.length >= 6 && ph.replace(/[^a-z0-9]/g, '') === targetAlnum);
+      try {
+        const suggestUrl =
+          `${origin}/search/suggest.json?q=${encodeURIComponent(qText)}` +
+          `&resources[type]=product&resources[options][unavailable_products]=show`;
+        const sRes = await fetch(suggestUrl, {
+          headers: { Accept: 'application/json' },
+          redirect: 'follow',
+          signal,
         });
-        if (matched) {
-          const price = parsePkrPrice(matched.price ?? matched.price_min);
-          if (price) {
-            const cmp = parsePkrPrice(matched.compare_at_price_min ?? matched.compare_at_price_max);
-            const originalPrice = cmp && cmp > price ? cmp : null;
-            let activeOrigin = origin;
-            try {
-              if (sRes.url) activeOrigin = new URL(sRes.url).origin;
-            } catch {}
-            return {
-              price,
-              originalPrice,
-              inStock: matched.available !== false,
-              verifiedUrl: `${activeOrigin}/products/${matched.handle || cleanHandle}`,
-            };
+        if (sRes.ok) {
+          const sData = (await sRes.json()) as { resources?: { results?: { products?: any[] } } };
+          const items = sData?.resources?.results?.products || [];
+          const targetLow = cleanHandle.toLowerCase();
+          const targetAlnum = targetLow.replace(/[^a-z0-9]/g, '');
+          const matched = items.find((p) => {
+            const ph = String(p?.handle || '').toLowerCase();
+            return ph === targetLow || (targetAlnum.length >= 6 && ph.replace(/[^a-z0-9]/g, '') === targetAlnum);
+          });
+          if (matched) {
+            const price = parsePkrPrice(matched.price ?? matched.price_min);
+            if (price) {
+              const cmp = parsePkrPrice(matched.compare_at_price_min ?? matched.compare_at_price_max);
+              const originalPrice = cmp && cmp > price ? cmp : null;
+              let activeOrigin = origin;
+              try {
+                if (sRes.url) activeOrigin = new URL(sRes.url).origin;
+              } catch {}
+              return {
+                price,
+                originalPrice,
+                inStock: matched.available === true,
+                verifiedUrl: `${activeOrigin}/products/${matched.handle || cleanHandle}`,
+              };
+            }
           }
         }
+      } catch {
+        // Fall through to HTML fallback
       }
     }
   }
 
-  void fallbackUrl;
+  // 3. Fallback: Storefront PDP HTML inspection (strips <script> before Sold Out / JSON-LD check)
+  try {
+    const htmlRes = await fetch(fallbackUrl, {
+      headers: { Accept: 'text/html,application/xhtml+xml' },
+      redirect: 'follow',
+      signal,
+    });
+    if (htmlRes.status === 404 || htmlRes.status === 410) {
+      return { kind: 'purge', reason: 'http_404_410' };
+    }
+    if (htmlRes.ok) {
+      const html = await htmlRes.text();
+      const ldNodes = extractJsonLdProductNodes(html);
+      const ldOffers = ldNodes[0]?.offers;
+      const offerObj = Array.isArray(ldOffers) ? ldOffers[0] : ldOffers;
+      const price = parsePkrPrice(offerObj?.price);
+      if (price) {
+        const htmlNoScripts = html.replace(/<script\b[\s\S]*?<\/script>/gi, ' ');
+        const ldAvail = String(offerObj?.availability || '').toLowerCase();
+        const isDisabledBtn =
+          /<button[^>]*name=["']add["'][^>]*\bdisabled\b/i.test(htmlNoScripts) ||
+          /<button[^>]*\bdisabled\b[^>]*name=["']add["']/i.test(htmlNoScripts);
+        const mainText = (htmlNoScripts.match(/<main\b[\s\S]*?<\/main>/i)?.[0] || '').toLowerCase();
+        const hasOosBtnText = /class=["'][^"']*product-form__submit[^"']*["'][^>]*>[^<]*(?:sold\s*out|out\s*of\s*stock|unavailable)/i.test(
+          htmlNoScripts
+        );
+        const inStock =
+          (!ldAvail || ldAvail.includes('instock')) &&
+          !isDisabledBtn &&
+          !hasOosBtnText &&
+          !/\b(?:sold\s*out|out\s*of\s*stock)\b/i.test(mainText);
+        return {
+          price,
+          originalPrice: null,
+          inStock,
+          verifiedUrl: htmlRes.url || fallbackUrl,
+        };
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
   return null;
 }
 
-async function fetchAlFatahLive(productUrl: string, signal: AbortSignal): Promise<ParsedLiveOffer | null> {
+async function fetchAlFatahLive(productUrl: string, signal: AbortSignal): Promise<LiveFetchOutcome> {
   const u = new URL(productUrl);
   const parts = u.pathname.replace(/^\/+|\/+$/g, '').split('/');
   const idx = parts.findIndex((p) => {
@@ -248,15 +315,16 @@ async function fetchAlFatahLive(productUrl: string, signal: AbortSignal): Promis
 
   const reg = toPkr(item.prices.regular_price) || toPkr(item.prices.price_range?.max_amount);
   const originalPrice = reg && reg > price ? reg : null;
+  const inStock = typeof item.is_in_stock === 'boolean' ? item.is_in_stock : item.is_purchasable === true;
   return {
     price,
     originalPrice,
-    inStock: item.is_in_stock !== false,
+    inStock,
     verifiedUrl: String(item.permalink || productUrl),
   };
 }
 
-async function fetchTelemartLive(productUrl: string, signal: AbortSignal): Promise<ParsedLiveOffer | null> {
+async function fetchTelemartLive(productUrl: string, signal: AbortSignal): Promise<LiveFetchOutcome> {
   const u = new URL(productUrl);
   const m = u.pathname.match(/\/products\/([^/?#]+)/i);
   if (!m?.[1]) return null;
@@ -266,7 +334,7 @@ async function fetchTelemartLive(productUrl: string, signal: AbortSignal): Promi
   return fetchShopifyLive('https://www.telemart.pk', handle, productUrl, variantId, signal);
 }
 
-async function fetchNaheedLive(productUrl: string, signal: AbortSignal): Promise<ParsedLiveOffer | null> {
+async function fetchNaheedLive(productUrl: string, signal: AbortSignal): Promise<LiveFetchOutcome> {
   const seg = new URL(productUrl).pathname.replace(/^\/+|\/+$/g, '').split('/').pop();
   if (!seg) return null;
   const uk = decodeURIComponent(seg).replace(/\.html?$/i, '').toLowerCase();
@@ -299,8 +367,19 @@ async function fetchNaheedLive(productUrl: string, signal: AbortSignal): Promise
 
   const reg = hasSpecial ? parsePkrPrice(doc.price) : null;
   const originalPrice = reg && reg > price ? reg : null;
+  const stockStatusPositive =
+    doc.stock_status !== undefined && doc.stock_status !== null
+      ? doc.stock_status === 1 || doc.stock_status === '1' || doc.stock_status === true
+      : true;
+  const isInStockPositive =
+    doc.is_in_stock !== undefined && doc.is_in_stock !== null
+      ? doc.is_in_stock === true || doc.is_in_stock === 1 || doc.is_in_stock === '1'
+      : true;
   const inStock =
-    doc.stock_status !== undefined ? Boolean(doc.stock_status) : doc.is_in_stock !== false;
+    (doc.stock_status !== undefined && doc.stock_status !== null) ||
+    (doc.is_in_stock !== undefined && doc.is_in_stock !== null)
+      ? stockStatusPositive && isInStockPositive
+      : false;
 
   const rawDocUrl = typeof doc.url === 'string' && doc.url.startsWith('http') ? doc.url : productUrl;
   return { price, originalPrice, inStock, verifiedUrl: rawDocUrl };
@@ -310,17 +389,25 @@ async function fetchPriceOyeLive(
   productUrl: string,
   signal: AbortSignal,
   variantSpecs?: { ramGb: number | null; storageGb: number | null }
-): Promise<ParsedLiveOffer | null> {
+): Promise<LiveFetchOutcome> {
   const res = await fetch(productUrl, {
     headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml' },
     redirect: 'follow',
     signal,
   });
+  if (res.status === 404 || res.status === 410) {
+    return { kind: 'purge', reason: 'http_404_410' };
+  }
   if (!res.ok) return null;
   const finalUrl = res.url || productUrl;
   if (!isAllowedStoreUrl('priceoye', finalUrl)) return null;
 
   const html = await res.text();
+  const pageStatus = inspectPriceOyePageStatus(html);
+  if (pageStatus.isDiscontinued) {
+    return { kind: 'purge', reason: 'discontinued' };
+  }
+
   const dataOffers = extractPriceOyeVariantsFromDataPrices(html);
   if (dataOffers.length >= 2) {
     const matched = matchPriceOyeVariantOffer(dataOffers, {
@@ -332,7 +419,7 @@ async function fetchPriceOyeLive(
       return {
         price: matched.price,
         originalPrice: matched.originalPrice,
-        inStock: matched.inStock,
+        inStock: matched.inStock && !pageStatus.isDiscontinued && !pageStatus.ldOutOfStock,
         verifiedUrl: productUrl,
       };
     }
@@ -345,7 +432,7 @@ async function fetchPriceOyeLive(
     return {
       price: single.price,
       originalPrice: single.originalPrice,
-      inStock: single.inStock,
+      inStock: single.inStock && pageStatus.inStock,
       verifiedUrl: finalUrl,
     };
   }
@@ -365,20 +452,18 @@ async function fetchPriceOyeLive(
   const parsedOld = oldM ? parsePkrPrice(oldM[1]) : null;
   const originalPrice = parsedOld && parsedOld > price ? parsedOld : null;
 
-  const avail = String(offerObj?.availability || '').toLowerCase();
-  const inStock =
-    !avail.includes('outofstock') &&
-    !/btn-add-to-cart[^>]*>[^<]*out\s*of\s*stock/i.test(html);
-
-  return { price, originalPrice, inStock, verifiedUrl: finalUrl };
+  return { price, originalPrice, inStock: pageStatus.inStock, verifiedUrl: finalUrl };
 }
 
-async function fetchShophiveLive(productUrl: string, signal: AbortSignal): Promise<ParsedLiveOffer | null> {
+async function fetchShophiveLive(productUrl: string, signal: AbortSignal): Promise<LiveFetchOutcome> {
   const res = await fetch(productUrl, {
     headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml' },
     redirect: 'follow',
     signal,
   });
+  if (res.status === 404 || res.status === 410) {
+    return { kind: 'purge', reason: 'http_404_410' };
+  }
   if (!res.ok) return null;
   const finalUrl = res.url || productUrl;
   if (!isAllowedStoreUrl('shophive', finalUrl)) return null;
@@ -400,9 +485,14 @@ async function fetchShophiveLive(productUrl: string, signal: AbortSignal): Promi
   const parsedOld = oldMatch ? parsePkrPrice(oldMatch[1]) : null;
   const originalPrice = parsedOld && parsedOld > price ? parsedOld : null;
 
+  const htmlNoScripts = html.replace(/<script\b[\s\S]*?<\/script>/gi, ' ');
+  const ldAvail = String(offerObj?.availability || '').toLowerCase();
   const inStock =
-    !String(offerObj?.availability || '').toLowerCase().includes('outofstock') &&
-    !/class=["'][^"']*stock\s+unavailable/i.test(html);
+    !ldAvail.includes('outofstock') &&
+    !ldAvail.includes('soldout') &&
+    !ldAvail.includes('discontinued') &&
+    !/class=["'][^"']*(?:stock\s+unavailable|out-of-stock)["']/i.test(htmlNoScripts) &&
+    !/id=["']product-addtocart-button["'][^>]*\bdisabled\b/i.test(htmlNoScripts);
 
   return { price, originalPrice, inStock, verifiedUrl: finalUrl };
 }
@@ -412,7 +502,7 @@ async function fetchStoreOfferLive(
   productUrl: string,
   signal: AbortSignal,
   variantSpecs?: { ramGb: number | null; storageGb: number | null }
-): Promise<ParsedLiveOffer | null> {
+): Promise<LiveFetchOutcome> {
   if (!isAllowedStoreUrl(storeSlug, productUrl)) return null;
   switch (storeSlug) {
     case 'al-fatah':
@@ -509,7 +599,7 @@ export class OnDemandRefreshService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
 
-    let liveResults: PromiseSettledResult<ParsedLiveOffer | null>[];
+    let liveResults: PromiseSettledResult<LiveFetchOutcome>[];
     try {
       liveResults = await Promise.allSettled(
         targets.map((offer) =>
@@ -534,6 +624,7 @@ export class OnDemandRefreshService {
       scraped_at: string;
     }> = [];
     let anyPriceChanged = false;
+    let purgedCount = 0;
     const nowIso = new Date().toISOString();
 
     for (let i = 0; i < targets.length; i++) {
@@ -541,7 +632,27 @@ export class OnDemandRefreshService {
       if (settled.status !== 'fulfilled' || !settled.value) continue;
 
       const target = targets[i];
-      const live = settled.value;
+      const liveVal = settled.value;
+      if ('kind' in liveVal && liveVal.kind === 'purge') {
+        const pRes = await purgeDiscontinuedOffer(this.db, {
+          priceId: target.id,
+          variantId: target.variant_id,
+          productId: rawProduct.id,
+          storeId: target.store_id,
+          reason: liveVal.reason,
+        });
+        if (pRes.purged) {
+          purgedCount++;
+          anyPriceChanged = true;
+          logger.info(
+            { slug, store: target.store_slug, reason: liveVal.reason, pRes },
+            'Purged discontinued/404 offer during on-demand refresh'
+          );
+        }
+        continue;
+      }
+
+      const live = liveVal as ParsedLiveOffer;
       if (!isPriceWithinOutlierBounds(live.price, target.price > 0 ? target.price : null)) {
         continue;
       }
@@ -621,9 +732,10 @@ export class OnDemandRefreshService {
 
     return {
       success: true,
-      refreshed: updatedOffers.length > 0,
-      skippedReason: updatedOffers.length === 0 ? 'no_live_updates' : undefined,
+      refreshed: updatedOffers.length > 0 || purgedCount > 0,
+      skippedReason: updatedOffers.length === 0 && purgedCount === 0 ? 'no_live_updates' : undefined,
       updatedCount: updatedOffers.length,
+      purgedCount,
       updatedOffers,
     };
   }
