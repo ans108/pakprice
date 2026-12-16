@@ -39,21 +39,33 @@ import {
   parseCliArgs,
   preloadStorePrices,
 } from '../utils/bulkRefreshHelpers';
+import { reconcileUnseenStoreRows } from '../utils/reconcileUnseenOffers';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 dotenv.config({ path: path.resolve(process.cwd(), 'apps/api/.env') });
 
 const API_BULK_STORES = ['al-fatah', 'telemart', 'naheed'] as const;
 
-async function sweepAlFatah(
+export interface ApiSweepResult {
+  fetchedItems: number;
+  pagesFetched: number;
+  completedFullSweep: boolean;
+  activeOrigin?: string;
+  liveByHandle?: Map<string, any>;
+  candidates: BulkRefreshCandidateUpdate[];
+}
+
+export async function sweepAlFatah(
   index: PreloadedStoreIndex,
   maxPages: number | null
-): Promise<{ fetchedItems: number; pagesFetched: number; candidates: BulkRefreshCandidateUpdate[] }> {
+): Promise<ApiSweepResult> {
   const shopifyParser = new TelemartScraper();
   const wooScraper = new AlFatahScraper();
   const candidates: BulkRefreshCandidateUpdate[] = [];
+  const liveByHandle = new Map<string, any>();
   let fetchedItems = 0;
   let pagesFetched = 0;
+  let completedFullSweep = false;
   let page = 1;
 
   console.log('[Bulk APIs] Starting Al-Fatah Shopify /products.json sweep...');
@@ -72,30 +84,44 @@ async function sweepAlFatah(
 
       pagesFetched++;
       const products = Array.isArray(res.data?.products) ? res.data.products : [];
-      if (products.length === 0) break;
+      if (products.length === 0) {
+        completedFullSweep = maxPages === null;
+        break;
+      }
       fetchedItems += products.length;
 
       for (const raw of products) {
+        if (raw?.published_at === null) continue;
         const extracted = shopifyParser.extractFromShopifyProduct(raw, 'https://alfatah.com.pk');
         if (!extracted || !extracted.price || extracted.price <= 0) continue;
 
-        const handle = typeof raw?.handle === 'string' ? raw.handle.toLowerCase().trim() : '';
-        const liveUrl = handle ? `https://alfatah.com.pk/products/${handle}` : extracted.sourceUrl;
+        const rawHandle = typeof raw?.handle === 'string' ? raw.handle.trim() : '';
+        let handle = rawHandle.toLowerCase();
+        try {
+          handle = decodeURIComponent(rawHandle).toLowerCase().trim();
+        } catch {
+          // keep lowercase
+        }
+        if (handle) liveByHandle.set(handle, raw);
+
+        const liveUrl = rawHandle ? `https://alfatah.com.pk/products/${rawHandle}` : extracted.sourceUrl;
         const urlKey = liveUrl ? `al-fatah:${normalizeCanonicalUrlKey(liveUrl)}` : '';
-        const alnum = handle.replace(/[^a-z0-9]/g, '');
 
         const origPrice = extracted.originalPrice ?? null;
         const discPct = origPrice && origPrice > extracted.price
           ? Math.round(((origPrice - extracted.price) / origPrice) * 100)
           : null;
 
-        const matchedRows =
-          (urlKey && index.rowsByCanonicalUrl.get(urlKey)) ||
-          (handle ? index.rowsByHandleOrSlug.get(`al-fatah:${handle}`) : undefined) ||
-          (alnum ? index.rowsByHandleOrSlug.get(`al-fatah:alnum:${alnum}`) : undefined) ||
-          [];
+        // Exact handle / canonical URL matches only (no unsafe alnum collisions)
+        const matchedMap = new Map<string, PreloadedPriceRow>();
+        for (const r of (urlKey ? index.rowsByCanonicalUrl.get(urlKey) : undefined) || []) {
+          matchedMap.set(r.id, r);
+        }
+        for (const r of (handle ? index.rowsByHandleOrSlug.get(`al-fatah:${handle}`) : undefined) || []) {
+          matchedMap.set(r.id, r);
+        }
 
-        for (const existing of matchedRows) {
+        for (const existing of matchedMap.values()) {
           candidates.push({
             existing,
             newPrice: extracted.price,
@@ -112,7 +138,10 @@ async function sweepAlFatah(
         console.log(`  [Al-Fatah] page=${page}, fetched=${fetchedItems}, matched=${candidates.length}`);
       }
 
-      if (products.length < 250) break;
+      if (products.length < 250) {
+        completedFullSweep = maxPages === null;
+        break;
+      }
       page++;
       await delay(1200);
     } catch (err: any) {
@@ -131,7 +160,10 @@ async function sweepAlFatah(
             const hdr = parseInt(String(wooRes.headers?.['x-wp-totalpages'] || '0'), 10);
             if (Number.isFinite(hdr) && hdr > totalPages) totalPages = hdr;
             const items = Array.isArray(wooRes.data) ? wooRes.data : [];
-            if (items.length === 0) break;
+            if (items.length === 0) {
+              completedFullSweep = maxPages === null;
+              break;
+            }
             fetchedItems += items.length;
             for (const item of items) {
               const ex = wooScraper.extractProductFromJson(item);
@@ -150,7 +182,10 @@ async function sweepAlFatah(
                 });
               }
             }
-            if (items.length < 100) break;
+            if (items.length < 100) {
+              completedFullSweep = maxPages === null && wooPage >= totalPages;
+              break;
+            }
             wooPage++;
             await delay(250);
           } catch {
@@ -165,19 +200,28 @@ async function sweepAlFatah(
   }
 
   console.log(
-    `[Bulk APIs] Al-Fatah finished: pages=${pagesFetched}, liveItems=${fetchedItems}, matchedRows=${candidates.length}`
+    `[Bulk APIs] Al-Fatah finished: pages=${pagesFetched}, liveItems=${fetchedItems}, matchedRows=${candidates.length}, full=${completedFullSweep}`
   );
-  return { fetchedItems, pagesFetched, candidates };
+  return {
+    fetchedItems,
+    pagesFetched,
+    completedFullSweep,
+    activeOrigin: 'https://alfatah.com.pk',
+    liveByHandle,
+    candidates,
+  };
 }
 
-async function sweepTelemart(
+export async function sweepTelemart(
   index: PreloadedStoreIndex,
   maxPages: number | null
-): Promise<{ fetchedItems: number; pagesFetched: number; candidates: BulkRefreshCandidateUpdate[] }> {
+): Promise<ApiSweepResult> {
   const scraper = new TelemartScraper();
   const candidates: BulkRefreshCandidateUpdate[] = [];
+  const liveByHandle = new Map<string, any>();
   let fetchedItems = 0;
   let pagesFetched = 0;
+  let completedFullSweep = false;
   let page = 1;
   let activeOrigin = 'https://www.telemart.pk';
 
@@ -204,10 +248,14 @@ async function sweepTelemart(
       }
 
       const rawProducts = Array.isArray(res.data?.products) ? res.data.products : [];
-      if (rawProducts.length === 0) break;
+      if (rawProducts.length === 0) {
+        completedFullSweep = maxPages === null;
+        break;
+      }
       fetchedItems += rawProducts.length;
 
       for (const raw of rawProducts) {
+        if (raw?.published_at === null) continue;
         const rawHandle = typeof raw?.handle === 'string' ? raw.handle.trim() : '';
         if (!rawHandle) continue;
 
@@ -217,6 +265,7 @@ async function sweepTelemart(
         } catch {
           // Keep lowercase raw handle
         }
+        liveByHandle.set(decodedHandle, raw);
 
         const matchedRows = index.rowsByHandleOrSlug.get(`telemart:${decodedHandle}`) || [];
         if (matchedRows.length === 0) continue;
@@ -271,7 +320,10 @@ async function sweepTelemart(
         console.log(`  [Telemart] page=${page}, fetched=${fetchedItems}, matched=${candidates.length}`);
       }
 
-      if (rawProducts.length < 250) break;
+      if (rawProducts.length < 250) {
+        completedFullSweep = maxPages === null;
+        break;
+      }
       page++;
       await delay(1500);
     } catch (err: any) {
@@ -281,15 +333,22 @@ async function sweepTelemart(
   }
 
   console.log(
-    `[Bulk APIs] Telemart finished: pages=${pagesFetched}, liveItems=${fetchedItems}, matchedRows=${candidates.length}`
+    `[Bulk APIs] Telemart finished: pages=${pagesFetched}, liveItems=${fetchedItems}, matchedRows=${candidates.length}, full=${completedFullSweep}`
   );
-  return { fetchedItems, pagesFetched, candidates };
+  return {
+    fetchedItems,
+    pagesFetched,
+    completedFullSweep,
+    activeOrigin,
+    liveByHandle,
+    candidates,
+  };
 }
 
-async function sweepNaheed(
+export async function sweepNaheed(
   index: PreloadedStoreIndex,
   maxPages: number | null
-): Promise<{ fetchedItems: number; pagesFetched: number; candidates: BulkRefreshCandidateUpdate[] }> {
+): Promise<ApiSweepResult> {
   const scraper = new NaheedScraper();
   const { node, apiKey, collection } = scraper.getTypesenseConfig();
   const baseFilter = 'product_status:=1 && price:>0';
@@ -396,11 +455,13 @@ async function sweepNaheed(
     [200001, 5000000],
   ];
 
+  let bucketWarnings = 0;
   for (const [lo, hi] of buckets) {
     if (reachedMaxBudget) break;
     try {
       await splitBucket(lo, hi, 0);
     } catch (err: any) {
+      bucketWarnings++;
       console.warn(`[Bulk APIs] Naheed bucket [${lo}, ${hi}] warning: ${err?.message || err}`);
     }
   }
@@ -431,14 +492,20 @@ async function sweepNaheed(
     }
   }
 
+  const completedFullSweep = maxPages === null && !reachedMaxBudget && bucketWarnings === 0 && seenDocs.size > 0;
   console.log(
-    `[Bulk APIs] Naheed finished: docPages=${docPagesFetched}, uniqueDocs=${seenDocs.size}, matchedRows=${candidates.length}`
+    `[Bulk APIs] Naheed finished: docPages=${docPagesFetched}, uniqueDocs=${seenDocs.size}, matchedRows=${candidates.length}, full=${completedFullSweep}`
   );
-  return { fetchedItems: seenDocs.size, pagesFetched: docPagesFetched, candidates };
+  return { fetchedItems: seenDocs.size, pagesFetched: docPagesFetched, completedFullSweep, candidates };
 }
 
 export async function runBulkApiRefresh(): Promise<void> {
   const { stores: cliStores, maxPages } = parseCliArgs(process.argv.slice(2));
+  const reconcileArg = process.argv.find((a) => a.startsWith('--reconcile-limit='));
+  const reconcileLimit = reconcileArg
+    ? parseInt(reconcileArg.slice('--reconcile-limit='.length), 10)
+    : 350;
+
   const selectedStores = (cliStores || [...API_BULK_STORES]).filter((s): s is (typeof API_BULK_STORES)[number] =>
     (API_BULK_STORES as readonly string[]).includes(s)
   );
@@ -450,31 +517,74 @@ export async function runBulkApiRefresh(): Promise<void> {
 
   const supabase = createBulkSupabaseClient();
   console.log(
-    `=== Increment 10A Daily Bulk-API Sweep | stores=[${selectedStores.join(',')}] | maxPages=${maxPages ?? 'ALL'} ===`
+    `=== Increment 10C.1 Daily Bulk-API Sweep | stores=[${selectedStores.join(',')}] | maxPages=${maxPages ?? 'ALL'} | reconcileLimit=${reconcileLimit === 0 ? 'ALL' : reconcileLimit} ===`
   );
 
   const index = await preloadStorePrices(supabase, selectedStores);
   console.log(`[Bulk APIs] Preloaded ${index.totalRowsLoaded.toLocaleString()} DB price rows into memory Maps.`);
 
   const allCandidates: BulkRefreshCandidateUpdate[] = [];
-  const storeSummaries: Record<string, { fetchedItems: number; pagesFetched: number; matchedRows: number }> = {};
+  const storeSummaries: Record<string, any> = {};
+  const sweepResults = new Map<string, ApiSweepResult>();
 
   if (selectedStores.includes('al-fatah')) {
     const r = await sweepAlFatah(index, maxPages);
+    sweepResults.set('al-fatah', r);
     storeSummaries['al-fatah'] = { fetchedItems: r.fetchedItems, pagesFetched: r.pagesFetched, matchedRows: r.candidates.length };
     allCandidates.push(...r.candidates);
   }
 
   if (selectedStores.includes('telemart')) {
     const r = await sweepTelemart(index, maxPages);
+    sweepResults.set('telemart', r);
     storeSummaries['telemart'] = { fetchedItems: r.fetchedItems, pagesFetched: r.pagesFetched, matchedRows: r.candidates.length };
     allCandidates.push(...r.candidates);
   }
 
   if (selectedStores.includes('naheed')) {
     const r = await sweepNaheed(index, maxPages);
+    sweepResults.set('naheed', r);
     storeSummaries['naheed'] = { fetchedItems: r.fetchedItems, pagesFetched: r.pagesFetched, matchedRows: r.candidates.length };
     allCandidates.push(...r.candidates);
+  }
+
+  // Missing-From-Full-Sweep 404 Reconciliation: verify unseen DB offers when a full sweep completes cleanly
+  const reconcileSummaries: Record<string, any> = {};
+  if (maxPages === null && !process.argv.includes('--skip-reconcile')) {
+    const matchedIds = new Set(allCandidates.map((c) => c.existing.id));
+    const minSanityItems: Record<string, number> = {
+      'al-fatah': 400,
+      telemart: 3000,
+      naheed: 10000,
+    };
+
+    for (const storeSlug of selectedStores) {
+      const sr = sweepResults.get(storeSlug);
+      if (!sr || !sr.completedFullSweep || sr.fetchedItems < (minSanityItems[storeSlug] ?? 100)) {
+        continue;
+      }
+
+      const unseenRows = Array.from(index.rowsById.values()).filter(
+        (r) => r.store_slug === storeSlug && !matchedIds.has(r.id)
+      );
+      if (unseenRows.length === 0) continue;
+
+      console.log(
+        `[Bulk APIs] Running missing-from-sweep 404 reconciliation for ${storeSlug}: ${unseenRows.length} unseen offer(s)...`
+      );
+      const rec = await reconcileUnseenStoreRows({
+        supabase,
+        rows: unseenRows,
+        liveShopifyByHandle: sr.liveByHandle,
+        activeOrigin: sr.activeOrigin,
+        concurrency: storeSlug === 'naheed' ? 6 : storeSlug === 'al-fatah' ? 2 : 1,
+        delayMs: storeSlug === 'naheed' ? 80 : storeSlug === 'al-fatah' ? 750 : 1250,
+        maxToCheck: reconcileLimit > 0 ? reconcileLimit : null,
+        logPrefix: `Bulk Reconcile ${storeSlug}`,
+      });
+      reconcileSummaries[storeSlug] = rec.stats;
+      allCandidates.push(...rec.repairCandidates);
+    }
   }
 
   const dbStats = await flushBulkUpdates(supabase, allCandidates, 'Bulk APIs', 300);
@@ -484,6 +594,7 @@ export async function runBulkApiRefresh(): Promise<void> {
     '[Bulk APIs Final Summary]',
     JSON.stringify({
       stores: storeSummaries,
+      reconciliation: reconcileSummaries,
       ...dbStats,
       databaseMb: storageStats?.databaseMb ?? null,
     })

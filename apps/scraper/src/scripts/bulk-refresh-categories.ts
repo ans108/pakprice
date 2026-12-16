@@ -82,7 +82,8 @@ interface ParsedCategoryCard {
   url: string;
   price: number;
   originalPrice: number | null;
-  inStock: boolean;
+  explicitOos: boolean;
+  hasExplicitInStock: boolean;
   isDiscontinued?: boolean;
 }
 
@@ -114,14 +115,19 @@ function parsePriceOyeCategoryCards(html: string): ParsedCategoryCard[] {
     const oldParsed = parsePrice(oldText);
     const originalPrice = oldParsed && oldParsed > price ? oldParsed : null;
 
-    const inStock =
-      !isDiscontinued &&
-      !$(el).hasClass('out-of-stock') &&
-      !$(el).hasClass('sold-out') &&
-      $(el).find('.out-of-stock, .sold-out, .sold-out-tag').length === 0 &&
-      !/\b(?:out\s*of\s*stock|sold\s*out|discontinued|coming\s*soon)\b/i.test(cardText);
+    const explicitOos =
+      isDiscontinued ||
+      $(el).hasClass('out-of-stock') ||
+      $(el).hasClass('sold-out') ||
+      $(el).find('.out-of-stock, .sold-out, .sold-out-tag').length > 0 ||
+      /\b(?:out\s*of\s*stock|sold\s*out|discontinued|coming\s*soon)\b/i.test(cardText);
 
-    cards.push({ url: fullUrl, price, originalPrice, inStock, isDiscontinued });
+    const hasExplicitInStock =
+      !explicitOos &&
+      ($(el).find('.in-stock, .stock.available, .add-to-cart:not([disabled]), .btn-add-to-cart:not([disabled])').length > 0 ||
+        /\b(?:in\s*stock|add\s*to\s*cart)\b/i.test(cardText));
+
+    cards.push({ url: fullUrl, price, originalPrice, explicitOos, hasExplicitInStock, isDiscontinued });
   });
 
   return cards;
@@ -176,11 +182,16 @@ function parseShophiveCategoryCards(html: string): ParsedCategoryCard[] {
     }
 
     const cardText = $(el).text();
-    const inStock =
-      $(el).find('.stock.unavailable, .out-of-stock, .sold-out').length === 0 &&
-      !/\b(?:out\s*of\s*stock|sold\s*out)\b/i.test(cardText);
+    const explicitOos =
+      $(el).find('.stock.unavailable, .out-of-stock, .sold-out').length > 0 ||
+      /\b(?:out\s*of\s*stock|sold\s*out)\b/i.test(cardText);
 
-    cards.push({ url: fullUrl, price, originalPrice, inStock });
+    const hasExplicitInStock =
+      !explicitOos &&
+      ($(el).find('.stock.available, button.tocart:not([disabled]), .action.tocart:not([disabled])').length > 0 ||
+        /\b(?:in\s*stock|add\s*to\s*cart)\b/i.test(cardText));
+
+    cards.push({ url: fullUrl, price, originalPrice, explicitOos, hasExplicitInStock });
   });
 
   return cards;
@@ -385,6 +396,12 @@ async function sweepStoreCategories(params: {
                 discontinuedRows.push(existing);
                 continue;
               }
+              // Never blindly flip an OOS offer back to true from a category card lacking explicit purchasable stock proof
+              const resolvedInStock = card.explicitOos
+                ? false
+                : card.hasExplicitInStock
+                  ? true
+                  : existing.in_stock;
               candidates.push({
                 existing,
                 newPrice: card.price,
@@ -393,7 +410,7 @@ async function sweepStoreCategories(params: {
                   card.originalPrice && card.originalPrice > card.price
                     ? Math.round(((card.originalPrice - card.price) / card.originalPrice) * 100)
                     : null,
-                newInStock: card.inStock,
+                newInStock: resolvedInStock,
                 verifiedUrl: card.url,
               });
             }

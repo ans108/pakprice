@@ -94,6 +94,7 @@ export interface PriceOyePageStatus {
   allSizesSoldOut: boolean;
   hasExplicitOosButton: boolean;
   hasActiveBuyButton: boolean;
+  hasOrderFormInStock: boolean;
   dataPriceInStock: boolean | null;
   fbAvailability: string | null;
 }
@@ -218,6 +219,16 @@ function extractChipSoldOutFlags(htmlNoScripts: string): {
       for (const li of items) colorLis.push(li);
     }
   }
+  if (colorLis.length === 0) {
+    // Support `.color-swatch` items and standalone color selector chips
+    const swatchMatches =
+      htmlNoScripts.match(
+        /<(?:li|div|a|button)\b[^>]*class=["'][^"']*\bcolor-swatch\b[^"']*["'][^>]*>[\s\S]*?<\/(?:li|div|a|button)>/gi
+      ) ||
+      htmlNoScripts.match(/<a\b[^>]*class=["'][^"']*\bMYcolors\b[^"']*["'][^>]*>[\s\S]*?<\/a>/gi) ||
+      [];
+    for (const sw of swatchMatches) colorLis.push(sw);
+  }
   const allColorsSoldOut = colorLis.length > 0 && colorLis.every((li) => soldRe.test(li));
 
   return { allColorsSoldOut, allSizesSoldOut };
@@ -298,7 +309,7 @@ export function inspectPriceOyePageStatus(html: string): PriceOyePageStatus {
   let hasActiveBuyButton = false;
 
   for (const tag of btnTags) {
-    const isAddCartBtn = /\b(?:btn-add-to-cart|add-cart-btn|buy-now)\b/i.test(tag);
+    const isAddCartBtn = /\b(?:btn-add-to-cart|add-to-cart|add-cart-btn|buy-now)\b/i.test(tag);
     const plain = tag.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
     const isDisabled = /\bdisabled\b/i.test(tag);
 
@@ -319,15 +330,22 @@ export function inspectPriceOyePageStatus(html: string): PriceOyePageStatus {
     }
   }
 
-  // PriceOye Nuxt SSR renders `#order-form` with `product_avail_index="1"` (button hydrated client-side)
-  const hasOrderFormInStock = /id=["']order-form["']/i.test(htmlNoScripts) && orderAvailIndex === '1';
+  // PriceOye Nuxt SSR renders `#order-desktop-button` wrapping `#order-form` + `<!---->` hydration slot when active (`product_avail_index="1"`).
+  // If Compare is shown without an enabled Add to Cart button AND without Nuxt's unhydrated SSR `<!---->` slot (or if any chip rules fail), treat as not purchasable.
+  const hasCompareBtn = /id=["']compare-desktop-btn["']|>\s*compare\s*<\//i.test(htmlNoScripts);
+  const hasOrderFormSsrSlot =
+    /id=["']order-desktop-button["'][\s\S]*?<\/form>\s*(?:<!--\[?-->|<!---->)/i.test(htmlNoScripts) ||
+    (/id=["']order-form["']/i.test(htmlNoScripts) && !hasCompareBtn && !/id=["']order-desktop-button["']/i.test(htmlNoScripts));
+  const hasOrderFormInStock = orderAvailIndex === '1' && hasOrderFormSsrSlot;
 
   const isPriceOyeStructuredPdp =
     pd !== null ||
-    /id=["'](?:order-form|order-desktop-button|compare-desktop-btn)["']|class=["'][^"']*po-variant-card/i.test(
+    /id=["'](?:order-form|order-desktop-button|compare-desktop-btn)["']|class=["'][^"']*(?:po-variant-card|color-swatch)/i.test(
       htmlNoScripts
     );
 
+  // Ironclad DOM Purchasability Rule (overrides lying JSON-LD / window.product_data):
+  // All-sold-out color/size chips or missing Add-to-Cart/SSR-order-form ALWAYS marks inStock = false.
   let inStock = true;
   if (
     isDiscontinued ||
@@ -342,7 +360,7 @@ export function inspectPriceOyePageStatus(html: string): PriceOyePageStatus {
     dataPriceInStock === false
   ) {
     inStock = false;
-  } else if (isPriceOyeStructuredPdp && !hasActiveBuyButton && !hasOrderFormInStock && dataPriceInStock !== true) {
+  } else if (isPriceOyeStructuredPdp && !hasActiveBuyButton && !hasOrderFormInStock) {
     inStock = false;
   }
 
@@ -356,6 +374,7 @@ export function inspectPriceOyePageStatus(html: string): PriceOyePageStatus {
     allSizesSoldOut,
     hasExplicitOosButton,
     hasActiveBuyButton,
+    hasOrderFormInStock,
     dataPriceInStock,
     fbAvailability,
   };
@@ -430,10 +449,16 @@ export function extractPriceOyeVariantsFromDataPrices(html: string): PriceOyeVar
         const originalPrice = retail && retail > price ? retail : null;
 
         const cleanSizeSlug = slugifyStorageKey(String(entry?.product_size || sizeKey));
-        const chipSoldOut =
+        const pageLevelOos =
           pageStatus.isDiscontinued ||
+          pageStatus.ldDiscontinued ||
+          pageStatus.ldOutOfStock ||
+          pageStatus.hasExplicitOosButton ||
           pageStatus.allColorsSoldOut ||
           pageStatus.allSizesSoldOut ||
+          (!pageStatus.hasActiveBuyButton && !pageStatus.hasOrderFormInStock);
+        const chipSoldOut =
+          pageLevelOos ||
           (cleanSizeSlug ? soldSizeSet.has(cleanSizeSlug) && !isDataPriceEntryInStock(entry) : false);
         const inStock = !chipSoldOut && isDataPriceEntryInStock(entry);
 

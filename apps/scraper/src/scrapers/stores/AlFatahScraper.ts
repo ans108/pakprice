@@ -410,17 +410,26 @@ export class AlFatahScraper extends BaseScraper {
     const rawImg = jsonLdProduct?.image || $('meta[property="og:image"]').attr('content') || $('.woocommerce-product-gallery img').first().attr('src');
     const imageUrl = normalizeImageUrl(Array.isArray(rawImg) ? rawImg[0] : rawImg);
 
-    // Stock
+    // Stock (supports both WooCommerce and migrated Shopify Dawn DOM)
     let inStock = true;
+    const htmlNoScripts = html.replace(/<script\b[\s\S]*?<\/script>/gi, ' ');
     const availLower = String(offerObj?.availability || '').toLowerCase();
-    const hasOosDom = $('.stock.out-of-stock, p.out-of-stock, .outofstock').length > 0;
-    const addCartBtn = $('button[name="add-to-cart"], .single_add_to_cart_button').first();
-    const disabledCartBtn = addCartBtn.length > 0 && addCartBtn.is('[disabled], .disabled');
+    const hasOosDom = $('.stock.out-of-stock, p.out-of-stock, .outofstock, .sold-out, .badge--sold-out').length > 0;
+    const addCartBtn = $(
+      'button[name="add-to-cart"], .single_add_to_cart_button, button[name="add"], form[action*="/cart/add"] button[type="submit"], .product-form__submit'
+    ).first();
+    const cartBtnText = addCartBtn.text().toLowerCase();
+    const disabledCartBtn =
+      addCartBtn.length > 0 &&
+      (addCartBtn.is('[disabled], .disabled') || /\b(?:sold\s*out|out\s*of\s*stock|unavailable|notify)\b/i.test(cartBtnText));
+    const hasMainOosText = /\b(?:sold\s*out|out\s*of\s*stock)\b/i.test(
+      htmlNoScripts.match(/<(?:main|div[^>]*id=["']product-[^"']*["'])[\s\S]*?<\/(?:main|div)>/i)?.[0] || ''
+    );
     if (availLower) {
-      inStock = availLower.includes('instock') && !hasOosDom && !disabledCartBtn;
-    } else if (hasOosDom || disabledCartBtn) {
+      inStock = availLower.includes('instock') && !hasOosDom && !disabledCartBtn && !hasMainOosText;
+    } else if (hasOosDom || disabledCartBtn || hasMainOosText) {
       inStock = false;
-    } else if ($('form.cart').length > 0 && addCartBtn.length === 0) {
+    } else if ($('form.cart, form[action*="/cart/add"]').length > 0 && addCartBtn.length === 0) {
       inStock = false;
     }
 

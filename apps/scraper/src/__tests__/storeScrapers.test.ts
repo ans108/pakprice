@@ -18,6 +18,8 @@ import { CarrefourScraper } from '../scrapers/stores/CarrefourScraper';
 import { NaheedScraper } from '../scrapers/stores/NaheedScraper';
 import { AlFatahScraper } from '../scrapers/stores/AlFatahScraper';
 import { ScraperRegistry } from '../scrapers/ScraperRegistry';
+import { isSoft404Html } from '@pakprice/shared';
+import { validateStoreRedirect } from '../validation/RedirectValidator';
 
 let passed = 0;
 let failed = 0;
@@ -941,6 +943,86 @@ section('Increment 10C — PriceOye DISCONTINUED, All-Sold-Out & Shopify availab
   </body></html>`;
   const tmHtmlRes = telemartScraper.extractFromHtml(telemartOosHtml, 'https://www.telemart.pk/products/soundpeats-q3-pro-anc-wireless-earbuds');
   assert(tmHtmlRes !== null && tmHtmlRes.inStock === false, 'Telemart HTML with disabled Sold Out button returns inStock=false', tmHtmlRes?.inStock);
+}
+
+{
+  // Increment 10C.1 — Exact QCY T13 Pro Anc pattern:
+  // JSON / JSON-LD / avail_index LIE saying "In Stock" / "1", while only color chip has sold-out-tag & Compare-only CTA (NO Add to Cart).
+  const qcyT13ProLyingJsonHtml = `<html><head>
+    <script type="application/ld+json">
+      {"@type":"Product","name":"QCY T13 Pro Anc Wireless Earbuds","productID":16514,"brand":"QCY","offers":{"@type":"Offer","price":"3995.00","availability":"http://schema.org/InStock"}}
+    </script>
+  </head><body>
+    <div id="product-summary">
+      <h3>QCY T13 Pro Anc Wireless Earbuds</h3>
+      <span class="summary-price price-size-lg">Rs 3,995</span>
+      <div class="po-variant-card">
+        <div class="product-variant">
+          <ul class="colors">
+            <li class="active"><a class="MYcolors"><div class="color-swatch black active"><span class="sold-out-tag active"></span>Black</div></a></li>
+          </ul>
+        </div>
+      </div>
+      <div id="order-desktop-button" class="action-btn">
+        <form id="order-form"><input type="hidden" name="product_avail_index" value="1"><input type="hidden" name="stockQty" value="10"></form>
+      </div>
+      <div id="compare-desktop-btn" class="action-btn"><a class="btn btn-primary">Compare</a></div>
+    </div>
+    <script>
+      window.product_data = {"product_status":"launched","product_availability":"In Stock","product_availability_index":"1","fb_metadata":{"availability":"in stock"},"product_config":{"dataPrices":{"black":[[{"product_id":16514,"product_price":"3,995","product_availability":"In Stock","product_availability_index":"1","store_id":9999,"stock_qty":5}]]}}};
+    </script>
+  </body></html>`;
+  const qcyRes = priceoyeScraper.extractProductFromHtml(
+    qcyT13ProLyingJsonHtml,
+    'https://priceoye.pk/wireless-earbuds/qcy/qcy-t13-pro-anc-wireless-earbuds'
+  );
+  assert(qcyRes !== null && qcyRes.inStock === false, 'PriceOye QCY T13 Pro ANC pattern (all color chips Sold Out + Compare only, JSON lies In Stock) returns inStock=false', qcyRes?.inStock);
+
+  // Hydrated Compare-only PDP even without color chips must return inStock=false when Add to Cart is missing and SSR <!----> slot is absent
+  const compareOnlyNoChipsHtml = `<html><body>
+    <h3 class="product-title">Compare Only Earbuds</h3>
+    <span class="summary-price price-size-lg">Rs 4,500</span>
+    <div id="order-desktop-button" class="action-btn">
+      <form id="order-form"><input type="hidden" name="product_avail_index" value="1"></form>
+    </div>
+    <div id="compare-desktop-btn" class="action-btn"><a class="btn btn-primary">Compare</a></div>
+    <script>
+      window.product_data = {"product_status":"launched","product_config":{"dataPrices":{"default":[[{"product_id":8888,"product_price":"4,500","product_availability":"In Stock","product_availability_index":"1","store_id":9999}]]}}};
+    </script>
+  </body></html>`;
+  const cmpOnlyRes = priceoyeScraper.extractProductFromHtml(
+    compareOnlyNoChipsHtml,
+    'https://priceoye.pk/wireless-earbuds/test/compare-only'
+  );
+  assert(cmpOnlyRes !== null && cmpOnlyRes.inStock === false, 'PriceOye hydrated Compare-only PDP without Add to Cart button marks inStock=false', cmpOnlyRes?.inStock);
+
+  // Soft-404 detection across Shopify (TeleX), WooCommerce, and Magento
+  assert(
+    isSoft404Html('<html><head><title>404 Not Found | TeleX</title></head><body><h1>Oops! Page Not Found.</h1><p>The page you requested does not exist.</p></body></html>', 'https://www.telex.pk/products/qcy-t13-anc-true-bluetooth-wireless-earbuds') === true,
+    'isSoft404Html detects Shopify TeleX 404 page accurately'
+  );
+  assert(
+    isSoft404Html('<html><head><title>Samsung Galaxy A07 - Naheed</title></head><body><h1>Samsung Galaxy A07</h1></body></html>', 'https://www.naheed.pk/samsung-galaxy-a07') === false,
+    'isSoft404Html does not false-positive on valid product page'
+  );
+
+  // Al-Fatah redirect validation: /collections/ rejected, /products/<handle> accepted
+  assert(
+    validateStoreRedirect({
+      storeSlug: 'al-fatah',
+      originalUrl: 'https://www.alfatah.com.pk/product/haier-dishwasher/',
+      finalUrl: 'https://alfatah.com.pk/collections/dishwashers',
+    }).isValid === false,
+    'RedirectValidator rejects Al-Fatah legacy redirect to /collections/ listing'
+  );
+  assert(
+    validateStoreRedirect({
+      storeSlug: 'al-fatah',
+      originalUrl: 'https://www.alfatah.com.pk/product/canon-35g/',
+      finalUrl: 'https://alfatah.com.pk/products/canon-35-gallons-electric-and-gas-geyser',
+    }).isValid === true,
+    'RedirectValidator accepts Al-Fatah legacy redirect to Shopify /products/ PDP'
+  );
 }
 
 // Summary

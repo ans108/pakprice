@@ -27,19 +27,30 @@ export function validateStoreRedirect(input: RedirectValidationInput): RedirectV
     const originalParsed = new URL(originalUrl);
     const finalParsed = new URL(finalUrl);
 
-    // Fast path: No redirect occurred (exact URL match, ignoring trailing slashes/hashes)
+    const origHost = originalParsed.hostname.replace(/^www\./i, '').toLowerCase();
+    const finalHost = finalParsed.hostname.replace(/^www\./i, '').toLowerCase();
+    const canonHost = (h: string) => (h === 'telex.pk' ? 'telemart.pk' : h);
+
+    // Fast path: No redirect occurred (exact canonical host+path match, ignoring www/trailing slashes)
     if (
-      originalParsed.hostname === finalParsed.hostname &&
-      originalParsed.pathname.replace(/\/+$/, '') === finalParsed.pathname.replace(/\/+$/, '')
+      canonHost(origHost) === canonHost(finalHost) &&
+      originalParsed.pathname.replace(/\/+$/, '').toLowerCase() === finalParsed.pathname.replace(/\/+$/, '').toLowerCase()
     ) {
       return { isValid: true };
     }
 
     const finalPath = finalParsed.pathname.toLowerCase();
 
-    // Reject generic home/category/search landings across all stores
-    if (finalPath === '/' || finalPath === '' || finalPath === '/search' || finalPath.startsWith('/search/')) {
-      return { isValid: false, reason: 'Redirected to homepage or search page' };
+    // Reject generic home/category/search/404 landings across all stores
+    if (
+      finalPath === '/' ||
+      finalPath === '' ||
+      finalPath === '/404' ||
+      finalPath === '/404.html' ||
+      finalPath === '/search' ||
+      finalPath.startsWith('/search/')
+    ) {
+      return { isValid: false, reason: 'Redirected to homepage, 404, or search page' };
     }
 
     switch (storeSlug) {
@@ -105,6 +116,41 @@ export function validateStoreRedirect(input: RedirectValidationInput): RedirectV
             isValid: false,
             reason: `Mega.pk product ID changed during redirect: expected ${origId}, got ${finalId}`,
           };
+        }
+        return { isValid: true };
+      }
+
+      case 'al-fatah': {
+        // Al-Fatah (Shopify + legacy Woo): Reject collection, category, cart, or checkout redirects
+        if (
+          (finalPath.startsWith('/collections/') && !finalPath.includes('/products/')) ||
+          finalPath.startsWith('/product-category/') ||
+          finalPath === '/shop' ||
+          finalPath.startsWith('/shop/') ||
+          finalPath.startsWith('/cart') ||
+          finalPath.startsWith('/checkout')
+        ) {
+          return { isValid: false, reason: 'Al-Fatah redirected to collection/category listing' };
+        }
+        if (!finalPath.includes('/products/') && !finalPath.includes('/product/')) {
+          return { isValid: false, reason: 'Al-Fatah redirected outside /products/ or /product/ namespace' };
+        }
+        if (knownIdentifier && scrapedIdentifier && knownIdentifier !== scrapedIdentifier) {
+          return {
+            isValid: false,
+            reason: `Al-Fatah product identity mismatch: known ${knownIdentifier} vs scraped ${scrapedIdentifier}`,
+          };
+        }
+        return { isValid: true };
+      }
+
+      case 'naheed': {
+        if (
+          finalPath.startsWith('/catalogsearch/') ||
+          finalPath.startsWith('/checkout/') ||
+          finalPath.startsWith('/customer/')
+        ) {
+          return { isValid: false, reason: 'Naheed redirected to search/checkout/customer page' };
         }
         return { isValid: true };
       }

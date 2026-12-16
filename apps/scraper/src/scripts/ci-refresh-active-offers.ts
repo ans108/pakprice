@@ -27,6 +27,7 @@ import { validateStoreRedirect } from '../validation/RedirectValidator';
 import { scraperConfig } from '../config/scraperConfig';
 import { delay } from '../utils/scraperUtils';
 import { fetchWithBackoff, measureDbStorage } from './crawl-checkpoint';
+import { isSoft404Html } from '@pakprice/shared';
 import {
   BULK_HISTORY_STORAGE_ABORT_MB,
   extractAlFatahSlug,
@@ -79,12 +80,8 @@ async function fetchShopifyViaSuggest(
     });
     const products: any[] = res.data?.resources?.results?.products || [];
     const targetLow = handle.toLowerCase();
-    const targetAlnum = targetLow.replace(/[^a-z0-9]/g, '');
 
-    const match = products.find((p) => {
-      const ph = String(p?.handle || '').toLowerCase();
-      return ph === targetLow || (targetAlnum.length >= 6 && ph.replace(/[^a-z0-9]/g, '') === targetAlnum);
-    });
+    const match = products.find((p) => String(p?.handle || '').toLowerCase() === targetLow);
     if (!match) return null;
 
     let activeOrigin = origin;
@@ -583,91 +580,111 @@ export async function runCiRefresh(): Promise<void> {
             summary.telemartBulkMatched++;
           }
         }
-      } else {
-        if (row.store_slug === 'al-fatah') {
-          const slug = extractAlFatahSlug(row.product_url);
-          const matchObj = slug ? alFatahBulkMap.get(slug) : null;
-          if (matchObj) {
-            if (matchObj.kind === 'shopify') {
-              scraped = telemartScraper.extractFromShopifyProduct(matchObj.raw, 'https://alfatah.com.pk');
-              if (scraped) {
-                scraped.storeSlug = 'al-fatah';
-                finalUrl = scraped.sourceUrl || row.product_url;
-                summary.alFatahBulkMatched++;
-              }
-            } else {
-              scraped = alFatahScraper.extractProductFromJson(matchObj, 'home-appliances');
-              if (scraped) {
-                finalUrl = scraped.sourceUrl || row.product_url;
-                summary.alFatahBulkMatched++;
-              }
+      } else if (row.store_slug === 'al-fatah') {
+        const slug = extractAlFatahSlug(row.product_url);
+        const matchObj = slug ? alFatahBulkMap.get(slug) : null;
+        if (matchObj) {
+          if (matchObj.kind === 'shopify') {
+            scraped = telemartScraper.extractFromShopifyProduct(matchObj.raw, 'https://alfatah.com.pk');
+            if (scraped) {
+              scraped.storeSlug = 'al-fatah';
+              finalUrl = scraped.sourceUrl || row.product_url;
+              summary.alFatahBulkMatched++;
             }
-          }
-        } else if (row.store_slug === 'naheed') {
-          const uk = extractNaheedUrlKey(row.product_url);
-          const doc = uk ? naheedBulkMap.get(uk) : null;
-          if (doc) {
-            scraped = naheedScraper.extractProductFromTypesenseDoc(doc);
+          } else {
+            scraped = alFatahScraper.extractProductFromJson(matchObj, 'home-appliances');
             if (scraped) {
               finalUrl = scraped.sourceUrl || row.product_url;
-              summary.naheedBulkMatched++;
+              summary.alFatahBulkMatched++;
             }
           }
         }
-
-        if (!scraped) {
-          await delay(400 + Math.floor(Math.random() * 250));
-          let res: any;
-          try {
-            res = await fetchWithBackoff<string>(row.product_url, {
-              headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'text/html,application/xhtml+xml' },
-              timeout: 15000,
-              maxRetries: 2,
-            });
-          } catch (fetchErr: any) {
-            const httpStatus = fetchErr?.response?.status;
-            if (httpStatus === 404 || httpStatus === 410) {
-              const pRes = await purgeDiscontinuedOffer(supabase, {
-                priceId: row.id,
-                variantId: row.variant_id,
-                productId: row.product_id,
-                storeId: row.store_id,
-                reason: 'http_404_410',
-              });
-              if (pRes.purged) summary.discontinuedPurged++;
-              return;
-            }
-            throw fetchErr;
+      } else if (row.store_slug === 'naheed') {
+        const uk = extractNaheedUrlKey(row.product_url);
+        const doc = uk ? naheedBulkMap.get(uk) : null;
+        if (doc) {
+          scraped = naheedScraper.extractProductFromTypesenseDoc(doc);
+          if (scraped) {
+            finalUrl = scraped.sourceUrl || row.product_url;
+            summary.naheedBulkMatched++;
           }
-          finalUrl = res.request?.res?.responseUrl || row.product_url;
-          if (typeof res.data !== 'string') {
-            summary.failed++;
+        }
+      }
+
+      if (!scraped) {
+        await delay(row.store_slug === 'telemart' || row.store_slug === 'al-fatah' ? 1200 : 400 + Math.floor(Math.random() * 250));
+        let res: any;
+        try {
+          res = await fetchWithBackoff<string>(row.product_url, {
+            headers: { 'User-Agent': scraperConfig.userAgent, Accept: 'text/html,application/xhtml+xml' },
+            timeout: 15000,
+            maxRetries: 2,
+          });
+        } catch (fetchErr: any) {
+          const httpStatus = fetchErr?.response?.status;
+          if (httpStatus === 404 || httpStatus === 410) {
+            const pRes = await purgeDiscontinuedOffer(supabase, {
+              priceId: row.id,
+              variantId: row.variant_id,
+              productId: row.product_id,
+              storeId: row.store_id,
+              reason: 'http_404_410',
+            });
+            if (pRes.purged) summary.discontinuedPurged++;
             return;
           }
+          throw fetchErr;
+        }
+        finalUrl = res.request?.res?.responseUrl || row.product_url;
 
-          if (row.store_slug === 'priceoye') {
-            const ext = priceOyeScraper.extractMatchingVariantFromHtml(res.data, finalUrl, {
-              ramGb: row.ram_gb ?? null,
-              storageGb: row.storage_gb ?? null,
-              productUrl: row.product_url,
-            });
-            scraped = ext ? (priceOyeScraper as any).validateProduct(ext) : null;
-            if (scraped && ext?.sourceUrl) {
-              finalUrl = ext.sourceUrl;
-            }
-          } else if (row.store_slug === 'shophive') {
-            const ext = shophiveScraper.extractProductFromHtml(res.data, finalUrl, 'electronics');
-            scraped = ext ? (shophiveScraper as any).validateProduct(ext) : null;
-          } else if (row.store_slug === 'naheed') {
-            const ext = naheedScraper.extractProductFromHtml(res.data, finalUrl, 'electronics');
-            scraped = ext ? (naheedScraper as any).validateProduct(ext) : null;
-          } else if (row.store_slug === 'al-fatah') {
-            const ext = alFatahScraper.extractProductFromHtml(res.data, finalUrl, 'home-appliances');
-            scraped = ext ? (alFatahScraper as any).validateProduct(ext) : null;
-          } else if (row.store_slug === 'telemart') {
-            const ext = telemartScraper.extractFromHtml(res.data, finalUrl);
-            scraped = ext ? (telemartScraper as any).validateProduct(ext) : null;
+        const preRedir = validateStoreRedirect({
+          storeSlug: row.store_slug,
+          originalUrl: row.product_url,
+          finalUrl,
+        });
+        const isDeadLanding =
+          !preRedir.isValid &&
+          /(?:homepage|404|search|collections|collection|category|outside)/i.test(preRedir.reason || '');
+
+        if (isDeadLanding || (typeof res.data === 'string' && isSoft404Html(res.data, finalUrl))) {
+          const pRes = await purgeDiscontinuedOffer(supabase, {
+            priceId: row.id,
+            variantId: row.variant_id,
+            productId: row.product_id,
+            storeId: row.store_id,
+            reason: 'http_404_410',
+          });
+          if (pRes.purged) summary.discontinuedPurged++;
+          return;
+        }
+
+        if (typeof res.data !== 'string') {
+          summary.failed++;
+          return;
+        }
+
+        if (row.store_slug === 'priceoye') {
+          const ext = priceOyeScraper.extractMatchingVariantFromHtml(res.data, finalUrl, {
+            ramGb: row.ram_gb ?? null,
+            storageGb: row.storage_gb ?? null,
+            productUrl: row.product_url,
+          });
+          scraped = ext ? (priceOyeScraper as any).validateProduct(ext) : null;
+          if (scraped && ext?.sourceUrl) {
+            finalUrl = ext.sourceUrl;
           }
+        } else if (row.store_slug === 'shophive') {
+          const ext = shophiveScraper.extractProductFromHtml(res.data, finalUrl, 'electronics');
+          scraped = ext ? (shophiveScraper as any).validateProduct(ext) : null;
+        } else if (row.store_slug === 'naheed') {
+          const ext = naheedScraper.extractProductFromHtml(res.data, finalUrl, 'electronics');
+          scraped = ext ? (naheedScraper as any).validateProduct(ext) : null;
+        } else if (row.store_slug === 'al-fatah') {
+          const ext = alFatahScraper.extractProductFromHtml(res.data, finalUrl, 'home-appliances');
+          scraped = ext ? (alFatahScraper as any).validateProduct(ext) : null;
+        } else if (row.store_slug === 'telemart') {
+          const ext = telemartScraper.extractFromHtml(res.data, finalUrl);
+          scraped = ext ? (telemartScraper as any).validateProduct(ext) : null;
         }
       }
 

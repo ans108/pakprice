@@ -269,10 +269,6 @@ export async function preloadStorePrices(
         const slug = extractAlFatahSlug(productUrl);
         if (slug) {
           pushToIndex(rowsByHandleOrSlug, `al-fatah:${slug}`, row);
-          const alnum = slug.replace(/[^a-z0-9]/g, '');
-          if (alnum && alnum !== slug) {
-            pushToIndex(rowsByHandleOrSlug, `al-fatah:alnum:${alnum}`, row);
-          }
         }
       } else if (storeSlug === 'naheed') {
         const uk = extractNaheedUrlKey(productUrl);

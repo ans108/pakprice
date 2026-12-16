@@ -3,6 +3,7 @@ import {
   DiscontinuedPurgeReason,
   extractPriceOyeVariantsFromDataPrices,
   inspectPriceOyePageStatus,
+  isSoft404Html,
   matchPriceOyeVariantOffer,
   purgeDiscontinuedOffer,
 } from '@pakprice/shared';
@@ -198,11 +199,7 @@ async function fetchShopifyLive(
           const sData = (await sRes.json()) as { resources?: { results?: { products?: any[] } } };
           const items = sData?.resources?.results?.products || [];
           const targetLow = cleanHandle.toLowerCase();
-          const targetAlnum = targetLow.replace(/[^a-z0-9]/g, '');
-          const matched = items.find((p) => {
-            const ph = String(p?.handle || '').toLowerCase();
-            return ph === targetLow || (targetAlnum.length >= 6 && ph.replace(/[^a-z0-9]/g, '') === targetAlnum);
-          });
+          const matched = items.find((p) => String(p?.handle || '').toLowerCase() === targetLow);
           if (matched) {
             const price = parsePkrPrice(matched.price ?? matched.price_min);
             if (price) {
@@ -238,7 +235,24 @@ async function fetchShopifyLive(
       return { kind: 'purge', reason: 'http_404_410' };
     }
     if (htmlRes.ok) {
+      const finalUrl = htmlRes.url || fallbackUrl;
+      const finPath = (() => {
+        try {
+          return new URL(finalUrl).pathname.toLowerCase();
+        } catch {
+          return '';
+        }
+      })();
+      if (
+        finPath === '/' ||
+        finPath.startsWith('/collections/') && !finPath.includes('/products/')
+      ) {
+        return { kind: 'purge', reason: 'http_404_410' };
+      }
       const html = await htmlRes.text();
+      if (isSoft404Html(html, finalUrl)) {
+        return { kind: 'purge', reason: 'http_404_410' };
+      }
       const ldNodes = extractJsonLdProductNodes(html);
       const ldOffers = ldNodes[0]?.offers;
       const offerObj = Array.isArray(ldOffers) ? ldOffers[0] : ldOffers;
@@ -355,7 +369,28 @@ async function fetchNaheedLive(productUrl: string, signal: AbortSignal): Promise
   if (!res.ok) return null;
   const data = (await res.json()) as { hits?: Array<{ document: any }> };
   const doc = data?.hits?.[0]?.document;
-  if (!doc) return null;
+  if (!doc) {
+    // Verify live storefront PDP when missing from Typesense so confirmed 404/soft-404 URLs purge cleanly
+    try {
+      const htmlRes = await fetch(productUrl, {
+        headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml' },
+        redirect: 'follow',
+        signal,
+      });
+      if (htmlRes.status === 404 || htmlRes.status === 410) {
+        return { kind: 'purge', reason: 'http_404_410' };
+      }
+      if (htmlRes.ok) {
+        const html = await htmlRes.text();
+        if (isSoft404Html(html, htmlRes.url || productUrl)) {
+          return { kind: 'purge', reason: 'http_404_410' };
+        }
+      }
+    } catch {
+      // Ignore network hiccup cleanly
+    }
+    return null;
+  }
 
   const hasSpecial =
     doc.special_price !== undefined &&
@@ -403,6 +438,9 @@ async function fetchPriceOyeLive(
   if (!isAllowedStoreUrl('priceoye', finalUrl)) return null;
 
   const html = await res.text();
+  if (isSoft404Html(html, finalUrl)) {
+    return { kind: 'purge', reason: 'http_404_410' };
+  }
   const pageStatus = inspectPriceOyePageStatus(html);
   if (pageStatus.isDiscontinued) {
     return { kind: 'purge', reason: 'discontinued' };
@@ -469,6 +507,9 @@ async function fetchShophiveLive(productUrl: string, signal: AbortSignal): Promi
   if (!isAllowedStoreUrl('shophive', finalUrl)) return null;
 
   const html = await res.text();
+  if (isSoft404Html(html, finalUrl)) {
+    return { kind: 'purge', reason: 'http_404_410' };
+  }
   const ldNodes = extractJsonLdProductNodes(html);
   const ldOffers = ldNodes[0]?.offers;
   const offerObj = Array.isArray(ldOffers) ? ldOffers[0] : ldOffers;

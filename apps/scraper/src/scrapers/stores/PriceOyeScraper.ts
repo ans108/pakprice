@@ -463,9 +463,9 @@ export class PriceOyeScraper extends BaseScraper {
 
     // 4. Availability & Discontinued detection (NEVER blindly trust JSON-LD InStock)
     const pageStatus = inspectPriceOyePageStatus(html);
-    const btnText = $('.btn-add-to-cart, .add-cart-btn').text().toLowerCase();
+    const btnText = $('.btn-add-to-cart, .add-to-cart, .add-cart-btn').text().toLowerCase();
     const hasDisabledOrOosBtn =
-      $('.btn-add-to-cart[disabled], .add-cart-btn[disabled], .sold-out-btn').length > 0 ||
+      $('.btn-add-to-cart[disabled], .add-to-cart[disabled], .add-cart-btn[disabled], .sold-out-btn').length > 0 ||
       /\b(?:out\s*of\s*stock|sold\s*out|notify\s*me|discontinued)\b/i.test(btnText);
     const inStock = pageStatus.inStock && !hasDisabledOrOosBtn && !pageStatus.isDiscontinued;
     const isDiscontinued = pageStatus.isDiscontinued;

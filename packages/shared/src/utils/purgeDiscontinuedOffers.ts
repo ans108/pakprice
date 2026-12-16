@@ -200,3 +200,46 @@ export async function purgeDiscontinuedOffer(
     return result;
   }
 }
+
+/**
+ * Shared Soft-404 detector across all 5 Pakistani store platforms (Shopify/TeleX, Al-Fatah, Shophive/Magento, Naheed, PriceOye).
+ * Strips <script>/<style> before checking titles/copy so JSON config noise never triggers false positives.
+ */
+export function isSoft404Html(html: string, finalUrl?: string): boolean {
+  if (finalUrl) {
+    try {
+      const p = new URL(finalUrl).pathname.toLowerCase().replace(/\/+$/, '');
+      if (p === '/404' || p === '/404.html' || p === '/not-found' || p === '/page-not-found') {
+        return true;
+      }
+    } catch {
+      if (/\/404(?:\.html)?(?:$|[?#])/i.test(finalUrl)) return true;
+    }
+  }
+
+  if (!html || typeof html !== 'string') return false;
+  const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const title = (titleMatch?.[1] || '').replace(/\s+/g, ' ').trim();
+  if (/^(?:404\b|page\s+not\s+found\b|not\s+found\b|error\s*404\b)/i.test(title) || /\b404\s*(?:not\s*found|error)\b/i.test(title)) {
+    return true;
+  }
+
+  const bodyOnly = html
+    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (
+    /\b404\s+not\s+found\b/i.test(bodyOnly) ||
+    /oops!\s*(?:page\s+not\s+found|that\s+page\s+can['’]?t\s+be\s+found)/i.test(bodyOnly) ||
+    /the\s+page\s+you\s+(?:requested|were\s+looking\s+for)\s+does\s+not\s+exist/i.test(bodyOnly) ||
+    /whoops,\s*our\s*bad[\s\S]{0,60}page\s+you\s+requested\s+was\s+not\s+found/i.test(bodyOnly) ||
+    /sorry,\s+the\s+page\s+you\s+are\s+looking\s+for\s+(?:could\s+not\s+be\s+found|is\s+not\s+available)/i.test(bodyOnly)
+  ) {
+    return true;
+  }
+
+  return false;
+}
