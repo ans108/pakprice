@@ -2,10 +2,12 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import {
   DiscontinuedPurgeReason,
   extractPriceOyeVariantsFromDataPrices,
+  extractShopifyPrimaryImageUrl,
   inspectPriceOyePageStatus,
   isSoft404Html,
   matchPriceOyeVariantOffer,
   purgeDiscontinuedOffer,
+  resolveProductImageUpgrade,
 } from '@pakprice/shared';
 import { ProductRepository } from '../repositories/productRepository';
 import { memoryCache } from '../utils/memoryCache';
@@ -63,6 +65,7 @@ interface ParsedLiveOffer {
   originalPrice: number | null;
   inStock: boolean;
   verifiedUrl: string;
+  imageUrl?: string | null;
 }
 
 type LiveFetchOutcome =
@@ -174,6 +177,7 @@ async function fetchShopifyLive(
             originalPrice,
             inStock,
             verifiedUrl,
+            imageUrl: extractShopifyPrimaryImageUrl(product),
           };
         }
       }
@@ -214,6 +218,7 @@ async function fetchShopifyLive(
                 originalPrice,
                 inStock: matched.available === true,
                 verifiedUrl: `${activeOrigin}/products/${matched.handle || cleanHandle}`,
+                imageUrl: extractShopifyPrimaryImageUrl(matched),
               };
             }
           }
@@ -719,6 +724,19 @@ export class OnDemandRefreshService {
       if (updErr) {
         logger.warn({ err: updErr.message, slug, priceId: target.id }, 'On-demand price update failed cleanly');
         continue;
+      }
+
+      if (target.store_slug === 'al-fatah' && live.imageUrl) {
+        const upgradedImg = resolveProductImageUpgrade(rawProduct.image_url, live.imageUrl);
+        if (upgradedImg) {
+          const { error: imgErr } = await this.db
+            .from('products')
+            .update({ image_url: upgradedImg, updated_at: nowIso })
+            .eq('id', rawProduct.id);
+          if (!imgErr) {
+            rawProduct.image_url = upgradedImg;
+          }
+        }
       }
 
       updatedOffers.push({

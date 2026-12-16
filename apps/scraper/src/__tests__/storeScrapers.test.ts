@@ -18,7 +18,12 @@ import { CarrefourScraper } from '../scrapers/stores/CarrefourScraper';
 import { NaheedScraper } from '../scrapers/stores/NaheedScraper';
 import { AlFatahScraper } from '../scrapers/stores/AlFatahScraper';
 import { ScraperRegistry } from '../scrapers/ScraperRegistry';
-import { isSoft404Html } from '@pakprice/shared';
+import {
+  extractShopifyPrimaryImageUrl,
+  isSoft404Html,
+  resolveProductImageUpgrade,
+  shouldReplaceProductImageUrl,
+} from '@pakprice/shared';
 import { validateStoreRedirect } from '../validation/RedirectValidator';
 
 let passed = 0;
@@ -1022,6 +1027,49 @@ section('Increment 10C — PriceOye DISCONTINUED, All-Sold-Out & Shopify availab
       finalUrl: 'https://alfatah.com.pk/products/canon-35-gallons-electric-and-gas-geyser',
     }).isValid === true,
     'RedirectValidator accepts Al-Fatah legacy redirect to Shopify /products/ PDP'
+  );
+
+  // Al-Fatah Shopify image upgrade helper (missing or legacy /wp-content/uploads/ replacement)
+  assert(shouldReplaceProductImageUrl(null) === true, 'shouldReplaceProductImageUrl triggers for null image');
+  assert(shouldReplaceProductImageUrl('   ') === true, 'shouldReplaceProductImageUrl triggers for whitespace image');
+  assert(
+    shouldReplaceProductImageUrl('https://www.alfatah.com.pk/wp-content/uploads/2026/03/43.jpg') === true,
+    'shouldReplaceProductImageUrl triggers for legacy /wp-content/uploads/ URL'
+  );
+  assert(
+    shouldReplaceProductImageUrl('https://images.priceoye.pk/samsung-galaxy-a08.jpg') === false,
+    'shouldReplaceProductImageUrl preserves non-legacy CDN image URLs'
+  );
+  assert(
+    extractShopifyPrimaryImageUrl({
+      images: [{ src: 'https://cdn.shopify.com/s/files/1/0758/9072/0999/files/item.jpg?v=1772791674&utm_source=ig' }],
+    }) === 'https://cdn.shopify.com/s/files/1/0758/9072/0999/files/item.jpg?v=1772791674',
+    'extractShopifyPrimaryImageUrl keeps CDN version param and strips tracking params'
+  );
+  assert(
+    extractShopifyPrimaryImageUrl({ featured_image: '//alfatah.com.pk/cdn/shop/files/a.jpg' }) ===
+      'https://alfatah.com.pk/cdn/shop/files/a.jpg',
+    'extractShopifyPrimaryImageUrl upgrades protocol-relative Shopify URLs'
+  );
+  assert(
+    extractShopifyPrimaryImageUrl({
+      images: [{ src: 'https://www.alfatah.com.pk/wp-content/uploads/2026/03/43.jpg' }],
+    }) === null,
+    'extractShopifyPrimaryImageUrl rejects legacy /wp-content/uploads/ URLs'
+  );
+  assert(
+    resolveProductImageUpgrade(
+      'https://www.alfatah.com.pk/wp-content/uploads/2026/03/43.jpg',
+      'https://cdn.shopify.com/s/files/1/0758/9072/0999/files/43.jpg?v=1'
+    ) === 'https://cdn.shopify.com/s/files/1/0758/9072/0999/files/43.jpg?v=1',
+    'resolveProductImageUpgrade replaces legacy /wp-content/uploads/ with Shopify CDN URL'
+  );
+  assert(
+    resolveProductImageUpgrade(
+      'https://images.priceoye.pk/existing-good.jpg',
+      'https://cdn.shopify.com/s/files/1/0758/9072/0999/files/43.jpg?v=1'
+    ) === null,
+    'resolveProductImageUpgrade never overwrites existing non-legacy product images'
   );
 }
 

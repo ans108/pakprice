@@ -19,6 +19,7 @@
 
 import dotenv from 'dotenv';
 import path from 'path';
+import { extractShopifyPrimaryImageUrl } from '@pakprice/shared';
 import { AlFatahScraper } from '../scrapers/stores/AlFatahScraper';
 import { TelemartScraper } from '../scrapers/stores/TelemartScraper';
 import { NaheedScraper } from '../scrapers/stores/NaheedScraper';
@@ -111,6 +112,7 @@ export async function sweepAlFatah(
         const discPct = origPrice && origPrice > extracted.price
           ? Math.round(((origPrice - extracted.price) / origPrice) * 100)
           : null;
+        const shopifyImg = extractShopifyPrimaryImageUrl(raw) || extracted.imageUrl || null;
 
         // Exact handle / canonical URL matches only (no unsafe alnum collisions)
         const matchedMap = new Map<string, PreloadedPriceRow>();
@@ -130,6 +132,7 @@ export async function sweepAlFatah(
             newInStock: Boolean(extracted.inStock),
             verifiedUrl: liveUrl || existing.product_url,
             scrapedIdentifier: extracted.sourceIdentifier,
+            candidateProductImageUrl: shopifyImg,
           });
         }
       }

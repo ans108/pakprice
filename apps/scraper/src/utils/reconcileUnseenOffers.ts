@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { SupabaseClient } from '@supabase/supabase-js';
-import { isSoft404Html } from '@pakprice/shared';
+import { extractShopifyPrimaryImageUrl, isSoft404Html } from '@pakprice/shared';
 import { AlFatahScraper } from '../scrapers/stores/AlFatahScraper';
 import { NaheedScraper } from '../scrapers/stores/NaheedScraper';
 import { TelemartScraper } from '../scrapers/stores/TelemartScraper';
@@ -128,6 +128,10 @@ function buildShopifyRedirectRepairCandidate(
 
   const orig = shopifyExt.originalPrice ?? null;
   const disc = orig && orig > shopifyExt.price ? Math.round(((orig - shopifyExt.price) / orig) * 100) : null;
+  const shopifyImg =
+    row.store_slug === 'al-fatah'
+      ? extractShopifyPrimaryImageUrl(rawLive) || shopifyExt.imageUrl || null
+      : null;
   return {
     existing: row,
     newPrice: shopifyExt.price,
@@ -136,6 +140,7 @@ function buildShopifyRedirectRepairCandidate(
     newInStock: Boolean(shopifyExt.inStock),
     verifiedUrl: `${baseOrigin}/products/${rawLive.handle || newHandle}`,
     scrapedIdentifier: shopifyExt.sourceIdentifier,
+    ...(shopifyImg ? { candidateProductImageUrl: shopifyImg } : {}),
   };
 }
 

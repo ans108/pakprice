@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { resolveProductImageUpgrade } from '@pakprice/shared';
 import { validatePrice } from '../validation/PriceValidator';
 import { STORE_BASE_DOMAINS, isValidStoreDomain } from '../validation/DomainValidator';
 import { validateStoreRedirect } from '../validation/RedirectValidator';
@@ -11,6 +12,8 @@ export const BULK_BROWSER_USER_AGENT = scraperConfig.userAgent;
 export interface PreloadedPriceRow {
   id: string;
   variant_id: string;
+  product_id?: string;
+  product_image_url?: string | null;
   store_id: string;
   store_slug: string;
   product_url: string;
@@ -30,11 +33,13 @@ export interface BulkRefreshCandidateUpdate {
   newInStock: boolean;
   verifiedUrl: string;
   scrapedIdentifier?: string | null;
+  candidateProductImageUrl?: string | null;
 }
 
 export interface BulkRefreshStats {
   matchedRows: number;
   updatedPrices: number;
+  productImagesUpdated: number;
   priceChanged: number;
   historyInserted: number;
   historySkippedUnchanged: number;
@@ -211,7 +216,7 @@ export async function preloadStorePrices(
         supabase
           .from('prices')
           .select(
-            'id, variant_id, store_id, price, original_price, discount_percent, shipping_fee, in_stock, product_url, last_scraped_at'
+            'id, variant_id, store_id, price, original_price, discount_percent, shipping_fee, in_stock, product_url, last_scraped_at, product_variants(product_id, products(id, image_url))'
           )
           .in('store_id', storeIds)
           .not('product_url', 'is', null)
@@ -235,9 +240,13 @@ export async function preloadStorePrices(
       const productUrl = String(raw.product_url || '').trim();
       if (!storeSlug || !productUrl) continue;
 
+      const pv = Array.isArray(raw.product_variants) ? raw.product_variants[0] : raw.product_variants;
+      const pr = Array.isArray(pv?.products) ? pv.products[0] : pv?.products;
       const row: PreloadedPriceRow = {
         id: raw.id,
         variant_id: raw.variant_id,
+        product_id: pv?.product_id || pr?.id || undefined,
+        product_image_url: pr?.image_url ?? null,
         store_id: raw.store_id,
         store_slug: storeSlug,
         product_url: productUrl,
@@ -299,6 +308,7 @@ export async function flushBulkUpdates(
   const stats: BulkRefreshStats = {
     matchedRows: candidates.length,
     updatedPrices: 0,
+    productImagesUpdated: 0,
     priceChanged: 0,
     historyInserted: 0,
     historySkippedUnchanged: 0,
@@ -319,6 +329,7 @@ export async function flushBulkUpdates(
 
   const nowIso = new Date().toISOString();
   const validPriceRows: any[] = [];
+  const imageUpdatesByProductId = new Map<string, string>();
   const changedHistoryRows: Array<{
     variant_id: string;
     store_id: string;
@@ -401,6 +412,13 @@ export async function flushBulkUpdates(
     } else {
       stats.historySkippedUnchanged++;
     }
+
+    if (existing.product_id && cand.candidateProductImageUrl && !imageUpdatesByProductId.has(existing.product_id)) {
+      const upgradedImg = resolveProductImageUpgrade(existing.product_image_url, cand.candidateProductImageUrl);
+      if (upgradedImg) {
+        imageUpdatesByProductId.set(existing.product_id, upgradedImg);
+      }
+    }
   }
 
   // Batch update `prices`
@@ -412,6 +430,26 @@ export async function flushBulkUpdates(
       stats.updateErrors += chunk.length;
     } else {
       stats.updatedPrices += chunk.length;
+    }
+  }
+
+  // Repair missing or legacy `/wp-content/uploads/` product images with verified Shopify CDN images
+  if (imageUpdatesByProductId.size > 0) {
+    const imageEntries = Array.from(imageUpdatesByProductId.entries());
+    const IMG_CONCURRENCY = 15;
+    for (let i = 0; i < imageEntries.length; i += IMG_CONCURRENCY) {
+      const wave = imageEntries.slice(i, i + IMG_CONCURRENCY);
+      const resList = await Promise.all(
+        wave.map(([productId, imageUrl]) =>
+          supabase
+            .from('products')
+            .update({ image_url: imageUrl, updated_at: nowIso })
+            .eq('id', productId)
+        )
+      );
+      for (const r of resList) {
+        if (!r.error) stats.productImagesUpdated++;
+      }
     }
   }
 

@@ -27,7 +27,7 @@ import { validateStoreRedirect } from '../validation/RedirectValidator';
 import { scraperConfig } from '../config/scraperConfig';
 import { delay } from '../utils/scraperUtils';
 import { fetchWithBackoff, measureDbStorage } from './crawl-checkpoint';
-import { isSoft404Html } from '@pakprice/shared';
+import { extractShopifyPrimaryImageUrl, isSoft404Html, resolveProductImageUpgrade } from '@pakprice/shared';
 import {
   BULK_HISTORY_STORAGE_ABORT_MB,
   extractAlFatahSlug,
@@ -52,6 +52,7 @@ interface StaleOfferRow {
   store_slug: string;
   product_id: string;
   product_name: string;
+  product_image_url?: string | null;
   product_url: string;
   price: number;
   original_price: number | null;
@@ -286,7 +287,8 @@ const PRICE_SELECT = `
     storage_gb,
     products!inner (
       id,
-      name
+      name,
+      image_url
     )
   )
 `.trim();
@@ -309,6 +311,7 @@ function toOfferRow(
     store_slug: slug,
     product_id: prod.id,
     product_name: prod.name || 'Product',
+    product_image_url: prod.image_url ?? null,
     product_url: url,
     price: Number(raw.price),
     original_price: raw.original_price !== null && raw.original_price !== undefined ? Number(raw.original_price) : null,
@@ -506,6 +509,7 @@ export async function runCiRefresh(): Promise<void> {
     telemartBulkMatched: 0,
     alFatahBulkMatched: 0,
     naheedBulkMatched: 0,
+    productImagesUpdated: 0,
     priceChanged: 0,
     historyInserted: 0,
     historySkippedUnchanged: 0,
@@ -557,6 +561,7 @@ export async function runCiRefresh(): Promise<void> {
     try {
       let scraped: any = null;
       let finalUrl = row.product_url;
+      let shopifyImgUrl: string | null = null;
 
       if (row.store_slug === 'telemart') {
         const { handle, variantId } = extractTelemartHandleAndVariant(row.product_url);
@@ -589,6 +594,7 @@ export async function runCiRefresh(): Promise<void> {
             if (scraped) {
               scraped.storeSlug = 'al-fatah';
               finalUrl = scraped.sourceUrl || row.product_url;
+              shopifyImgUrl = extractShopifyPrimaryImageUrl(matchObj.raw) || scraped.imageUrl || null;
               summary.alFatahBulkMatched++;
             }
           } else {
@@ -754,6 +760,20 @@ export async function runCiRefresh(): Promise<void> {
       }
 
       summary.refreshed++;
+
+      if (row.store_slug === 'al-fatah' && shopifyImgUrl) {
+        const upgradedImg = resolveProductImageUpgrade(row.product_image_url, shopifyImgUrl);
+        if (upgradedImg) {
+          const { error: imgErr } = await supabase
+            .from('products')
+            .update({ image_url: upgradedImg, updated_at: nowIso })
+            .eq('id', row.product_id);
+          if (!imgErr) {
+            row.product_image_url = upgradedImg;
+            summary.productImagesUpdated++;
+          }
+        }
+      }
 
       // Strict change-only price_history policy (> 0.01 PKR delta) + 440 MB guardrail
       const priceChanged = Math.abs(row.price - validation.price) > 0.01;
