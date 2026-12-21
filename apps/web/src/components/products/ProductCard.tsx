@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { ProductWithRelations } from '@/types';
 import ProductImage from './ProductImage';
 import { FavoriteButton } from './FavoriteButton';
+import { ProductCardCompareToggle } from './ProductCardCompareToggle';
 import { cn } from '@/utils/cn';
 
 interface ProductCardProps {
@@ -44,6 +45,17 @@ export default function ProductCard({ product, variantCount = 0, className }: Pr
           fill
           className="object-contain p-2 sm:p-3 mix-blend-multiply group-hover:scale-[1.03] transition-transform duration-300"
         />
+        <div className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 z-10">
+          <ProductCardCompareToggle
+            product={{
+              id: product.id,
+              slug: product.slug,
+              name: product.name,
+              image_url: product.image_url,
+              brand: product.brand,
+            }}
+          />
+        </div>
         <div className="absolute top-2 right-2 sm:top-2.5 sm:right-2.5 z-10">
           <FavoriteButton
             variantId={product.default_variant_id}
@@ -78,10 +90,13 @@ export default function ProductCard({ product, variantCount = 0, className }: Pr
           {product.name}
         </h3>
 
-        {/* Row 3: Price & savings / compare cue */}
+        {/* Row 3: Price & savings / configs cue */}
         <div className="mt-auto pt-2 sm:pt-3 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 border-t border-[#F5F5F4] min-w-0">
           {lowestPrice ? (
             <span className="font-price font-bold text-sm sm:text-base lg:text-lg text-[#111111] tracking-tight tabular-nums whitespace-nowrap">
+              {variantCount > 1 && (
+                <span className="text-[10px] sm:text-xs font-medium text-[#78716C] mr-1">From</span>
+              )}
               Rs. {lowestPrice.toLocaleString('en-PK')}
             </span>
           ) : (
@@ -93,8 +108,8 @@ export default function ProductCard({ product, variantCount = 0, className }: Pr
               Save Rs. {savings.toLocaleString('en-PK')}
             </span>
           ) : variantCount > 1 ? (
-            <span className="text-[10px] sm:text-xs font-medium text-[#78716C] tabular-nums whitespace-nowrap shrink-0">
-              {variantCount} specs
+            <span className="inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium bg-[#F5F5F4] text-[#57534E] tabular-nums whitespace-nowrap shrink-0">
+              {variantCount} configs
             </span>
           ) : (
             <span className="text-[11px] sm:text-xs font-medium text-[#78716C] group-hover:text-[#111111] transition-colors whitespace-nowrap shrink-0">

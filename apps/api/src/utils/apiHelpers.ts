@@ -53,7 +53,10 @@ export function buildPaginationMeta(total: number, page: number, limit: number) 
 export type SortOption =
   | 'relevance'
   | 'price_asc'
+  | 'price_desc'
+  | 'stores_desc'
   | 'store_count_desc'
+  | 'discount_desc'
   | 'name_asc'
   | 'name_desc'
   | 'newest';
@@ -61,7 +64,10 @@ export type SortOption =
 const VALID_SORT_OPTIONS: SortOption[] = [
   'relevance',
   'price_asc',
+  'price_desc',
+  'stores_desc',
   'store_count_desc',
+  'discount_desc',
   'name_asc',
   'name_desc',
   'newest',
@@ -76,6 +82,39 @@ export function parseSort(query: Record<string, unknown>): SortOption {
   return (VALID_SORT_OPTIONS as string[]).includes(raw)
     ? (raw as SortOption)
     : 'relevance';
+}
+
+/**
+ * Parse comma-separated brand slugs (e.g. "samsung,apple,xiaomi").
+ * Drops invalid slugs safely and caps at 12 values.
+ */
+export function parseBrandSlugs(val: unknown): string[] {
+  if (val === undefined || val === null || val === '') return [];
+  const parts = String(val)
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const valid: string[] = [];
+  for (const p of parts) {
+    if (SLUG_REGEX.test(p) && !valid.includes(p)) {
+      valid.push(p);
+      if (valid.length >= 12) break;
+    }
+  }
+  return valid;
+}
+
+/**
+ * Parse comma-separated RAM or storage spec tokens (e.g. "8gb,12gb" or "128gb,256gb,1tb").
+ */
+export function parseSpecFilter(val: unknown): string | undefined {
+  if (val === undefined || val === null || val === '') return undefined;
+  const cleaned = String(val)
+    .split(',')
+    .map((s) => s.trim().toLowerCase().replace(/\s+/g, ''))
+    .filter((s) => /^\d{1,4}(?:gb|tb)$/.test(s))
+    .slice(0, 8);
+  return cleaned.length > 0 ? Array.from(new Set(cleaned)).join(',') : undefined;
 }
 
 /**

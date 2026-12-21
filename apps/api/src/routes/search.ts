@@ -6,6 +6,9 @@ import { publicEdgeCache } from '../middleware/cacheControl';
 const router = Router();
 const searchCache = publicEdgeCache(300, 600);
 
+// GET /api/v1/search/suggest (rich autocomplete: products + categories + brands)
+router.get('/suggest', searchCache, searchRateLimitMiddleware, searchController.suggest);
+
 // GET /api/v1/search/suggestions (lightweight autocomplete)
 router.get('/suggestions', searchCache, searchRateLimitMiddleware, searchController.suggestions);
 

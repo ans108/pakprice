@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Search, PackageSearch, AlertCircle, Sparkles, Loader2, X, SlidersHorizontal } from 'lucide-react';
-import type { ProductWithRelations, Category, Brand, Pagination, SearchSortOption } from '@/types';
+import type { ProductWithRelations, Category, Brand, Pagination, SearchSortOption, SearchFacets } from '@/types';
 import { productService } from '@/services/productService';
 import { recordRecentQuery } from '@/lib/recentActivity';
 import ProductCard from '@/components/products/ProductCard';
@@ -35,6 +35,8 @@ export default function SearchPageClient({
   const category = searchParams.get('category') ?? '';
   const brand = searchParams.get('brand') ?? '';
   const store = searchParams.get('store') ?? '';
+  const ram = searchParams.get('ram') ?? '';
+  const storage = searchParams.get('storage') ?? '';
   const minPriceRaw = searchParams.get('minPrice');
   const maxPriceRaw = searchParams.get('maxPrice');
   const minPrice = minPriceRaw ? parseInt(minPriceRaw, 10) : undefined;
@@ -94,6 +96,9 @@ export default function SearchPageClient({
   // ── Data state ───────────────────────────────────────────────
   const [products, setProducts] = useState<ProductWithRelations[]>([]);
   const [pagination, setPagination] = useState<Pagination | null>(null);
+  const [facets, setFacets] = useState<SearchFacets | null>(null);
+  const [didYouMean, setDidYouMean] = useState<string | null>(null);
+  const [relaxedMatches, setRelaxedMatches] = useState<ProductWithRelations[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [recommendedProducts, setRecommendedProducts] = useState<ProductWithRelations[]>([]);
@@ -120,6 +125,8 @@ export default function SearchPageClient({
           category,
           brand,
           store,
+          ram: ram || undefined,
+          storage: storage || undefined,
           minPrice,
           maxPrice,
           inStock: inStockOnly || undefined,
@@ -135,6 +142,9 @@ export default function SearchPageClient({
       if (!controller.signal.aborted) {
         setProducts(result.data);
         setPagination(result.pagination);
+        setFacets(result.facets ?? null);
+        setDidYouMean(result.didYouMean ?? null);
+        setRelaxedMatches(result.relaxedMatches ?? []);
 
         // Save recent local activity & search history once a non-empty search query settles on page 1
         const normalizedQ = q.trim().replace(/\s+/g, ' ');
@@ -163,7 +173,7 @@ export default function SearchPageClient({
         setLoading(false);
       }
     }
-  }, [q, category, brand, store, minPrice, maxPrice, inStockOnly, minStores, sort, page]);
+  }, [q, category, brand, store, ram, storage, minPrice, maxPrice, inStockOnly, minStores, sort, page]);
 
   useEffect(() => {
     fetchProducts();
@@ -254,6 +264,8 @@ export default function SearchPageClient({
   const handleCategoryChange = (slug: string) => updateURL({ category: slug });
   const handleBrandChange = (slug: string) => updateURL({ brand: slug });
   const handleStoreChange = (slug: string) => updateURL({ store: slug });
+  const handleRamChange = (val: string) => updateURL({ ram: val });
+  const handleStorageChange = (val: string) => updateURL({ storage: val });
   const handlePriceChange = (min?: number, max?: number) =>
     updateURL({
       minPrice: min !== undefined ? String(min) : '',
@@ -274,6 +286,8 @@ export default function SearchPageClient({
       category: '',
       brand: '',
       store: '',
+      ram: '',
+      storage: '',
       minPrice: '',
       maxPrice: '',
       inStock: '',
@@ -292,8 +306,19 @@ export default function SearchPageClient({
       onRemove: () => handleCategoryChange(''),
     },
     brand && {
-      label: `Brand: ${initialBrands.find((b) => b.slug === brand)?.name ?? brand}`,
+      label: `Brand: ${brand
+        .split(',')
+        .map((s) => initialBrands.find((b) => b.slug === s)?.name ?? s)
+        .join(', ')}`,
       onRemove: () => handleBrandChange(''),
+    },
+    ram && {
+      label: `RAM: ${ram.toUpperCase()}`,
+      onRemove: () => handleRamChange(''),
+    },
+    storage && {
+      label: `Storage: ${storage.toUpperCase()}`,
+      onRemove: () => handleStorageChange(''),
     },
     store && {
       label: `Store: ${store}`,
@@ -416,16 +441,22 @@ export default function SearchPageClient({
         <FilterSidebar
           categories={initialCategories}
           brands={initialBrands}
+          facets={facets}
           selectedCategory={category}
           selectedBrand={brand}
           selectedStore={store}
+          selectedRam={ram}
+          selectedStorage={storage}
           minPrice={minPrice}
           maxPrice={maxPrice}
           inStockOnly={inStockOnly}
           minStores={minStores}
+          showSpecFilters={category === 'mobiles' || category === 'tablets' || /phone|galaxy|iphone|redmi|infinix|tecno|vivo|oppo|realme|xiaomi/i.test(q)}
           onCategoryChange={handleCategoryChange}
           onBrandChange={handleBrandChange}
           onStoreChange={handleStoreChange}
+          onRamChange={handleRamChange}
+          onStorageChange={handleStorageChange}
           onPriceChange={handlePriceChange}
           onInStockChange={handleInStockChange}
           onMinStoresChange={handleMinStoresChange}
@@ -489,44 +520,108 @@ export default function SearchPageClient({
             </div>
           )}
 
-          {/* Empty state */}
+          {/* Empty state with Did you mean + relaxed matches */}
           {!loading && !error && products.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-16 px-4 text-center rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/40">
-              <div className="w-14 h-14 rounded-2xl bg-white border border-[#E7E5E4] flex items-center justify-center mb-4">
-                <PackageSearch
-                  className="w-7 h-7 text-[#78716C]"
-                  aria-hidden="true"
-                />
-              </div>
-              <h2 className="font-display text-lg font-bold text-[#111111] mb-1">
-                No products found {q ? `for "${q}"` : ''}
-              </h2>
-              <p className="text-sm text-[#57534E] max-w-md mb-6">
-                We couldn&apos;t find an exact match in our catalog for your current search or filter selection.
-              </p>
-
-              <div className="text-left bg-white border border-[#E7E5E4] rounded-2xl p-5 max-w-md w-full mb-6">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#111111] uppercase tracking-wider mb-2.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[#16A34A]" />
-                  <span>Search tips</span>
+            <div className="space-y-8">
+              <div className="flex flex-col items-center justify-center py-12 px-4 text-center rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/40">
+                <div className="w-14 h-14 rounded-2xl bg-white border border-[#E7E5E4] flex items-center justify-center mb-4">
+                  <PackageSearch
+                    className="w-7 h-7 text-[#78716C]"
+                    aria-hidden="true"
+                  />
                 </div>
-                <ul className="text-xs text-[#57534E] space-y-1.5 list-disc pl-4">
-                  <li>Try a shorter product name (e.g. &ldquo;iPhone&rdquo; or &ldquo;Galaxy A08&rdquo;)</li>
-                  <li>Search by brand + model code (e.g. &ldquo;HSU-19HFAB&rdquo; or &ldquo;43S51K&rdquo;)</li>
-                  <li>Remove specific storage or color words from your query</li>
-                  <li>Clear active category or store filters below</li>
-                </ul>
+                <h2 className="font-display text-lg font-bold text-[#111111] mb-1">
+                  No products found {q ? `for "${q}"` : ''}
+                </h2>
+
+                {didYouMean && (
+                  <p className="text-sm text-[#57534E] mb-4">
+                    Did you mean:{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchInput(didYouMean);
+                        lastCommittedQueryRef.current = didYouMean;
+                        updateURL({ q: didYouMean });
+                      }}
+                      className="font-semibold text-[#16A34A] hover:underline cursor-pointer"
+                    >
+                      {didYouMean}
+                    </button>
+                    ?
+                  </p>
+                )}
+
+                {!didYouMean && (
+                  <p className="text-sm text-[#57534E] max-w-md mb-5">
+                    We couldn&apos;t find an exact match in our catalog for your current search or filter selection.
+                  </p>
+                )}
+
+                {/* Quick Category Recovery Chips */}
+                <div className="flex flex-wrap items-center justify-center gap-2 mb-5">
+                  {[
+                    { slug: 'mobiles', label: 'Mobiles' },
+                    { slug: 'air-conditioners', label: 'Air Conditioners' },
+                    { slug: 'refrigerators', label: 'Refrigerators' },
+                    { slug: 'tvs', label: 'LED TVs' },
+                    { slug: 'laptops', label: 'Laptops' },
+                    { slug: 'headphones-audio', label: 'Earbuds' },
+                  ].map((cat) => (
+                    <button
+                      key={cat.slug}
+                      type="button"
+                      onClick={() => {
+                        setSearchInput('');
+                        lastCommittedQueryRef.current = '';
+                        updateURL({ q: '', category: cat.slug });
+                      }}
+                      className="px-3.5 py-1.5 rounded-full bg-white border border-[#E7E5E4] text-xs font-medium text-[#111111] hover:bg-[#111111] hover:text-white hover:border-[#111111] transition-colors cursor-pointer"
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="text-left bg-white border border-[#E7E5E4] rounded-2xl p-5 max-w-md w-full mb-5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#111111] uppercase tracking-wider mb-2.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[#16A34A]" />
+                    <span>Search tips</span>
+                  </div>
+                  <ul className="text-xs text-[#57534E] space-y-1.5 list-disc pl-4">
+                    <li>Try a shorter product name (e.g. &ldquo;iPhone&rdquo; or &ldquo;Galaxy A08&rdquo;)</li>
+                    <li>Search by brand + model code (e.g. &ldquo;HSU-19HFAB&rdquo; or &ldquo;HRF-316&rdquo;)</li>
+                    <li>Try Pakistani shortcuts like &ldquo;ac&rdquo;, &ldquo;fridge&rdquo;, &ldquo;4/64&rdquo;, or &ldquo;1.5t&rdquo;</li>
+                  </ul>
+                </div>
+
+                {activeFilters.length > 0 && (
+                  <Button
+                    variant="default"
+                    size="sm"
+                    onClick={handleClearAll}
+                    className="rounded-full px-5"
+                  >
+                    Clear all filters
+                  </Button>
+                )}
               </div>
 
-              {activeFilters.length > 0 && (
-                <Button
-                  variant="default"
-                  size="sm"
-                  onClick={handleClearAll}
-                  className="rounded-full px-5"
-                >
-                  Clear all filters
-                </Button>
+              {relaxedMatches.length > 0 && (
+                <div>
+                  <h3 className="font-display text-base sm:text-lg font-bold text-[#111111] mb-4">
+                    Closest matches found
+                  </h3>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+                    {relaxedMatches.map((item) => (
+                      <ProductCard
+                        key={item.id}
+                        product={item}
+                        variantCount={item.variant_count ?? 1}
+                      />
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
           )}

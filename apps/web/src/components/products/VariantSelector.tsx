@@ -94,7 +94,7 @@ export default function VariantSelector({
   const selected = ordered.find((v) => v.id === selectedId) ?? ordered[0];
 
   return (
-    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Select storage configuration">
+    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Select configuration">
       {ordered.map((variant) => {
         const isActive = variant.id === selected.id;
         const tierKey = `${variant.ram_gb ?? 'n'}:${variant.storage_gb ?? 'n'}`;

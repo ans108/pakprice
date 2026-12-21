@@ -2,6 +2,8 @@ import React from 'react';
 import { Clock, ExternalLink, Tag } from 'lucide-react';
 import { cn } from '@/utils/cn';
 
+import { formatRelativeFreshness } from '@pakprice/shared';
+
 interface StoreOfferCardProps {
   storeName: string;
   storeLogo?: string | null;
@@ -17,6 +19,8 @@ interface StoreOfferCardProps {
   lastScrapedAt: string;
   /** When true, marks the cheapest fresh in-stock offer row. */
   isLowest?: boolean;
+  /** Lowest eligible in-stock price for rendering honest +Rs. X diff. */
+  lowestInStockPrice?: number | null;
 }
 
 /**
@@ -35,21 +39,28 @@ export function StoreOfferCard({
   productUrl,
   lastScrapedAt,
   isLowest = false,
+  lowestInStockPrice = null,
 }: StoreOfferCardProps) {
   const isStale = lastScrapedAt
     ? Date.now() - new Date(lastScrapedAt).getTime() > 72 * 60 * 60 * 1000
     : true;
 
-  const timeAgo = lastScrapedAt
-    ? new Date(lastScrapedAt).toLocaleDateString('en-US', {
+  const exactTimestamp = lastScrapedAt
+    ? new Date(lastScrapedAt).toLocaleString('en-US', {
         month: 'short',
         day: 'numeric',
+        year: 'numeric',
         hour: 'numeric',
         minute: '2-digit',
       })
     : '';
+  const relativeFreshness = formatRelativeFreshness(lastScrapedAt);
 
   const showLowestBadge = isLowest && inStock && !isStale;
+  const priceDiff =
+    inStock && lowestInStockPrice !== null && lowestInStockPrice > 0 && price > lowestInStockPrice
+      ? price - lowestInStockPrice
+      : 0;
 
   const shippingLabel =
     shippingFee === 0 ? 'Free Shipping' : `+ Rs. ${shippingFee.toLocaleString('en-PK')} Shipping`;
@@ -106,11 +117,14 @@ export function StoreOfferCard({
             </span>
             <span>&middot;</span>
             <span>{shippingLabel}</span>
-            {timeAgo && (
-              <span className="hidden sm:inline-flex items-center gap-1 whitespace-nowrap">
+            {relativeFreshness && (
+              <span
+                className="hidden sm:inline-flex items-center gap-1 whitespace-nowrap"
+                title={exactTimestamp}
+              >
                 <span>&middot;</span>
                 <Clock className="w-3 h-3" />
-                {timeAgo}
+                {relativeFreshness}
               </span>
             )}
           </div>
@@ -124,6 +138,11 @@ export function StoreOfferCard({
             Rs. {price.toLocaleString('en-PK')}
           </span>
         </div>
+        {priceDiff > 0 && (
+          <span className="block text-[11px] font-medium text-[#78716C] font-price tabular-nums whitespace-nowrap">
+            +Rs. {priceDiff.toLocaleString('en-PK')}
+          </span>
+        )}
         {originalPrice && originalPrice > price && (
           <span className="block text-[11px] text-[#78716C] line-through font-price tabular-nums">
             Rs. {originalPrice.toLocaleString('en-PK')}

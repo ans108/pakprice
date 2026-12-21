@@ -2,12 +2,12 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, Loader2, ArrowRight, X } from 'lucide-react';
+import { Search, Loader2, ArrowRight, X, Tag, FolderOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { productService } from '@/services/productService';
 import { recordRecentQuery } from '@/lib/recentActivity';
-import type { SearchSuggestion } from '@/types';
+import type { RichSearchSuggestResponse } from '@/types';
 import { cn } from '@/utils/cn';
 import ProductImage from '@/components/products/ProductImage';
 
@@ -40,7 +40,7 @@ export default function SearchBox({
   showPopular = true,
 }: SearchBoxProps) {
   const [query, setQuery] = useState(initialQuery);
-  const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
+  const [suggestData, setSuggestData] = useState<RichSearchSuggestResponse | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
@@ -49,7 +49,12 @@ export default function SearchBox({
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef<number>(0);
+
+  const suggestions = suggestData?.products ?? [];
+  const suggestCategories = suggestData?.categories ?? [];
+  const suggestBrands = suggestData?.brands ?? [];
 
   // Close suggestions when clicking outside
   useEffect(() => {
@@ -65,46 +70,49 @@ export default function SearchBox({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Fetch suggestions when query changes (debounced by ~300ms, latest query wins)
+  // Fetch rich suggestions when query changes (debounced ~220ms, AbortController + latest-wins)
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2) {
-      setSuggestions([]);
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+      setSuggestData(null);
       setIsOpen(false);
       setIsLoading(false);
       return;
     }
 
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-    }
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
 
     const currentReqId = ++requestIdRef.current;
 
     debounceTimerRef.current = setTimeout(async () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
       setIsLoading(true);
       try {
-        const results = await productService.getSuggestions(trimmed);
-        if (currentReqId === requestIdRef.current) {
-          setSuggestions(results);
+        const res = await productService.getRichSuggestions(trimmed, controller.signal);
+        if (!controller.signal.aborted && currentReqId === requestIdRef.current) {
+          setSuggestData(res);
           setIsOpen(true);
           setSelectedIndex(-1);
         }
-      } catch (err) {
+      } catch (err: any) {
+        if (controller.signal.aborted || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
+          return;
+        }
         if (currentReqId === requestIdRef.current) {
-          setSuggestions([]);
+          setSuggestData({ success: true, products: [], categories: [], brands: [] });
         }
       } finally {
-        if (currentReqId === requestIdRef.current) {
+        if (!controller.signal.aborted && currentReqId === requestIdRef.current) {
           setIsLoading(false);
         }
       }
-    }, 300);
+    }, 220);
 
     return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     };
   }, [query]);
 
@@ -145,10 +153,16 @@ export default function SearchBox({
   };
 
   const handleClear = () => {
+    if (abortControllerRef.current) abortControllerRef.current.abort();
     setQuery('');
-    setSuggestions([]);
+    setSuggestData(null);
     setIsOpen(false);
     inputRef.current?.focus();
+  };
+
+  const navigateToFilter = (params: string) => {
+    setIsOpen(false);
+    router.push(`/search?${params}`);
   };
 
   const handlePopularClick = (term: string) => {
@@ -234,7 +248,7 @@ export default function SearchBox({
           </div>
         </form>
 
-        {/* Autocomplete Dropdown */}
+        {/* Rich Autocomplete Dropdown */}
         {isOpen && (
           <div
             id="search-suggestions-dropdown"
@@ -242,15 +256,43 @@ export default function SearchBox({
               'absolute left-0 right-0 top-full mt-2 z-50 w-full',
               'rounded-2xl border border-[#E7E5E4] bg-white shadow-2xl',
               'animate-in fade-in-0 zoom-in-95 duration-150',
-              'max-h-[55vh] overflow-y-auto overscroll-contain'
+              'max-h-[60vh] overflow-y-auto overscroll-contain'
             )}
             style={{ zIndex: 9999 }}
             role="listbox"
           >
             <div className="p-2 flex flex-col gap-0.5">
-              <div className="px-3 py-2 text-[11px] font-semibold text-[#78716C] uppercase tracking-wider flex items-center justify-between border-b border-[#F5F5F4] mb-1">
-                <span>Suggested Products</span>
-                <span>Direct Match</span>
+              {/* Brand / Category quick-jump pills */}
+              {(suggestBrands.length > 0 || suggestCategories.length > 0) && (
+                <div className="px-2.5 py-2 flex flex-wrap items-center gap-1.5 border-b border-[#F5F5F4] mb-1">
+                  {suggestBrands.map((b) => (
+                    <button
+                      key={`brand-${b.slug}`}
+                      type="button"
+                      onClick={() => navigateToFilter(`brand=${encodeURIComponent(b.slug)}`)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5F5F4] hover:bg-[#111111] hover:text-white text-[11px] font-semibold text-[#111111] transition-colors cursor-pointer"
+                    >
+                      <Tag className="w-3 h-3" />
+                      <span>All {b.name} &rarr;</span>
+                    </button>
+                  ))}
+                  {suggestCategories.map((c) => (
+                    <button
+                      key={`cat-${c.slug}`}
+                      type="button"
+                      onClick={() => navigateToFilter(`category=${encodeURIComponent(c.slug)}`)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F0FDF4] hover:bg-[#16A34A] hover:text-white border border-[#BBF7D0] text-[11px] font-semibold text-[#15803D] transition-colors cursor-pointer"
+                    >
+                      <FolderOpen className="w-3 h-3" />
+                      <span>{c.name} &rarr;</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="px-3 py-1.5 text-[10px] font-semibold text-[#78716C] uppercase tracking-wider flex items-center justify-between">
+                <span>Products</span>
+                <span>Live Price</span>
               </div>
 
               {suggestions.length === 0 ? (
@@ -260,22 +302,22 @@ export default function SearchBox({
               ) : (
                 suggestions.map((item, idx) => (
                   <div
-                    key={item.id}
+                    key={item.slug}
                     role="option"
                     aria-selected={selectedIndex === idx}
                     onClick={() => navigateToProduct(item.slug)}
                     onMouseEnter={() => setSelectedIndex(idx)}
                     className={cn(
-                      'flex items-center gap-3 px-3 py-2.5 rounded-xl cursor-pointer transition-colors text-left',
+                      'flex items-center gap-3 px-2.5 sm:px-3 py-2 rounded-xl cursor-pointer transition-colors text-left',
                       selectedIndex === idx
                         ? 'bg-[#F5F5F4] text-[#111111]'
                         : 'hover:bg-[#F5F5F4]/60 text-[#111111]'
                     )}
                   >
-                    {/* Thumbnail */}
-                    <div className="relative w-10 h-10 rounded-lg bg-[#F5F5F4] overflow-hidden flex-shrink-0 border border-[#E7E5E4]/60">
+                    {/* 44x44 Thumbnail */}
+                    <div className="relative w-11 h-11 rounded-lg bg-[#F5F5F4] overflow-hidden flex-shrink-0 border border-[#E7E5E4]/60">
                       <ProductImage
-                        product={{ name: item.name, image_url: item.thumbnail }}
+                        product={{ name: item.name, image_url: item.imageUrl }}
                         fill
                         className="object-contain p-1 mix-blend-multiply"
                       />
@@ -286,26 +328,44 @@ export default function SearchBox({
                       <span className="text-sm font-semibold text-[#111111] line-clamp-1">
                         {item.name}
                       </span>
-                      <div className="flex items-center gap-1.5 text-xs text-[#78716C]">
+                      <div className="flex items-center gap-1.5 text-xs text-[#78716C] min-w-0">
                         {item.brand && (
-                          <span className="font-semibold text-[#57534E]">
-                            {item.brand.name}
+                          <span className="font-semibold text-[#57534E] shrink-0">
+                            {item.brand}
                           </span>
                         )}
                         {item.brand && item.category && <span>&middot;</span>}
                         {item.category && (
-                          <span className="line-clamp-1">{item.category.name}</span>
+                          <span className="truncate">{item.category}</span>
                         )}
                       </div>
                     </div>
 
-                    {/* Arrow CTA */}
-                    <ArrowRight
-                      className={cn(
-                        'w-4 h-4 text-[#78716C] flex-shrink-0 transition-transform',
-                        selectedIndex === idx && 'text-[#111111] translate-x-0.5'
+                    {/* Price + Store Count / Stock */}
+                    <div className="flex flex-col items-end shrink-0 gap-0.5">
+                      {item.minPrice && item.minPrice > 0 ? (
+                        <span className="font-price text-xs sm:text-sm font-bold text-[#111111] tabular-nums whitespace-nowrap">
+                          Rs. {item.minPrice.toLocaleString('en-PK')}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-medium text-[#78716C]">Check price</span>
                       )}
-                    />
+                      {item.inStock ? (
+                        item.storeCount > 1 ? (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#BBF7D0]/60 text-[10px] font-semibold tabular-nums whitespace-nowrap">
+                            {item.storeCount} Stores
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-medium text-[#16A34A] whitespace-nowrap">
+                            In Stock
+                          </span>
+                        )
+                      ) : (
+                        <span className="text-[10px] font-medium text-[#78716C] whitespace-nowrap">
+                          Out of Stock
+                        </span>
+                      )}
+                    </div>
                   </div>
                 ))
               )}

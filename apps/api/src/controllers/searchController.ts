@@ -7,6 +7,8 @@ import {
   parseSort,
   parseSearchQuery,
   validateSlug,
+  parseBrandSlugs,
+  parseSpecFilter,
   parsePriceFilter,
   parseBooleanFilter,
   parseIntFilter,
@@ -54,19 +56,30 @@ export const searchController = {
       const rawStore = String(req.query.store ?? '').trim().toLowerCase();
 
       const categorySlug = rawCategory ? (validateSlug(rawCategory) ?? undefined) : undefined;
-      const brandSlug = rawBrand ? (validateSlug(rawBrand) ?? undefined) : undefined;
+      const brandSlugs = parseBrandSlugs(rawBrand);
+      const brandSlug = brandSlugs.length === 1 ? brandSlugs[0] : undefined;
       const storeSlug = rawStore ? (validateSlug(rawStore) ?? undefined) : undefined;
+      const ram = parseSpecFilter(req.query.ram);
+      const storage = parseSpecFilter(req.query.storage);
 
       const minPrice = parsePriceFilter(req.query.minPrice);
       const maxPrice = parsePriceFilter(req.query.maxPrice);
       const inStockOnly = parseBooleanFilter(req.query.inStock);
       const minStores = parseIntFilter(req.query.minStores, 1, 50);
 
+      if (rawBrand && brandSlugs.length === 0) {
+        res.status(200).json({ success: true, data: [], pagination: { page: 1, limit: pagination.limit, total: 0, totalPages: 0 } });
+        return;
+      }
+
       const service = getService();
       const result = await service.listProducts({
         q,
         categorySlug,
         brandSlug,
+        brandSlugs: brandSlugs.length > 0 ? brandSlugs : undefined,
+        ram,
+        storage,
         minPrice,
         maxPrice,
         storeSlug,
@@ -79,6 +92,35 @@ export const searchController = {
       res.status(200).json(result);
     } catch (err) {
       logger.error({ err }, 'searchController.search failed');
+      internalErrorResponse(res);
+    }
+  },
+
+  /**
+   * GET /api/v1/search/suggest
+   *
+   * Rich autocomplete endpoint returning products (up to 6 with price/storeCount/inStock),
+   * matching categories (up to 2), and matching brands (up to 2).
+   */
+  async suggest(req: Request, res: Response): Promise<void> {
+    if (!isSupabaseConfigured || !supabase) {
+      dbNotConfiguredResponse(res);
+      return;
+    }
+
+    try {
+      const q = parseSearchQuery(req.query as Record<string, unknown>);
+      if (!q || q.length < 2) {
+        res.status(200).json({ success: true, products: [], categories: [], brands: [] });
+        return;
+      }
+
+      const limit = parseIntFilter(req.query.limit, 1, 12) ?? 6;
+      const service = getService();
+      const result = await service.getRichSearchSuggestions(q, limit);
+      res.status(200).json(result);
+    } catch (err) {
+      logger.error({ err }, 'searchController.suggest failed');
       internalErrorResponse(res);
     }
   },

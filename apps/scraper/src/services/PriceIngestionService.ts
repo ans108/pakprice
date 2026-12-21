@@ -12,6 +12,8 @@ import {
   buildVariantName, 
   buildNormalizedVariantName,
   normalizeModelNumber,
+  cleanCanonicalTitle,
+  extractBaseModelKey,
 } from '@pakprice/shared';
 
 export interface IngestionOptions {
@@ -183,41 +185,55 @@ export class PriceIngestionService {
           return { action: 'dry_run_new' };
         }
 
-        // We need to create a new product and/or variant.
-        const normalizedName = normalizeProductName(scraped.name);
-        
+        // Clean marketing spam & compute canonical parent model key for unified grouping
+        const categorySlug = inferCanonicalCategorySlug(scraped, options?.categorySlugHint);
+        const cleanedTitle = cleanCanonicalTitle(scraped.name, categorySlug);
+        const normalizedName = normalizeProductName(cleanedTitle || scraped.name);
+
         // Infer brand from scraped.brand (creating clean new brand rows when supported) or words in product name
         let brand = scraped.brand ? await this.productRepo.getBrandByName(scraped.brand) : null;
         if (!brand && scraped.brand && typeof (this.productRepo as any).getOrCreateBrand === 'function') {
           brand = await (this.productRepo as any).getOrCreateBrand(scraped.brand);
         }
         if (!brand) {
-          const words = scraped.name.split(/\s+/);
+          const words = cleanedTitle.split(/\s+/);
           for (const word of words.slice(0, 3)) {
             brand = await this.productRepo.getBrandByName(word);
             if (brand) break;
           }
         }
 
-        // Infer canonical category slug cleanly (never misclassifying accessories as mobiles, always non-null fallback)
-        const categorySlug = inferCanonicalCategorySlug(scraped, options?.categorySlugHint);
+        const baseModel = extractBaseModelKey(cleanedTitle, brand?.name || scraped.brand, categorySlug);
+        const effectiveRamGb = scraped.ramGb ?? baseModel.extractedRamGb ?? null;
+        const effectiveStorageGb = scraped.storageGb ?? baseModel.extractedStorageGb ?? null;
+        const effectiveColor = scraped.color ?? baseModel.extractedColor ?? null;
+
         const category =
           (await this.productRepo.getCategoryBySlug(categorySlug)) ||
           (await this.productRepo.getCategoryBySlug('electronics'));
         
-        // Check if product family already exists (but no compatible variant)
+        // Check if canonical parent product family already exists (exact name or base parent display name)
         let product = await this.productRepo.fuzzySearchProduct(normalizedName, brand ? brand.id : null);
+        if (!product && baseModel.baseKey && baseModel.parentDisplayName) {
+          const parentNorm = normalizeProductName(baseModel.parentDisplayName);
+          if (parentNorm && parentNorm !== normalizedName) {
+            product = await this.productRepo.fuzzySearchProduct(parentNorm, brand ? brand.id : null);
+          }
+        }
         
         if (!product) {
+          const canonicalName =
+            baseModel.baseKey && baseModel.parentDisplayName ? baseModel.parentDisplayName : cleanedTitle;
+          const canonicalNorm = normalizeProductName(canonicalName);
           // Create product (plain-text description capped at 500 chars to protect Supabase Free Tier storage)
           product = await this.productRepo.createProduct({
-            name: scraped.name,
-            slug: generateProductSlug(brand ? brand.name : 'unknown', scraped.name),
+            name: canonicalName,
+            slug: generateProductSlug(brand ? brand.name : 'unknown', canonicalName),
             brand_id: brand ? brand.id : null,
             category_id: category ? category.id : null,
             description: sanitizePlainDescription(scraped.description, 500),
             image_url: scraped.imageUrl || null,
-            normalized_name: normalizedName,
+            normalized_name: canonicalNorm,
           } as any);
           
           if (!product) throw new Error('Failed to create product');
@@ -225,16 +241,22 @@ export class PriceIngestionService {
           isNewProduct = true;
         }
 
-        // Create variant
-        const variantName = buildVariantName(scraped.ramGb || null, scraped.storageGb || null, scraped.color || null);
-        const normalizedVariantName = buildNormalizedVariantName(scraped.ramGb || null, scraped.storageGb || null, scraped.color || null);
+        // Create variant (preserving exact RAM/storage/color/appliance sub-code labels)
+        const rawVariantName =
+          baseModel.variantLabel ||
+          buildVariantName(effectiveRamGb, effectiveStorageGb, effectiveColor);
+        const variantName =
+          baseModel.applianceSubCode && baseModel.variantLabel
+            ? baseModel.variantLabel
+            : rawVariantName;
+        const normalizedVariantName = buildNormalizedVariantName(effectiveRamGb, effectiveStorageGb, effectiveColor);
         
         const variant = await this.productRepo.createVariant({
           product_id: product.id,
           name: variantName,
-          ram_gb: scraped.ramGb || null,
-          storage_gb: scraped.storageGb || null,
-          color: scraped.color || null,
+          ram_gb: effectiveRamGb,
+          storage_gb: effectiveStorageGb,
+          color: effectiveColor,
           model_number: scraped.modelNumber ? normalizeModelNumber(scraped.modelNumber) : null,
           image_url: scraped.imageUrl || null,
           sku: scraped.sku || null,

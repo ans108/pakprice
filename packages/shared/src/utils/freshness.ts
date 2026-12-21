@@ -69,3 +69,28 @@ export function deriveAvailabilityStatus(
 
   return inStock ? 'in_stock' : 'out_of_stock';
 }
+
+/**
+ * Format a timestamp into a compact human-friendly relative freshness string
+ * (e.g., "Updated 3h ago", "Updated today", "Updated 2d ago").
+ */
+export function formatRelativeFreshness(lastScrapedAt: string | null | undefined): string {
+  if (!lastScrapedAt) return '';
+  const ts = new Date(lastScrapedAt).getTime();
+  if (Number.isNaN(ts)) return '';
+
+  const diffMs = Math.max(0, Date.now() - ts);
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 5) return 'Updated just now';
+  if (mins < 60) return `Updated ${mins}m ago`;
+
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `Updated ${hours}h ago`;
+
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'Updated yesterday';
+  if (days < 30) return `Updated ${days}d ago`;
+
+  const months = Math.floor(days / 30);
+  return `Updated ${months}mo ago`;
+}

@@ -12,8 +12,10 @@ interface SortSelectProps {
 
 const SORT_OPTIONS: { value: SearchSortOption; label: string }[] = [
   { value: 'relevance', label: 'Relevance (Best Match)' },
-  { value: 'price_asc', label: 'Lowest Price (Rs.)' },
-  { value: 'store_count_desc', label: 'Most Stores' },
+  { value: 'price_asc', label: 'Price: Low to High' },
+  { value: 'price_desc', label: 'Price: High to Low' },
+  { value: 'stores_desc', label: 'Most Stores' },
+  { value: 'discount_desc', label: 'Biggest Discount' },
   { value: 'newest', label: 'Recently Updated' },
   { value: 'name_asc', label: 'Name A–Z' },
   { value: 'name_desc', label: 'Name Z–A' },

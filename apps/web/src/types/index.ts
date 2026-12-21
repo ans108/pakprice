@@ -43,9 +43,13 @@ export type {
   BankOffer,
   StoreOffer,
   FinalPriceBreakdown,
-  // 6H
+  // 6H & 11B
   SearchSuggestion,
   SearchSuggestionsResponse,
+  RichSearchSuggestResponse,
   SearchSortOption,
+  ProductPriceStats30d,
+  SearchFacetOption,
+  SearchFacets,
 } from '@pakprice/shared';
 

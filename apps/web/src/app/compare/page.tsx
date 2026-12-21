@@ -45,10 +45,10 @@ function parseSlugs(raw: string): string[] {
 export default async function ComparePage({
   searchParams,
 }: {
-  searchParams: Promise<{ products?: string }>;
+  searchParams: Promise<{ slugs?: string; products?: string }>;
 }) {
   const params = await searchParams;
-  const productsParam = params.products;
+  const productsParam = params.slugs || params.products;
 
   // No products parameter → empty state
   if (!productsParam) {

@@ -18,6 +18,10 @@ import {
   AvailabilityStatus,
   SearchSuggestion,
   SearchSuggestionsResponse,
+  RichSearchSuggestResponse,
+  expandPakistaniSearchQuery,
+  hasAccessoryIntent,
+  isAccessoryTitle,
 } from '@pakprice/shared';
 
 /**
@@ -56,16 +60,24 @@ export class ProductService {
       filters.storeSlug !== undefined ||
       filters.inStockOnly !== undefined ||
       filters.minStores !== undefined ||
+      Boolean(filters.ram) ||
+      Boolean(filters.storage) ||
+      (filters.brandSlugs?.length ?? 0) > 1 ||
       filters.sort === 'price_asc' ||
+      filters.sort === 'price_desc' ||
+      filters.sort === 'discount_desc' ||
+      filters.sort === 'stores_desc' ||
       filters.sort === 'store_count_desc';
 
-    // LRU Search Cache (Phase 16) - 60s TTL
+    // LRU Search Cache (Phase 16 / 11B) - 60s TTL
     let cacheKey = '';
     if (hasSearchQuery || hasDerivedFilters) {
       cacheKey = [
         q,
         filters.categorySlug || '',
-        filters.brandSlug || '',
+        (filters.brandSlugs && filters.brandSlugs.length > 0 ? filters.brandSlugs.join(',') : filters.brandSlug || ''),
+        filters.ram || '',
+        filters.storage || '',
         filters.minPrice !== undefined ? String(filters.minPrice) : '',
         filters.maxPrice !== undefined ? String(filters.maxPrice) : '',
         filters.storeSlug || '',
@@ -82,12 +94,36 @@ export class ProductService {
       }
     }
 
-    const { rows, total, isCandidateSet } = await this.repo.findProducts(filters);
+    const facetsPromise = this.repo.findSearchFacets({
+      q: hasSearchQuery ? q : undefined,
+      categorySlug: filters.categorySlug,
+      storeSlug: filters.storeSlug,
+    });
+
+    const [{ rows, total, isCandidateSet }, facets] = await Promise.all([
+      this.repo.findProducts(filters),
+      facetsPromise,
+    ]);
 
     if (!isCandidateSet) {
       const data: ProductWithRelations[] = rows.map(mapProduct);
       const pagination = buildPaginationMeta(total, filters.pagination.page, filters.pagination.limit);
-      const fastResult: ProductListResponse = { success: true, data, pagination };
+      let didYouMean: string | null = null;
+      let relaxedMatches: ProductWithRelations[] = [];
+
+      if (total === 0 && hasSearchQuery) {
+        const rescue = await this.repo.findDidYouMeanAndRelaxed(q);
+        didYouMean = rescue.didYouMean;
+        relaxedMatches = rescue.relaxedMatches.map(mapProduct);
+      }
+
+      const fastResult: ProductListResponse = {
+        success: true,
+        data,
+        pagination,
+        facets,
+        ...(total === 0 && hasSearchQuery ? { didYouMean, relaxedMatches } : {}),
+      };
       if (cacheKey) {
         memoryCache.set('search_results', cacheKey, fastResult, 60 * 1000);
       }
@@ -163,6 +199,26 @@ export class ProductService {
         }
       }
 
+      if (filters.ram) {
+        const targets = filters.ram.split(',').map((s) => s.toLowerCase());
+        const matchesRam = (item.raw.variants || []).some((v: any) =>
+          v.ram_gb ? targets.includes(`${v.ram_gb}gb`) : false
+        );
+        if (!matchesRam) return false;
+      }
+
+      if (filters.storage) {
+        const targets = filters.storage.split(',').map((s) => s.toLowerCase());
+        const matchesStorage = (item.raw.variants || []).some((v: any) => {
+          if (!v.storage_gb) return false;
+          const tok = v.storage_gb >= 1024 && v.storage_gb % 1024 === 0
+            ? `${v.storage_gb / 1024}tb`
+            : `${v.storage_gb}gb`;
+          return targets.includes(tok);
+        });
+        if (!matchesStorage) return false;
+      }
+
       return true;
     });
 
@@ -180,7 +236,15 @@ export class ProductService {
         return pA.id.localeCompare(pB.id);
       }
 
-      if (sort === 'store_count_desc') {
+      if (sort === 'price_desc') {
+        const priceA = pA.lowest_price ?? -Infinity;
+        const priceB = pB.lowest_price ?? -Infinity;
+        if (priceA !== priceB) return priceB - priceA;
+        if (b.score !== a.score) return b.score - a.score;
+        return pA.id.localeCompare(pB.id);
+      }
+
+      if (sort === 'store_count_desc' || sort === 'stores_desc') {
         const countA = pA.store_count ?? 0;
         const countB = pB.store_count ?? 0;
         if (countA !== countB) return countB - countA;
@@ -188,6 +252,20 @@ export class ProductService {
         const priceB = pB.lowest_price ?? Infinity;
         if (priceA !== priceB) return priceA - priceB;
         return pA.id.localeCompare(pB.id);
+      }
+
+      if (sort === 'discount_desc') {
+        const maxDisc = (r: any) =>
+          Math.max(
+            0,
+            ...(r.variants || []).flatMap((v: any) =>
+              (v.prices || []).map((pr: any) => (pr.in_stock ? Number(pr.discount_percent ?? 0) : 0))
+            )
+          );
+        const dA = maxDisc(a.raw);
+        const dB = maxDisc(b.raw);
+        if (dA !== dB) return dB - dA;
+        return (pB.store_count ?? 0) - (pA.store_count ?? 0);
       }
 
       if (sort === 'name_asc') {
@@ -223,7 +301,21 @@ export class ProductService {
     const offset = (page - 1) * limit;
     const pagedItems = filtered.slice(offset, offset + limit).map((item) => item.product);
     const pagination = buildPaginationMeta(totalCount, page, limit);
-    const result: ProductListResponse = { success: true, data: pagedItems, pagination };
+    let didYouMean: string | null = null;
+    let relaxedMatches: ProductWithRelations[] = [];
+    if (totalCount === 0 && hasSearchQuery) {
+      const rescue = await this.repo.findDidYouMeanAndRelaxed(q);
+      didYouMean = rescue.didYouMean;
+      relaxedMatches = rescue.relaxedMatches.map(mapProduct);
+    }
+
+    const result: ProductListResponse = {
+      success: true,
+      data: pagedItems,
+      pagination,
+      facets,
+      ...(totalCount === 0 && hasSearchQuery ? { didYouMean, relaxedMatches } : {}),
+    };
 
     if (cacheKey) {
       memoryCache.set('search_results', cacheKey, result, 60 * 1000);
@@ -244,8 +336,38 @@ export class ProductService {
       brand: r.brand ? { name: r.brand.name, slug: r.brand.slug } : null,
       category: r.category ? { name: r.category.name, slug: r.category.slug } : null,
       thumbnail: r.image_url ?? null,
+      minPrice: r.min_price ?? null,
+      storeCount: r.store_count ?? 0,
+      variantCount: r.variant_count,
+      inStock: r.in_stock,
     }));
     return { success: true, data: suggestions };
+  }
+
+  async getRichSearchSuggestions(q: string, limit = 6): Promise<RichSearchSuggestResponse> {
+    const { products, categories, brands } = await this.repo.findRichSuggestions(q, limit);
+    return {
+      success: true,
+      products: products.map((r: any) => ({
+        slug: r.slug,
+        name: r.name,
+        brand: r.brand?.name ?? null,
+        brandSlug: r.brand?.slug ?? null,
+        category: r.category?.name ?? null,
+        categorySlug: r.category?.slug ?? null,
+        imageUrl: r.image_url ?? null,
+        minPrice: r.min_price ?? null,
+        storeCount: r.store_count ?? 0,
+        variantCount: r.variant_count ?? 1,
+        inStock: Boolean(r.in_stock),
+      })),
+      categories,
+      brands,
+    };
+  }
+
+  async getSlugRedirect(oldSlug: string): Promise<string | null> {
+    return this.repo.findSlugRedirect(oldSlug);
   }
 
   // ── Single product detail ──────────────────────────────────────────────
@@ -297,12 +419,27 @@ export class ProductService {
       };
     });
 
+    // Compute real 30-day price history verdict for the default selected variant (highest store count, lowest in-stock)
+    let priceStats = null;
+    if (product.default_variant_id) {
+      const defVar = variantsWithPrices.find((v) => v.id === product.default_variant_id);
+      const inStockPrices = (defVar?.prices || [])
+        .filter((pr: any) => pr && pr.in_stock && Number(pr.price) > 0)
+        .map((pr: any) => Number(pr.price));
+      const currentLowestInStock = inStockPrices.length > 0 ? Math.min(...inStockPrices) : null;
+      priceStats = await this.repo.findVariant30dPriceStats(
+        product.default_variant_id,
+        currentLowestInStock
+      );
+    }
+
     return {
       success: true,
       data: {
         product,
         variants: variantsWithPrices as any,
         prices,
+        priceStats,
       },
     };
   }
@@ -764,7 +901,8 @@ function calculateRelevanceScore(
   raw: any,
   query: string
 ): number {
-  const qNorm = normalizeText(query);
+  const expanded = expandPakistaniSearchQuery(query);
+  const qNorm = normalizeText(expanded.sqlQuery || query);
   const pNorm = normalizeText(product.normalized_name || product.name);
   const qTokens = qNorm.split(' ').filter(Boolean);
   const pTokens = pNorm.split(' ').filter(Boolean);
@@ -895,11 +1033,37 @@ function calculateRelevanceScore(
       if (hasInStock) break;
     }
   }
-  const inStockBoost = hasInStock ? 20 : 0;
+  const inStockBoost = hasInStock ? 30 : 0;
 
-  // ── Length Conciseness Penalty (-1 * min(extra_chars, 30)) ─────────
+  // ── Model-Code Boost (+120) ─────────────────────────────────────────
+  let modelCodeBoost = 0;
+  if (expanded.detectedModelCodes.length > 0) {
+    const compactP = pNorm.replace(/\s+/g, '');
+    for (const code of expanded.detectedModelCodes) {
+      const normCode = normalizeText(code);
+      const compactCode = normCode.replace(/\s+/g, '');
+      if (normCode && pNorm.includes(normCode)) {
+        modelCodeBoost = 120;
+        break;
+      }
+      if (compactCode && compactP.includes(compactCode)) {
+        modelCodeBoost = 95;
+      }
+    }
+  }
+
+  // ── Accessory Demotion (-40 when query lacks accessory intent) ──────
+  const catSlug = product.category?.slug || '';
+  const accessoryPenalty =
+    !hasAccessoryIntent(query) &&
+    (isAccessoryTitle(product.name) ||
+      ['computer-accessories', 'gaming-accessories', 'fashion-accessories'].includes(catSlug))
+      ? -40
+      : 0;
+
+  // ── Length Conciseness Penalty (-0.15 * len, capped softly) ─────────
   const extraChars = Math.max(0, pNorm.length - qNorm.length);
-  const lengthPenalty = -Math.min(extraChars, 30);
+  const lengthPenalty = -Math.min(Math.round(extraChars * 0.4), 30);
 
-  return baseScore + variantModifier + multiStoreBoost + inStockBoost + lengthPenalty;
+  return baseScore + modelCodeBoost + variantModifier + multiStoreBoost + inStockBoost + accessoryPenalty + lengthPenalty;
 }

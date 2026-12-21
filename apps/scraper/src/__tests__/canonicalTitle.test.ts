@@ -1,0 +1,148 @@
+/**
+ * Unit tests for Increment 11B canonical title cleaning, parent-model grouping,
+ * Pakistani shopping synonym expansion, and accessory intent detection.
+ */
+
+import {
+  cleanCanonicalTitle,
+  extractBaseModelKey,
+  expandPakistaniSearchQuery,
+  hasAccessoryIntent,
+  isAccessoryTitle,
+  formatRelativeFreshness,
+} from '@pakprice/shared';
+
+let passed = 0;
+let failed = 0;
+
+function assert(cond: boolean, msg: string, detail?: unknown) {
+  if (cond) {
+    passed++;
+    console.log(`  [PASS] ${msg}`);
+  } else {
+    failed++;
+    console.error(`  [FAIL] ${msg}`, detail !== undefined ? detail : '');
+  }
+}
+
+console.log('─── Running Canonical Title & Smart Search Tests (Increment 11B) ───\n');
+
+// 1. cleanCanonicalTitle
+assert(
+  cleanCanonicalTitle('Xiaomi Redmi 17T 5G Dual Sim With Official Warranty') === 'Xiaomi Redmi 17T 5G',
+  'Strips Dual Sim With Official Warranty spam cleanly'
+);
+assert(
+  cleanCanonicalTitle('Haier Haier HRF-316 11 Cubic Feet Refrigerator Price in Pakistan - 100% Original Free Shipping') ===
+    'Haier HRF-316 11 CFT Refrigerator',
+  'Deduplicates consecutive brand, converts Cubic Feet -> CFT, strips spam & trailing dashes'
+);
+assert(
+  cleanCanonicalTitle('Soundpeats Soundpeats Air4 Pro | Free Delivery | Best Price') === 'Soundpeats Air4 Pro',
+  'Deduplicates Soundpeats Soundpeats and strips pipe spam'
+);
+assert(
+  cleanCanonicalTitle('Samsung 55 Inches 4K QLED TV (Official Brand Warranty)') === 'Samsung 55 Inch 4K QLED TV',
+  'Normalizes Inches -> Inch and drops spam-only parenthetical'
+);
+assert(
+  cleanCanonicalTitle('Guess Originals Type 1 EDP 100ml') === 'Guess Originals Type 1 EDP 100ml',
+  'Preserves legitimate brand words like Guess Originals'
+);
+
+// 2. extractBaseModelKey — Mobiles (strict differentiators preserved)
+const redmi17Base = extractBaseModelKey('Xiaomi Redmi 17', 'Xiaomi', 'mobiles');
+const redmi17_8_256 = extractBaseModelKey('Xiaomi Redmi 17 8GB 256GB', 'Xiaomi', 'mobiles');
+const redmi17_5g = extractBaseModelKey('Xiaomi Redmi 17 5G', 'Xiaomi', 'mobiles');
+const redmi17t_5g = extractBaseModelKey('Xiaomi Redmi 17T 5G Dual Sim With Official Warranty', 'Xiaomi', 'mobiles');
+const note17_5g = extractBaseModelKey('Xiaomi Redmi Note 17 5G', 'Xiaomi', 'mobiles');
+const note17_pro_5g = extractBaseModelKey('Xiaomi Redmi Note 17 Pro 5G', 'Xiaomi', 'mobiles');
+const note17_promax_5g = extractBaseModelKey('Xiaomi Redmi Note 17 Pro Max 5G', 'Xiaomi', 'mobiles');
+
+assert(
+  redmi17Base.baseKey !== '' && redmi17Base.baseKey === redmi17_8_256.baseKey,
+  'Xiaomi Redmi 17 and Xiaomi Redmi 17 8GB 256GB share the same parent baseKey',
+  { a: redmi17Base.baseKey, b: redmi17_8_256.baseKey }
+);
+assert(
+  redmi17_8_256.extractedRamGb === 8 && redmi17_8_256.extractedStorageGb === 256,
+  'Extracts 8GB / 256GB variant specs from Xiaomi Redmi 17 8GB 256GB'
+);
+assert(
+  redmi17Base.baseKey !== redmi17_5g.baseKey,
+  'Keeps Redmi 17 (4G) distinct from Redmi 17 5G'
+);
+assert(
+  redmi17_5g.baseKey !== redmi17t_5g.baseKey && redmi17Base.baseKey !== redmi17t_5g.baseKey,
+  'Keeps Redmi 17T 5G distinct from Redmi 17 and Redmi 17 5G'
+);
+assert(
+  new Set([note17_5g.baseKey, note17_pro_5g.baseKey, note17_promax_5g.baseKey]).size === 3,
+  'Keeps Note 17 5G, Note 17 Pro 5G, and Note 17 Pro Max 5G strictly distinct'
+);
+
+const a07Naheed = extractBaseModelKey(
+  'Samsung A07 Smartphone, 6.7 Inches PLS LCD Display, 6 + 128GB, 5000mAh Battery, Green',
+  'Samsung',
+  'mobiles'
+);
+const a07Po = extractBaseModelKey('Samsung Galaxy A07 4GB 64GB', 'Samsung', 'mobiles');
+assert(
+  a07Naheed.baseKey !== '' && a07Naheed.baseKey === a07Po.baseKey,
+  'Groups Naheed Samsung A07 spec-essay with Samsung Galaxy A07',
+  { a: a07Naheed.baseKey, b: a07Po.baseKey }
+);
+
+// 3. extractBaseModelKey — Haier HRF-316 appliance color-code series unification
+const hrfSlash = extractBaseModelKey(
+  'Haier HRF-316 EPB / EPC / EPG / EPR E-Star 11 Cubic Feet Double Door Refrigerator With Official Warranty',
+  'Haier',
+  'refrigerators'
+);
+const hrfEpba = extractBaseModelKey('Haier HRF-316EPBA 11 CFT Top Mount Refrigerator', 'Haier', 'refrigerators');
+const hrfEpra = extractBaseModelKey('Haier 11 CFT Top Mount Refrigerator HRF-316EPRA', 'Haier', 'refrigerators');
+const hrfIfga = extractBaseModelKey('Haier HRF-316IFGA 11 CFT Top Mount Inverter Refrigerator', 'Haier', 'refrigerators');
+const hrfIpra = extractBaseModelKey('Haier 10 CFT Top Mount Inverter Refrigerator HRF-316IPRA', 'Haier', 'refrigerators');
+
+assert(
+  hrfSlash.baseKey !== '' &&
+    hrfSlash.baseKey === hrfEpba.baseKey &&
+    hrfEpba.baseKey === hrfEpra.baseKey,
+  'Unifies Haier HRF-316 EPB/EPC/EPG/EPR, HRF-316EPBA, and HRF-316EPRA under one parent baseKey',
+  { slash: hrfSlash.baseKey, epba: hrfEpba.baseKey, epra: hrfEpra.baseKey }
+);
+assert(
+  hrfEpba.variantLabel === 'EPBA - Black' && hrfEpra.variantLabel === 'EPRA - Red',
+  'Preserves exact appliance color/finish variant labels (EPBA - Black, EPRA - Red)',
+  { epba: hrfEpba.variantLabel, epra: hrfEpra.variantLabel }
+);
+assert(
+  hrfEpba.baseKey !== hrfIfga.baseKey && hrfEpba.baseKey !== hrfIpra.baseKey && hrfIfga.baseKey !== hrfIpra.baseKey,
+  'Keeps HRF-316EP (11 CFT), HRF-316IF (11 CFT Inverter), and HRF-316IP (10 CFT Inverter) strictly separate'
+);
+
+// 4. Accessories are never parent-merged into phones
+const caseItem = extractBaseModelKey('Pitaka Ultra-Slim Case for iPhone 16 Pro - Black/Grey', 'Pitaka', 'electronics');
+assert(caseItem.isAccessory === true && caseItem.baseKey === '', 'Excludes phone cases from parent-model merging');
+assert(isAccessoryTitle('Apple iPhone 16 Pro Screen Protector') === true, 'Flags screen protectors as accessories');
+
+// 5. Pakistani search synonyms & accessory intent
+assert(expandPakistaniSearchQuery('4/64 samsung').sqlQuery.includes('4gb 64gb'), 'Expands 4/64 -> 4gb 64gb');
+assert(expandPakistaniSearchQuery('8/256 redmi').sqlQuery.includes('8gb 256gb'), 'Expands 8/256 -> 8gb 256gb');
+assert(expandPakistaniSearchQuery('haier 1.5t ac').sqlQuery.includes('1.5 ton') && expandPakistaniSearchQuery('haier 1.5t ac').sqlQuery.includes('air conditioner'), 'Expands 1.5t ac -> 1.5 ton air conditioner');
+assert(expandPakistaniSearchQuery('haier fridge 11 cubic feet').sqlQuery.includes('refrigerator') && expandPakistaniSearchQuery('haier fridge 11 cubic feet').sqlQuery.includes('cft'), 'Expands fridge -> refrigerator and cubic feet -> cft');
+assert(expandPakistaniSearchQuery('hrf316').sqlQuery.includes('hrf-316') && expandPakistaniSearchQuery('hrf 316').sqlQuery.includes('hrf-316'), 'Normalizes hrf316 / hrf 316 -> hrf-316');
+assert(expandPakistaniSearchQuery('soundpeats airbuds').sqlQuery.includes('earbuds'), 'Expands airbuds -> earbuds');
+assert(hasAccessoryIntent('iphone 16') === false, 'hasAccessoryIntent false for phone query');
+assert(hasAccessoryIntent('iphone 16 case') === true, 'hasAccessoryIntent true for case query');
+assert(hasAccessoryIntent('usb-c charger') === true, 'hasAccessoryIntent true for charger query');
+
+// 6. Relative freshness formatter
+assert(formatRelativeFreshness(new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()) === 'Updated 3h ago', 'Formats 3h ago cleanly');
+assert(formatRelativeFreshness(new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString()) === 'Updated yesterday', 'Formats yesterday cleanly');
+
+console.log(`\n══════════════════════════════════════════════════`);
+console.log(`  RESULTS: ${passed} passed, ${failed} failed`);
+console.log(`══════════════════════════════════════════════════\n`);
+
+process.exit(failed > 0 ? 1 : 0);

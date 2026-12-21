@@ -4,6 +4,7 @@ import {
   normalizeProductName, 
   normalizeModelNumber, 
   normalizeGtin,
+  cleanCanonicalTitle,
   calculateStringSimilarity,
   isConflictingProductFamily,
   hasPackSizeConflict,
@@ -111,7 +112,8 @@ export class ProductMatcher {
       }
     }
 
-    const normalizedName = normalizeProductName(scraped.name);
+    const cleanedTitle = cleanCanonicalTitle(scraped.name);
+    const normalizedName = normalizeProductName(cleanedTitle || scraped.name);
     const brand = scraped.brand
       ? await this.productRepo.getBrandByNormalizedName(normalizeProductName(scraped.brand))
       : null;

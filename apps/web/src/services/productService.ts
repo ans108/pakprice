@@ -7,6 +7,7 @@ import type {
   SearchParams,
   SearchSuggestion,
   SearchSuggestionsResponse,
+  RichSearchSuggestResponse,
   PriceHistoryResponse,
 } from '@/types';
 
@@ -60,6 +61,23 @@ export const productService = {
       `/api/v1/search/suggestions?q=${encodeURIComponent(q.trim())}`
     );
     return response.data.data;
+  },
+
+  /**
+   * Fetch rich autocomplete results (products with PKR prices & store counts + categories + brands).
+   */
+  async getRichSuggestions(
+    q: string,
+    signal?: AbortSignal
+  ): Promise<RichSearchSuggestResponse> {
+    if (!q || q.trim().length < 2) {
+      return { success: true, products: [], categories: [], brands: [] };
+    }
+    const response = await apiClient.get<RichSearchSuggestResponse>(
+      `/api/v1/search/suggest?q=${encodeURIComponent(q.trim())}`,
+      { signal }
+    );
+    return response.data;
   },
 
   /**
@@ -146,6 +164,8 @@ function buildQueryString(params: SearchParams): string {
   if (params.store) p.set('store', params.store);
   if (params.inStock !== undefined && params.inStock !== null) p.set('inStock', String(params.inStock));
   if (params.minStores !== undefined && params.minStores !== null) p.set('minStores', String(params.minStores));
+  if (params.ram) p.set('ram', params.ram);
+  if (params.storage) p.set('storage', params.storage);
   if (params.page) p.set('page', String(params.page));
   if (params.limit) p.set('limit', String(params.limit));
   if (params.sort) p.set('sort', params.sort);

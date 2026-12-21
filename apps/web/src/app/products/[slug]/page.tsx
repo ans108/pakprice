@@ -1,6 +1,6 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import { ChevronRight, Sparkles, ArrowRight } from 'lucide-react';
 import { productService } from '@/services/productService';
@@ -28,6 +28,9 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
 
   try {
     const result = await getCachedProduct(slug);
+    if (result.redirectSlug) {
+      return { title: 'Redirecting...' };
+    }
     const { product } = result.data;
     const brandName = product.brand?.name?.trim() ?? '';
     const shouldPrependBrand = brandName && !product.name.toLowerCase().startsWith(brandName.toLowerCase());
@@ -68,7 +71,11 @@ export default async function ProductPage({ params }: ProductPageProps) {
     notFound();
   }
 
-  const { product, variants } = data.data;
+  if (data.redirectSlug && data.redirectSlug !== slug) {
+    permanentRedirect(`/products/${data.redirectSlug}`);
+  }
+
+  const { product, variants, priceStats } = data.data;
 
   // Fetch similar & recommended products (safe wrapped in try/catch so it never blocks page render)
   let similarProducts: any[] = [];
@@ -178,7 +185,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
       </nav>
 
       {/* ── Product detail ─────────────────────────────────── */}
-      <ProductDetailClient product={product} variants={variants as any} />
+      <ProductDetailClient product={product} variants={variants as any} priceStats={priceStats ?? null} />
 
       {/* ── Similar & Recommended Products Section ────────── */}
       {similarProducts.length > 0 && (

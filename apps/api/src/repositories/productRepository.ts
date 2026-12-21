@@ -1,4 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
+import { expandPakistaniSearchQuery } from '@pakprice/shared';
 import type { SortOption, ParsedPagination } from '../utils/apiHelpers';
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -9,6 +10,9 @@ export interface ProductFilters {
   q?: string;           // search query
   categorySlug?: string;
   brandSlug?: string;
+  brandSlugs?: string[];
+  ram?: string;
+  storage?: string;
   minPrice?: number;
   maxPrice?: number;
   storeSlug?: string;
@@ -184,19 +188,28 @@ export class ProductRepository {
     overflowDetected?: boolean;
     expansionBatches?: number;
   }> {
-    const { q, categorySlug, brandSlug, minPrice, maxPrice, storeSlug, inStockOnly, minStores, sort, pagination } = filters;
+    const { q, categorySlug, brandSlug, brandSlugs, ram, storage, minPrice, maxPrice, storeSlug, inStockOnly, minStores, sort, pagination } = filters;
     const { limit, offset } = pagination;
     const trimmedQ = q?.trim() || '';
+    const expanded = expandPakistaniSearchQuery(trimmedQ);
     const hasSearchQuery = Boolean(trimmedQ);
+    const effectiveBrandSlugs = brandSlugs && brandSlugs.length > 0 ? brandSlugs : brandSlug ? [brandSlug] : [];
+    const brandCsv = effectiveBrandSlugs.length > 0 ? effectiveBrandSlugs.join(',') : null;
+    const needsV2Features =
+      effectiveBrandSlugs.length > 1 ||
+      Boolean(ram) ||
+      Boolean(storage) ||
+      sort === 'price_desc' ||
+      sort === 'discount_desc';
 
-    // ── Path 1: Pre-Aggregated SQL Fast Path (Migration 012) ──────────────
-    const rpcMissing = memoryCache.get<string>('rpc_status', 'search_products_fast') === 'missing';
-    if (!rpcMissing) {
+    // ── Path 1A: Pre-Aggregated Weighted SQL Fast Path v2 (Migration 016) ──
+    const rpcV2Missing = memoryCache.get<string>('rpc_status', 'search_products_fast_v2') === 'missing';
+    if (!rpcV2Missing) {
       const { data: rpcRows, error: rpcError } = await this.db.rpc('search_products_fast', {
         p_query: trimmedQ || null,
         p_store_slug: storeSlug || null,
         p_category_slug: categorySlug || null,
-        p_brand_slug: brandSlug || null,
+        p_brand_slug: brandCsv,
         p_min_price: minPrice ?? null,
         p_max_price: maxPrice ?? null,
         p_in_stock_only: inStockOnly ?? null,
@@ -204,63 +217,89 @@ export class ProductRepository {
         p_sort: sort,
         p_limit: limit,
         p_offset: offset,
+        p_ram: ram || null,
+        p_storage: storage || null,
+        p_multi_store_only: minStores !== undefined && minStores >= 2 ? true : null,
       });
 
       if (!rpcError && Array.isArray(rpcRows)) {
         if (rpcRows.length === 0) {
           return { rows: [], total: 0, isCandidateSet: false };
         }
-
-        const totalCount = Number(rpcRows[0]?.total_count ?? rpcRows.length);
-        const pageIds = rpcRows.map((r: any) => String(r.product_id));
-        const rankMap = new Map<string, number>();
-        for (const r of rpcRows) {
-          rankMap.set(String(r.product_id), Number(r.relevance_rank ?? 0));
-        }
-
-        const { data: hydrated, error: hydError } = await this.db
-          .from('products')
-          .select(PRODUCT_LIST_SELECT)
-          .in('id', pageIds)
-          .eq('is_active', true);
-
-        if (hydError) throw hydError;
-
-        const rowById = new Map<string, any>();
-        for (const row of (hydrated as any[]) || []) {
-          rowById.set(row.id, {
-            ...row,
-            _relevance_score: rankMap.get(row.id) ?? 0,
-          });
-        }
-
-        const orderedRows: RawProduct[] = [];
-        for (const pid of pageIds) {
-          const found = rowById.get(pid);
-          if (found) orderedRows.push(found as RawProduct);
-        }
-
-        return {
-          rows: orderedRows,
-          total: totalCount,
-          isCandidateSet: false,
-        };
+        return this.hydrateRpcRows(rpcRows);
       }
 
       if (rpcError) {
-        // Cache missing RPC for 60s so fallback path executes immediately without extra failed RPC RTTs
+        if (rpcError.code === 'PGRST202' || /could not find the function/i.test(rpcError.message || '')) {
+          memoryCache.set('rpc_status', 'search_products_fast_v2', 'missing', 60 * 1000);
+        }
+      }
+    }
+
+    // ── Path 1B: Legacy SQL Fast Path v1 (Migration 012/015, before 016 is run) ──
+    const rpcMissing = memoryCache.get<string>('rpc_status', 'search_products_fast') === 'missing';
+    if (!rpcMissing && !needsV2Features) {
+      const v1Sort = sort === 'stores_desc' ? 'store_count_desc' : sort;
+      const v1Query = expanded.sqlQuery || trimmedQ || null;
+      const { data: rpcRows, error: rpcError } = await this.db.rpc('search_products_fast', {
+        p_query: v1Query,
+        p_store_slug: storeSlug || null,
+        p_category_slug: categorySlug || null,
+        p_brand_slug: effectiveBrandSlugs[0] || null,
+        p_min_price: minPrice ?? null,
+        p_max_price: maxPrice ?? null,
+        p_in_stock_only: inStockOnly ?? null,
+        p_min_stores: minStores ?? null,
+        p_sort: v1Sort,
+        p_limit: limit,
+        p_offset: offset,
+      });
+
+      if (!rpcError && Array.isArray(rpcRows)) {
+        if (rpcRows.length === 0) {
+          // If expanded synonym query returned 0 and differs from original query, try original query once
+          if (trimmedQ && v1Query && v1Query !== trimmedQ.toLowerCase()) {
+            const { data: retryRows, error: retryErr } = await this.db.rpc('search_products_fast', {
+              p_query: trimmedQ,
+              p_store_slug: storeSlug || null,
+              p_category_slug: categorySlug || null,
+              p_brand_slug: effectiveBrandSlugs[0] || null,
+              p_min_price: minPrice ?? null,
+              p_max_price: maxPrice ?? null,
+              p_in_stock_only: inStockOnly ?? null,
+              p_min_stores: minStores ?? null,
+              p_sort: v1Sort,
+              p_limit: limit,
+              p_offset: offset,
+            });
+            if (!retryErr && Array.isArray(retryRows) && retryRows.length > 0) {
+              return this.hydrateRpcRows(retryRows);
+            }
+          }
+          return { rows: [], total: 0, isCandidateSet: false };
+        }
+        return this.hydrateRpcRows(rpcRows);
+      }
+
+      if (rpcError) {
         memoryCache.set('rpc_status', 'search_products_fast', 'missing', 60 * 1000);
       }
     }
 
-    // ── Path 2: Safe Bounded SQL-First Fallback (Before Migration 012 is Run) ──
+    // ── Path 2: Safe Bounded SQL-First Fallback (Before Migration 012/016 is Run) ──
     const hasDerivedFiltersOrSort =
       minPrice !== undefined ||
       maxPrice !== undefined ||
       storeSlug !== undefined ||
       inStockOnly !== undefined ||
       minStores !== undefined ||
+      Boolean(ram) ||
+      Boolean(storage) ||
+      effectiveBrandSlugs.length > 1 ||
       sort === 'price_asc' ||
+      sort === 'price_desc' ||
+      sort === 'discount_desc' ||
+      sort === 'stores_desc' ||
       sort === 'store_count_desc';
 
     // Resolve category, brand, and store filters in parallel (with LRU cache)
@@ -280,18 +319,25 @@ export class ProductRepository {
       return ids;
     };
 
-    const resolveBrandId = async (): Promise<string | null | undefined> => {
-      if (!brandSlug) return null;
-      const cached = memoryCache.get<string>('brand_slug_id', brandSlug);
-      if (cached === CACHE_NOT_FOUND) return undefined;
-      if (cached !== undefined) return cached;
-      const { data: brand } = await this.db.from('brands').select('id').eq('slug', brandSlug).maybeSingle();
-      if (!brand) {
-        memoryCache.setNotFound('brand_slug_id', brandSlug);
-        return undefined;
+    const resolveBrandIds = async (): Promise<string[] | null | undefined> => {
+      if (effectiveBrandSlugs.length === 0) return null;
+      const ids: string[] = [];
+      for (const slug of effectiveBrandSlugs) {
+        const cached = memoryCache.get<string>('brand_slug_id', slug);
+        if (cached === CACHE_NOT_FOUND) continue;
+        if (cached !== undefined) {
+          ids.push(cached);
+          continue;
+        }
+        const { data: brand } = await this.db.from('brands').select('id').eq('slug', slug).maybeSingle();
+        if (!brand) {
+          memoryCache.setNotFound('brand_slug_id', slug);
+          continue;
+        }
+        memoryCache.set('brand_slug_id', slug, brand.id);
+        ids.push(brand.id);
       }
-      memoryCache.set('brand_slug_id', brandSlug, brand.id);
-      return brand.id;
+      return ids.length > 0 ? ids : undefined;
     };
 
     const resolveStoreId = async (): Promise<string | null | undefined> => {
@@ -314,10 +360,11 @@ export class ProductRepository {
       return st.id;
     };
 
-    const [catIds, brandId, storeId] = await Promise.all([resolveCatIds(), resolveBrandId(), resolveStoreId()]);
-    if (catIds === undefined || brandId === undefined || storeId === undefined) {
+    const [catIds, brandIds, storeId] = await Promise.all([resolveCatIds(), resolveBrandIds(), resolveStoreId()]);
+    if (catIds === undefined || brandIds === undefined || storeId === undefined) {
       return { rows: [], total: 0, isCandidateSet: false };
     }
+    const brandId = brandIds && brandIds.length === 1 ? brandIds[0] : null;
 
     // Fallback 2A: Text search (q present) — bounded single batch (max 200 rows, zero 21k memory loops)
     if (hasSearchQuery) {
@@ -372,7 +419,7 @@ export class ProductRepository {
 
       if (conditions.length > 0) searchQuery = searchQuery.or(conditions.join(','));
       if (catIds) searchQuery = searchQuery.in('category_id', catIds);
-      if (brandId) searchQuery = searchQuery.eq('brand_id', brandId);
+      if (brandIds) searchQuery = searchQuery.in('brand_id', brandIds);
 
       const { data, error } = await searchQuery;
       if (error) throw error;
@@ -402,7 +449,7 @@ export class ProductRepository {
       });
 
       // Only query products taxonomy when brand/category filters are actually requested
-      if ((brandId || catIds) && matching.length > 0) {
+      if ((brandIds || catIds) && matching.length > 0) {
         const candidateIds = matching.map((m) => m.productId);
         const allowedIds = new Set<string>();
         for (let i = 0; i < candidateIds.length; i += 500) {
@@ -411,7 +458,7 @@ export class ProductRepository {
             .select('id')
             .in('id', candidateIds.slice(i, i + 500))
             .eq('is_active', true);
-          if (brandId) pQ = pQ.eq('brand_id', brandId);
+          if (brandIds) pQ = pQ.in('brand_id', brandIds);
           if (catIds) pQ = pQ.in('category_id', catIds);
           const { data: pRows } = await pQ;
           for (const r of pRows || []) allowedIds.add(r.id);
@@ -436,7 +483,7 @@ export class ProductRepository {
       let priceRows: any[] = [];
       let totalCount = 0;
 
-      if (!brandId && !catIds) {
+      if (!brandIds && !catIds) {
         // Fast single-join slice + zero-join parallel count (avoids slow 3-table exact count)
         const countCacheKey = `${storeId || 'all'}:${inStockOnly ?? 'all'}:${minPrice ?? ''}:${maxPrice ?? ''}`;
         const cachedTotal = memoryCache.get<number>('fallback_price_count', countCacheKey);
@@ -491,11 +538,15 @@ export class ProductRepository {
         if (inStockOnly !== undefined) priceQuery = priceQuery.eq('in_stock', inStockOnly);
         if (minPrice !== undefined) priceQuery = priceQuery.gte('price', minPrice);
         if (maxPrice !== undefined) priceQuery = priceQuery.lte('price', maxPrice);
-        if (brandId) priceQuery = priceQuery.eq('product_variants.products.brand_id', brandId);
+        if (brandIds) priceQuery = priceQuery.in('product_variants.products.brand_id', brandIds);
         if (catIds) priceQuery = priceQuery.in('product_variants.products.category_id', catIds);
 
         if (sort === 'price_asc') {
           priceQuery = priceQuery.order('price', { ascending: true }).order('id', { ascending: true });
+        } else if (sort === 'price_desc') {
+          priceQuery = priceQuery.order('price', { ascending: false }).order('id', { ascending: false });
+        } else if (sort === 'discount_desc') {
+          priceQuery = priceQuery.order('discount_percent', { ascending: false, nullsFirst: false }).order('id', { ascending: false });
         } else {
           priceQuery = priceQuery.order('updated_at', { ascending: false }).order('id', { ascending: false });
         }
@@ -535,8 +586,8 @@ export class ProductRepository {
     if (catIds) {
       query = query.in('category_id', catIds);
     }
-    if (brandId) {
-      query = query.eq('brand_id', brandId);
+    if (brandIds) {
+      query = query.in('brand_id', brandIds);
     }
 
     if (sort === 'name_asc') {
@@ -555,6 +606,47 @@ export class ProductRepository {
     return {
       rows: (data ?? []) as unknown as RawProduct[],
       total: count ?? 0,
+      isCandidateSet: false,
+    };
+  }
+
+  private async hydrateRpcRows(rpcRows: any[]): Promise<{
+    rows: RawProduct[];
+    total: number;
+    isCandidateSet: boolean;
+  }> {
+    const totalCount = Number(rpcRows[0]?.total_count ?? rpcRows.length);
+    const pageIds = rpcRows.map((r: any) => String(r.product_id));
+    const rankMap = new Map<string, number>();
+    for (const r of rpcRows) {
+      rankMap.set(String(r.product_id), Number(r.relevance_rank ?? 0));
+    }
+
+    const { data: hydrated, error: hydError } = await this.db
+      .from('products')
+      .select(PRODUCT_LIST_SELECT)
+      .in('id', pageIds)
+      .eq('is_active', true);
+
+    if (hydError) throw hydError;
+
+    const rowById = new Map<string, any>();
+    for (const row of (hydrated as any[]) || []) {
+      rowById.set(row.id, {
+        ...row,
+        _relevance_score: rankMap.get(row.id) ?? 0,
+      });
+    }
+
+    const orderedRows: RawProduct[] = [];
+    for (const pid of pageIds) {
+      const found = rowById.get(pid);
+      if (found) orderedRows.push(found as RawProduct);
+    }
+
+    return {
+      rows: orderedRows,
+      total: totalCount,
       isCandidateSet: false,
     };
   }
@@ -686,10 +778,26 @@ export class ProductRepository {
           return [];
         }
 
-        const { data: summaryRows, error: summaryErr } = await this.db
+        const useV2Cols = memoryCache.get<string>('summary_schema', 'v2') !== 'legacy';
+        const selCols = useV2Cols
+          ? 'product_id, name, slug, image_url, brand_name, brand_slug, category_name, category_slug, min_price, store_count, variant_count, in_stock'
+          : 'product_id, name, slug, image_url, brand_name, brand_slug, category_name, category_slug, min_price, store_count, in_stock';
+        const initialRes = await this.db
           .from('product_search_summary')
-          .select('product_id, name, slug, image_url, brand_name, brand_slug, category_name, category_slug')
+          .select(selCols)
           .in('product_id', ids);
+        let summaryRows: any[] | null = initialRes.data as any[] | null;
+        let summaryErr = initialRes.error;
+
+        if (summaryErr && useV2Cols) {
+          memoryCache.set('summary_schema', 'v2', 'legacy', 60 * 1000);
+          const retry = await this.db
+            .from('product_search_summary')
+            .select('product_id, name, slug, image_url, brand_name, brand_slug, category_name, category_slug, min_price, store_count, in_stock')
+            .in('product_id', ids);
+          summaryRows = retry.data as any[] | null;
+          summaryErr = retry.error;
+        }
 
         if (!summaryErr && Array.isArray(summaryRows)) {
           const byId = new Map(summaryRows.map((r: any) => [r.product_id, r]));
@@ -703,6 +811,10 @@ export class ProductRepository {
               image_url: r.image_url,
               brand: r.brand_slug ? { name: r.brand_name, slug: r.brand_slug } : null,
               category: r.category_slug ? { name: r.category_name, slug: r.category_slug } : null,
+              min_price: r.min_price !== undefined && r.min_price !== null ? Number(r.min_price) : null,
+              store_count: r.store_count !== undefined && r.store_count !== null ? Number(r.store_count) : 0,
+              variant_count: r.variant_count !== undefined && r.variant_count !== null ? Number(r.variant_count) : undefined,
+              in_stock: Boolean(r.in_stock),
             }));
           memoryCache.set('suggestions', cacheKey, ordered);
           return ordered;
@@ -765,6 +877,323 @@ export class ProductRepository {
     const rows = data ?? [];
     memoryCache.set('suggestions', cacheKey, rows);
     return rows;
+  }
+
+  /**
+   * Look up a canonical redirect slug from `product_slug_redirects` (migration 016).
+   * Gracefully returns null if the table hasn't been deployed yet.
+   */
+  async findSlugRedirect(oldSlug: string): Promise<string | null> {
+    if (memoryCache.get<string>('table_status', 'product_slug_redirects') === 'missing') {
+      return null;
+    }
+    const { data, error } = await this.db
+      .from('product_slug_redirects')
+      .select('canonical_slug')
+      .eq('old_slug', oldSlug)
+      .maybeSingle();
+
+    if (error) {
+      if (error.code === 'PGRST205' || /could not find the table|does not exist/i.test(error.message || '')) {
+        memoryCache.set('table_status', 'product_slug_redirects', 'missing', 60 * 1000);
+      }
+      return null;
+    }
+    return data?.canonical_slug ? String(data.canonical_slug) : null;
+  }
+
+  /**
+   * Rich autocomplete returning up to `limit` enriched products plus matching categories & brands.
+   */
+  async findRichSuggestions(
+    rawQuery: string,
+    limit = 6
+  ): Promise<{
+    products: any[];
+    categories: Array<{ name: string; slug: string }>;
+    brands: Array<{ name: string; slug: string }>;
+  }> {
+    const sanitized = rawQuery.trim().replace(/\s+/g, ' ').slice(0, 200);
+    if (!sanitized || sanitized.length < 2) {
+      return { products: [], categories: [], brands: [] };
+    }
+
+    const qLower = sanitized.toLowerCase();
+    const expanded = expandPakistaniSearchQuery(sanitized);
+    const searchTerm = expanded.sqlQuery || sanitized;
+
+    const [productRows, allCats, allBrands] = await Promise.all([
+      this.findSearchSuggestions(searchTerm, limit),
+      this.findAllCategories().catch(() => []),
+      this.findAllBrands().catch(() => []),
+    ]);
+
+    const matchTerms = [qLower, searchTerm.toLowerCase()];
+    const matchName = (name: string, slug: string) => {
+      const n = name.toLowerCase();
+      const s = slug.toLowerCase();
+      return matchTerms.some((t) => n.includes(t) || s.includes(t) || t.split(' ').some((tok) => tok.length >= 3 && n.includes(tok)));
+    };
+
+    const categories = (allCats as any[])
+      .filter((c) => matchName(String(c.name || ''), String(c.slug || '')))
+      .slice(0, 2)
+      .map((c) => ({ name: String(c.name), slug: String(c.slug) }));
+
+    const brands = (allBrands as any[])
+      .filter((b) => matchName(String(b.name || ''), String(b.slug || '')))
+      .slice(0, 2)
+      .map((b) => ({ name: String(b.name), slug: String(b.slug) }));
+
+    return { products: productRows, categories, brands };
+  }
+
+  /**
+   * Compute dynamic sidebar facets (brands with counts, RAM options, storage options)
+   * using a bounded slice of `product_search_summary`. Cached 60s.
+   */
+  async findSearchFacets(filters: {
+    q?: string;
+    categorySlug?: string;
+    storeSlug?: string;
+  }): Promise<{
+    brands: Array<{ slug: string; name: string; count: number }>;
+    ramOptions: string[];
+    storageOptions: string[];
+  }> {
+    const key = [
+      (filters.q || '').trim().toLowerCase(),
+      filters.categorySlug || '',
+      filters.storeSlug || '',
+    ].join('|');
+    const cached = memoryCache.get<any>('search_facets', key);
+    if (cached !== undefined && cached !== CACHE_NOT_FOUND) return cached;
+
+    try {
+      const useV2Cols = memoryCache.get<string>('summary_schema', 'v2') !== 'legacy';
+      const cols = useV2Cols
+        ? 'brand_slug, brand_name, ram_tokens, storage_tokens'
+        : 'brand_slug, brand_name';
+
+      let q = this.db.from('product_search_summary').select(cols).limit(1000);
+      if (filters.categorySlug) q = q.contains('category_slugs', [filters.categorySlug]);
+      if (filters.storeSlug) {
+        const st = filters.storeSlug === 'megapk' ? 'mega-pk' : filters.storeSlug;
+        q = q.contains('store_slugs', [st]);
+      }
+      if (filters.q && filters.q.trim().length >= 2) {
+        const norm = expandPakistaniSearchQuery(filters.q).sqlQuery.replace(/[%_]/g, '\\$&');
+        const firstTok = norm.split(' ').find((t) => t.length >= 2) || norm;
+        q = q.ilike('normalized_name', `%${firstTok}%`);
+      }
+
+      let { data, error } = await q;
+      if (error && useV2Cols) {
+        memoryCache.set('summary_schema', 'v2', 'legacy', 60 * 1000);
+        let fallbackQ = this.db.from('product_search_summary').select('brand_slug, brand_name').limit(1000);
+        if (filters.categorySlug) fallbackQ = fallbackQ.contains('category_slugs', [filters.categorySlug]);
+        if (filters.storeSlug) {
+          const st = filters.storeSlug === 'megapk' ? 'mega-pk' : filters.storeSlug;
+          fallbackQ = fallbackQ.contains('store_slugs', [st]);
+        }
+        const retry = await fallbackQ;
+        data = retry.data as any;
+        error = retry.error;
+      }
+
+      if (error || !Array.isArray(data)) {
+        return { brands: [], ramOptions: [], storageOptions: [] };
+      }
+
+      const brandCounts = new Map<string, { name: string; count: number }>();
+      const ramSet = new Set<string>();
+      const storageSet = new Set<string>();
+
+      for (const row of data as any[]) {
+        if (row.brand_slug && row.brand_name) {
+          const existing = brandCounts.get(row.brand_slug);
+          if (existing) existing.count++;
+          else brandCounts.set(row.brand_slug, { name: row.brand_name, count: 1 });
+        }
+        if (Array.isArray(row.ram_tokens)) {
+          for (const t of row.ram_tokens) if (t) ramSet.add(String(t).toUpperCase());
+        }
+        if (Array.isArray(row.storage_tokens)) {
+          for (const t of row.storage_tokens) if (t) storageSet.add(String(t).toUpperCase());
+        }
+      }
+
+      const brands = Array.from(brandCounts.entries())
+        .map(([slug, v]) => ({ slug, name: v.name, count: v.count }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+        .slice(0, 18);
+
+      const parseCap = (s: string) => {
+        const m = s.match(/^(\d+)(GB|TB)$/i);
+        if (!m) return 0;
+        return Number(m[1]) * (m[2].toUpperCase() === 'TB' ? 1024 : 1);
+      };
+
+      const ramOptions = Array.from(ramSet).sort((a, b) => parseCap(a) - parseCap(b)).slice(0, 8);
+      const storageOptions = Array.from(storageSet).sort((a, b) => parseCap(a) - parseCap(b)).slice(0, 8);
+
+      const result = { brands, ramOptions, storageOptions };
+      memoryCache.set('search_facets', key, result, 60 * 1000);
+      return result;
+    } catch {
+      return { brands: [], ramOptions: [], storageOptions: [] };
+    }
+  }
+
+  /**
+   * Find typo correction ("Did you mean?") and up to 4 relaxed matching products when a search returns 0 results.
+   * Uses `suggest_search_correction` RPC (migration 016), with graceful trigram-like JS fallback before 016 is run.
+   */
+  async findDidYouMeanAndRelaxed(rawQuery: string): Promise<{
+    didYouMean: string | null;
+    relaxedMatches: RawProduct[];
+  }> {
+    const trimmed = rawQuery.trim();
+    if (!trimmed || trimmed.length < 3) return { didYouMean: null, relaxedMatches: [] };
+
+    let didYouMean: string | null = null;
+    const rpcSuggestMissing = memoryCache.get<string>('rpc_status', 'suggest_search_correction') === 'missing';
+    if (!rpcSuggestMissing) {
+      const { data: corrRows, error: corrErr } = await this.db.rpc('suggest_search_correction', {
+        p_query: trimmed,
+        p_limit: 3,
+      });
+      if (!corrErr && Array.isArray(corrRows) && corrRows.length > 0) {
+        const top = String(corrRows[0].suggestion || '').trim();
+        if (top && top.toLowerCase() !== trimmed.toLowerCase()) didYouMean = top;
+      } else if (corrErr) {
+        memoryCache.set('rpc_status', 'suggest_search_correction', 'missing', 60 * 1000);
+      }
+    }
+
+    // Fallback before migration 016 is deployed: derive correction & relaxed matches from live tokens
+    const tokens = trimmed
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]+/g, ' ')
+      .split(/\s+/)
+      .filter((t) => t.length >= 2);
+
+    let relaxedRows: RawProduct[] = [];
+    const probeTerms = new Set<string>();
+    for (const tok of tokens) {
+      probeTerms.add(tok);
+      if (tok.length >= 4) probeTerms.add(tok.slice(0, 4));
+      if (tok.length >= 5) probeTerms.add(tok.slice(0, 3));
+    }
+
+    const orClauses = Array.from(probeTerms)
+      .slice(0, 6)
+      .map((t) => {
+        const esc = t.replace(/[%_]/g, '\\$&').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        return `normalized_name.ilike."%${esc}%"`;
+      });
+
+    if (orClauses.length > 0) {
+      const { data: candidates } = await this.db
+        .from('products')
+        .select(PRODUCT_LIST_SELECT)
+        .eq('is_active', true)
+        .or(orClauses.join(','))
+        .limit(80);
+
+      const list = (candidates || []) as unknown as RawProduct[];
+      const qLow = trimmed.toLowerCase();
+      const scored = list
+        .map((p) => ({
+          product: p,
+          sim: trigramSimilarity(qLow, String(p.normalized_name || p.name).toLowerCase()),
+        }))
+        .sort((a, b) => b.sim - a.sim);
+
+      if (!didYouMean && scored.length > 0 && scored[0].sim >= 0.25) {
+        // Prefer concise brand+model phrase over long retailer title
+        const bestName = scored[0].product.name;
+        if (bestName.toLowerCase() !== qLow) {
+          didYouMean = bestName.split(/\s+/).slice(0, 4).join(' ');
+        }
+      }
+
+      if (didYouMean && scored.length === 0) {
+        // Re-fetch using didYouMean
+        const res = await this.findProducts({
+          q: didYouMean,
+          sort: 'relevance',
+          pagination: { page: 1, limit: 4, offset: 0 },
+        });
+        relaxedRows = res.rows.slice(0, 4);
+      } else {
+        relaxedRows = scored.filter((s) => s.sim >= 0.16).slice(0, 4).map((s) => s.product);
+      }
+    }
+
+    if (didYouMean && relaxedRows.length === 0) {
+      const retry = await this.findProducts({
+        q: didYouMean,
+        sort: 'relevance',
+        pagination: { page: 1, limit: 4, offset: 0 },
+      }).catch(() => ({ rows: [] as RawProduct[] }));
+      relaxedRows = retry.rows.slice(0, 4);
+    }
+
+    return { didYouMean, relaxedMatches: relaxedRows };
+  }
+
+  /**
+   * Real 30-day price history stats for a single variant.
+   * Returns null when fewer than 2 distinct historical timestamps exist (zero fabrication).
+   */
+  async findVariant30dPriceStats(
+    variantId: string,
+    currentLowestInStock: number | null
+  ): Promise<{
+    lowest30d: number | null;
+    avg30d: number | null;
+    isLowest30d: boolean;
+    savingsVsAvg30d: number | null;
+    pointCount: number;
+    variantId: string;
+  } | null> {
+    const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { data, error } = await this.db
+      .from('price_history')
+      .select('price, scraped_at, in_stock')
+      .eq('variant_id', variantId)
+      .gte('scraped_at', sinceIso)
+      .gt('price', 0)
+      .order('scraped_at', { ascending: true })
+      .limit(200);
+
+    if (error || !Array.isArray(data) || data.length === 0) return null;
+
+    const valid = data.filter((r: any) => Number(r.price) > 0 && r.scraped_at);
+    const distinctBuckets = new Set(
+      valid.map((r: any) => String(r.scraped_at).slice(0, 16))
+    );
+    if (distinctBuckets.size < 2) return null;
+
+    const prices = valid.map((r: any) => Number(r.price));
+    const lowest30d = Math.min(...prices);
+    const avg30d = Math.round(prices.reduce((a, b) => a + b, 0) / prices.length);
+    const isLowest30d =
+      currentLowestInStock !== null && currentLowestInStock > 0 && currentLowestInStock <= lowest30d + 1;
+    const savingsVsAvg30d =
+      currentLowestInStock !== null && currentLowestInStock > 0 && avg30d > currentLowestInStock
+        ? Math.round(avg30d - currentLowestInStock)
+        : null;
+
+    return {
+      lowest30d,
+      avg30d,
+      isLowest30d,
+      savingsVsAvg30d,
+      pointCount: distinctBuckets.size,
+      variantId,
+    };
   }
 
   /**
@@ -922,6 +1351,24 @@ export class ProductRepository {
       .maybeSingle();
 
     if (error) throw error;
-    return data ?? null;
+    return (data ?? null) as any;
   }
+}
+
+function trigramSimilarity(a: string, b: string): number {
+  const build = (s: string) => {
+    const padded = `  ${s} `;
+    const set = new Set<string>();
+    for (let i = 0; i <= padded.length - 3; i++) {
+      set.add(padded.slice(i, i + 3));
+    }
+    return set;
+  };
+  const setA = build(a);
+  const setB = build(b);
+  if (setA.size === 0 || setB.size === 0) return 0;
+  let inter = 0;
+  for (const t of setA) if (setB.has(t)) inter++;
+  const union = setA.size + setB.size - inter;
+  return union === 0 ? 0 : inter / union;
 }

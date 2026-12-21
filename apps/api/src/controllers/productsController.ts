@@ -8,6 +8,8 @@ import {
   parseSort,
   parseSearchQuery,
   validateSlug,
+  parseBrandSlugs,
+  parseSpecFilter,
   parsePriceFilter,
   parseBooleanFilter,
   parseIntFilter,
@@ -48,14 +50,16 @@ export const productsController = {
       const sort = parseSort(req.query as Record<string, unknown>);
       const pagination = parsePagination(req.query as Record<string, unknown>);
 
-      // Validate and sanitise slug params
       const rawCategory = String(req.query.category ?? '').trim().toLowerCase();
       const rawBrand = String(req.query.brand ?? '').trim().toLowerCase();
       const rawStore = String(req.query.store ?? '').trim().toLowerCase();
 
       const categorySlug = rawCategory ? (validateSlug(rawCategory) ?? undefined) : undefined;
-      const brandSlug = rawBrand ? (validateSlug(rawBrand) ?? undefined) : undefined;
+      const brandSlugs = parseBrandSlugs(rawBrand);
+      const brandSlug = brandSlugs.length === 1 ? brandSlugs[0] : undefined;
       const storeSlug = rawStore ? (validateSlug(rawStore) ?? undefined) : undefined;
+      const ram = parseSpecFilter(req.query.ram);
+      const storage = parseSpecFilter(req.query.storage);
 
       const minPrice = parsePriceFilter(req.query.minPrice);
       const maxPrice = parsePriceFilter(req.query.maxPrice);
@@ -68,7 +72,7 @@ export const productsController = {
         res.status(200).json({ success: true, data: [], pagination: { page: 1, limit: pagination.limit, total: 0, totalPages: 0 } });
         return;
       }
-      if (rawBrand && !brandSlug) {
+      if (rawBrand && brandSlugs.length === 0) {
         res.status(200).json({ success: true, data: [], pagination: { page: 1, limit: pagination.limit, total: 0, totalPages: 0 } });
         return;
       }
@@ -82,6 +86,9 @@ export const productsController = {
         q,
         categorySlug,
         brandSlug,
+        brandSlugs: brandSlugs.length > 0 ? brandSlugs : undefined,
+        ram,
+        storage,
         minPrice,
         maxPrice,
         storeSlug,
@@ -119,6 +126,11 @@ export const productsController = {
       const result = await service.getProductDetail(slug);
 
       if (!result) {
+        const redirectSlug = await service.getSlugRedirect(slug);
+        if (redirectSlug && redirectSlug !== slug) {
+          res.status(200).json({ success: true, redirectSlug });
+          return;
+        }
         notFoundResponse(res, 'Product');
         return;
       }

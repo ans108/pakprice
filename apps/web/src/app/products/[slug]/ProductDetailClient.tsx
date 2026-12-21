@@ -17,7 +17,7 @@ import {
   Share2,
   Check,
 } from 'lucide-react';
-import type { ProductVariantWithPrices, ProductWithRelations } from '@/types';
+import type { ProductVariantWithPrices, ProductWithRelations, ProductPriceStats30d } from '@/types';
 import { productService } from '@/services/productService';
 import { recordRecentProduct } from '@/lib/recentActivity';
 import ProductImage from '@/components/products/ProductImage';
@@ -33,6 +33,7 @@ import { cn } from '@/utils/cn';
 interface ProductDetailClientProps {
   product: ProductWithRelations;
   variants: ProductVariantWithPrices[];
+  priceStats?: ProductPriceStats30d | null;
 }
 
 /**
@@ -70,7 +71,7 @@ function pickDefaultVariantId(variants: ProductVariantWithPrices[]): string {
   return ranked[0]?.id ?? variants[0]?.id ?? '';
 }
 
-export default function ProductDetailClient({ product, variants }: ProductDetailClientProps) {
+export default function ProductDetailClient({ product, variants, priceStats }: ProductDetailClientProps) {
   const [variantsState, setVariantsState] = useState<ProductVariantWithPrices[]>(variants);
   const [selectedId, setSelectedId] = useState<string>(() => pickDefaultVariantId(variants));
   const [alertModalOpen, setAlertModalOpen] = useState(false);
@@ -573,10 +574,27 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
                   )}
                 </div>
 
-                {lowestPrice && dealSavings.savingsRs > 0 && (
-                  <span className="self-start sm:self-auto bg-white border border-[#BBF7D0] text-[#15803D] rounded-full px-3.5 py-1 text-xs font-semibold font-price tabular-nums whitespace-nowrap">
-                    Save up to Rs. {dealSavings.savingsRs.toLocaleString('en-PK')}
-                  </span>
+                {lowestPrice && (
+                  <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0">
+                    {dealSavings.savingsRs > 0 && (
+                      <span className="bg-white border border-[#BBF7D0] text-[#15803D] rounded-full px-3.5 py-1 text-xs font-semibold font-price tabular-nums whitespace-nowrap">
+                        Save up to Rs. {dealSavings.savingsRs.toLocaleString('en-PK')}
+                      </span>
+                    )}
+                    {priceStats &&
+                      priceStats.pointCount >= 2 &&
+                      (!priceStats.variantId || priceStats.variantId === selected?.id) && (
+                        priceStats.isLowest30d ? (
+                          <span className="bg-[#16A34A] text-white rounded-full px-3 py-0.5 text-[11px] font-semibold whitespace-nowrap">
+                            Lowest in 30 days
+                          </span>
+                        ) : priceStats.savingsVsAvg30d && priceStats.savingsVsAvg30d >= 500 ? (
+                          <span className="bg-white border border-[#BBF7D0] text-[#15803D] rounded-full px-3 py-0.5 text-[11px] font-semibold font-price tabular-nums whitespace-nowrap">
+                            Rs. {priceStats.savingsVsAvg30d.toLocaleString('en-PK')} below 30-day avg
+                          </span>
+                        ) : null
+                      )}
+                  </div>
                 )}
               </div>
             );
@@ -591,7 +609,9 @@ export default function ProductDetailClient({ product, variants }: ProductDetail
           {variantsState.length > 1 && (
             <div>
               <h2 className="font-display text-sm font-bold text-[#111111] mb-3">
-                Select Storage / Configuration
+                {variantsState.some((v) => v.ram_gb || v.storage_gb)
+                  ? 'Select Storage / Configuration'
+                  : 'Select Finish / Option'}
               </h2>
               <VariantSelector
                 variants={variantsState}

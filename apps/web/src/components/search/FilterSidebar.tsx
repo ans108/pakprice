@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, SlidersHorizontal, ChevronDown, ChevronUp, Store, Check } from 'lucide-react';
-import type { Category, Brand } from '@/types';
+import { X, SlidersHorizontal, ChevronDown, ChevronUp, Store, Check, Search } from 'lucide-react';
+import type { Category, Brand, SearchFacets } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/utils/cn';
@@ -11,16 +11,22 @@ import { CONFIGURED_STORES } from '@pakprice/shared';
 interface FilterSidebarProps {
   categories: Category[];
   brands: Brand[];
+  facets?: SearchFacets | null;
   selectedCategory: string;
   selectedBrand: string;
   selectedStore?: string;
+  selectedRam?: string;
+  selectedStorage?: string;
   minPrice?: number;
   maxPrice?: number;
   inStockOnly?: boolean;
   minStores?: number;
+  showSpecFilters?: boolean;
   onCategoryChange: (slug: string) => void;
   onBrandChange: (slug: string) => void;
   onStoreChange: (slug: string) => void;
+  onRamChange?: (ram: string) => void;
+  onStorageChange?: (storage: string) => void;
   onPriceChange: (min?: number, max?: number) => void;
   onInStockChange: (inStock?: boolean) => void;
   onMinStoresChange: (minStores?: number) => void;
@@ -42,16 +48,22 @@ const STORES = [
 export default function FilterSidebar({
   categories,
   brands,
+  facets,
   selectedCategory,
   selectedBrand,
   selectedStore = '',
+  selectedRam = '',
+  selectedStorage = '',
   minPrice,
   maxPrice,
   inStockOnly = false,
   minStores,
+  showSpecFilters = false,
   onCategoryChange,
   onBrandChange,
   onStoreChange,
+  onRamChange,
+  onStorageChange,
   onPriceChange,
   onInStockChange,
   onMinStoresChange,
@@ -68,14 +80,47 @@ export default function FilterSidebar({
   const [brandsExpanded, setBrandsExpanded] = useState(true);
   const [priceExpanded, setPriceExpanded] = useState(true);
   const [storesExpanded, setStoresExpanded] = useState(true);
+  const [brandQuery, setBrandQuery] = useState('');
 
   const [localMin, setLocalMin] = useState(minPrice ? String(minPrice) : '');
   const [localMax, setLocalMax] = useState(maxPrice ? String(maxPrice) : '');
 
+  const selectedBrandList = selectedBrand
+    ? selectedBrand.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+  const selectedRamList = selectedRam
+    ? selectedRam.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
+    : [];
+  const selectedStorageList = selectedStorage
+    ? selectedStorage.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
+    : [];
+
+  const toggleBrand = (slug: string) => {
+    if (!slug) {
+      onBrandChange('');
+      return;
+    }
+    const next = selectedBrandList.includes(slug)
+      ? selectedBrandList.filter((s) => s !== slug)
+      : [...selectedBrandList, slug];
+    onBrandChange(next.join(','));
+  };
+
+  const toggleSpec = (current: string[], value: string, cb?: (v: string) => void) => {
+    if (!cb) return;
+    const upper = value.toUpperCase();
+    const next = current.includes(upper)
+      ? current.filter((s) => s !== upper)
+      : [...current, upper];
+    cb(next.map((s) => s.toLowerCase()).join(','));
+  };
+
   const hasFilters = Boolean(
     selectedCategory ||
-      selectedBrand ||
+      selectedBrandList.length > 0 ||
       selectedStore ||
+      selectedRamList.length > 0 ||
+      selectedStorageList.length > 0 ||
       minPrice !== undefined ||
       maxPrice !== undefined ||
       inStockOnly ||
@@ -84,12 +129,35 @@ export default function FilterSidebar({
 
   const activeFilterCount = [
     selectedCategory,
-    selectedBrand,
+    selectedBrandList.length > 0,
     selectedStore,
+    selectedRamList.length > 0,
+    selectedStorageList.length > 0,
     minPrice !== undefined || maxPrice !== undefined,
     inStockOnly,
     minStores !== undefined,
   ].filter(Boolean).length;
+
+  const facetBrands =
+    facets && facets.brands && facets.brands.length > 0
+      ? facets.brands
+      : brands.map((b) => ({ slug: b.slug, name: b.name, count: 0 }));
+  const filteredBrands = brandQuery.trim()
+    ? facetBrands.filter((b) => b.name.toLowerCase().includes(brandQuery.trim().toLowerCase()))
+    : facetBrands;
+
+  const ramOptions =
+    facets && facets.ramOptions && facets.ramOptions.length > 0
+      ? facets.ramOptions
+      : showSpecFilters
+        ? ['4GB', '6GB', '8GB', '12GB']
+        : [];
+  const storageOptions =
+    facets && facets.storageOptions && facets.storageOptions.length > 0
+      ? facets.storageOptions
+      : showSpecFilters
+        ? ['64GB', '128GB', '256GB', '512GB', '1TB']
+        : [];
 
   const handleApplyPrice = (e: React.FormEvent) => {
     e.preventDefault();
@@ -284,9 +352,75 @@ export default function FilterSidebar({
         )}
       </div>
 
+      {/* RAM & Storage Pills (Mobiles / Tablets / Laptops when available) */}
+      {(ramOptions.length > 0 || storageOptions.length > 0) && (onRamChange || onStorageChange) && (
+        <>
+          <div className="border-t border-[#F5F5F4]" />
+          <div className="space-y-3">
+            {ramOptions.length > 0 && onRamChange && (
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2">
+                  RAM
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ramOptions.map((opt) => {
+                    const active = selectedRamList.includes(opt.toUpperCase());
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => toggleSpec(selectedRamList, opt, onRamChange)}
+                        aria-pressed={active}
+                        className={cn(
+                          'px-2.5 py-1.5 sm:py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer tabular-nums',
+                          active
+                            ? 'bg-[#111111] text-white border-[#111111]'
+                            : 'bg-white text-[#57534E] border-[#E7E5E4] hover:border-[#111111] hover:text-[#111111]'
+                        )}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {storageOptions.length > 0 && onStorageChange && (
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#78716C] mb-2">
+                  Storage
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {storageOptions.map((opt) => {
+                    const active = selectedStorageList.includes(opt.toUpperCase());
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => toggleSpec(selectedStorageList, opt, onStorageChange)}
+                        aria-pressed={active}
+                        className={cn(
+                          'px-2.5 py-1.5 sm:py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer tabular-nums',
+                          active
+                            ? 'bg-[#111111] text-white border-[#111111]'
+                            : 'bg-white text-[#57534E] border-[#E7E5E4] hover:border-[#111111] hover:text-[#111111]'
+                        )}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
       <div className="border-t border-[#F5F5F4]" />
 
-      {/* Brands */}
+      {/* Searchable Brands with Live Facet Counts */}
       <div>
         <button
           type="button"
@@ -294,7 +428,7 @@ export default function FilterSidebar({
           onClick={() => setBrandsExpanded((v) => !v)}
           aria-expanded={brandsExpanded}
         >
-          <span>Brand</span>
+          <span>Brand {selectedBrandList.length > 0 ? `(${selectedBrandList.length})` : ''}</span>
           {brandsExpanded ? (
             <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
           ) : (
@@ -303,20 +437,37 @@ export default function FilterSidebar({
         </button>
 
         {brandsExpanded && (
-          <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
-            <FilterOption
-              label="All Brands"
-              isActive={!selectedBrand}
-              onClick={() => onBrandChange('')}
-            />
-            {brands.map((brand) => (
-              <FilterOption
-                key={brand.id}
-                label={brand.name}
-                isActive={selectedBrand === brand.slug}
-                onClick={() => onBrandChange(brand.slug)}
+          <div className="space-y-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#78716C] absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <Input
+                type="text"
+                placeholder="Filter brands..."
+                value={brandQuery}
+                onChange={(e) => setBrandQuery(e.target.value)}
+                className="h-9 sm:h-8 pl-8 pr-2.5 text-base sm:text-xs rounded-lg border-[#E7E5E4]"
+                aria-label="Filter brand list"
               />
-            ))}
+            </div>
+            <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
+              <FilterOption
+                label="All Brands"
+                isActive={selectedBrandList.length === 0}
+                onClick={() => toggleBrand('')}
+              />
+              {filteredBrands.map((brand) => (
+                <FilterOption
+                  key={brand.slug}
+                  label={brand.name}
+                  count={brand.count > 0 ? brand.count : undefined}
+                  isActive={selectedBrandList.includes(brand.slug)}
+                  onClick={() => toggleBrand(brand.slug)}
+                />
+              ))}
+              {filteredBrands.length === 0 && (
+                <p className="text-xs text-[#78716C] px-2 py-2">No matching brands.</p>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -434,19 +585,20 @@ export default function FilterSidebar({
 
 interface FilterOptionProps {
   label: string;
+  count?: number;
   isActive: boolean;
   onClick: () => void;
   isParent?: boolean;
   indent?: boolean;
 }
 
-function FilterOption({ label, isActive, onClick, isParent, indent }: FilterOptionProps) {
+function FilterOption({ label, count, isActive, onClick, isParent, indent }: FilterOptionProps) {
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
-        'w-full text-left px-3 py-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg text-sm transition-colors flex items-center justify-between',
+        'w-full text-left px-3 py-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-lg text-sm transition-colors flex items-center justify-between gap-2',
         indent ? 'pl-5 text-xs' : '',
         isParent ? 'font-medium' : 'font-normal',
         isActive
@@ -456,7 +608,19 @@ function FilterOption({ label, isActive, onClick, isParent, indent }: FilterOpti
       aria-pressed={isActive}
     >
       <span className="line-clamp-1">{label}</span>
-      {isActive && <Check className="w-3.5 h-3.5 text-white flex-shrink-0 ml-1" />}
+      <span className="flex items-center gap-1.5 shrink-0">
+        {count !== undefined && (
+          <span
+            className={cn(
+              'text-[10px] font-price tabular-nums',
+              isActive ? 'text-white/75' : 'text-[#78716C]'
+            )}
+          >
+            {count}
+          </span>
+        )}
+        {isActive && <Check className="w-3.5 h-3.5 text-white flex-shrink-0" />}
+      </span>
     </button>
   );
 }

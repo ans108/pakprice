@@ -3,6 +3,8 @@
  */
 export * from './types/index';
 export * from './utils/normalize';
+export * from './utils/canonicalTitle';
+export * from './utils/searchHelpers';
 export * from './utils/priceoyeVariants';
 export * from './utils/purgeDiscontinuedOffers';
 export * from './utils/freshness';

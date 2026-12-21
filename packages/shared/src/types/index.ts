@@ -329,31 +329,67 @@ export interface OffersResponse {
   offers: MultiStoreOffer[];
 }
 
-export type ProductListResponse = PaginatedResponse<ProductWithRelations>;
+export interface ProductPriceStats30d {
+  lowest30d: number | null;
+  avg30d: number | null;
+  isLowest30d: boolean;
+  savingsVsAvg30d: number | null;
+  pointCount: number;
+  variantId?: string | null;
+}
+
+export interface SearchFacetOption {
+  slug: string;
+  name: string;
+  count: number;
+}
+
+export interface SearchFacets {
+  brands: SearchFacetOption[];
+  ramOptions: string[];
+  storageOptions: string[];
+}
+
+export interface ProductListResponse extends PaginatedResponse<ProductWithRelations> {
+  didYouMean?: string | null;
+  relaxedMatches?: ProductWithRelations[];
+  facets?: SearchFacets;
+}
 
 // ── Product detail response ───────────────────────────────────
 
 export interface ProductDetailResponse {
   success: true;
+  redirectSlug?: string;
   data: {
     product: ProductWithRelations;
     variants: ProductVariant[];
     /** Empty in Phase 2 — populated by Phase 3 scrapers. */
     prices: Price[];
+    priceStats?: ProductPriceStats30d | null;
   };
 }
 
 
 // ── Search ────────────────────────────────────────────────────
 
-export type SearchSortOption = 'relevance' | 'price_asc' | 'store_count_desc' | 'name_asc' | 'name_desc' | 'newest';
+export type SearchSortOption =
+  | 'relevance'
+  | 'price_asc'
+  | 'price_desc'
+  | 'store_count_desc'
+  | 'stores_desc'
+  | 'discount_desc'
+  | 'name_asc'
+  | 'name_desc'
+  | 'newest';
 
 export interface SearchParams {
   /** Partial, case-insensitive search term */
   q?: string;
   /** Category slug filter */
   category?: string;
-  /** Brand slug filter */
+  /** Brand slug filter (single or comma-separated slugs) */
   brand?: string;
   /** Minimum eligible price in PKR */
   minPrice?: number;
@@ -365,6 +401,10 @@ export interface SearchParams {
   inStock?: boolean;
   /** Minimum verified store count (e.g. 2 for multi-store only) */
   minStores?: number;
+  /** RAM filter (e.g. '4GB', '8GB') */
+  ram?: string;
+  /** Storage filter (e.g. '128GB', '256GB') */
+  storage?: string;
   /** Page number, 1-indexed */
   page?: number;
   /** Results per page, max 100 */
@@ -381,6 +421,29 @@ export interface SearchSuggestion {
   brand: { name: string; slug: string } | null;
   category: { name: string; slug: string } | null;
   thumbnail: string | null;
+  minPrice?: number | null;
+  storeCount?: number;
+  variantCount?: number;
+  inStock?: boolean;
+}
+
+export interface RichSearchSuggestResponse {
+  success: true;
+  products: Array<{
+    slug: string;
+    name: string;
+    brand: string | null;
+    brandSlug: string | null;
+    category: string | null;
+    categorySlug: string | null;
+    imageUrl: string | null;
+    minPrice: number | null;
+    storeCount: number;
+    variantCount: number;
+    inStock: boolean;
+  }>;
+  categories: Array<{ name: string; slug: string }>;
+  brands: Array<{ name: string; slug: string }>;
 }
 
 export interface SearchSuggestionsResponse {

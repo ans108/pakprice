@@ -147,6 +147,7 @@ export function StoreOfferMatrix({
                 productUrl={priceRow.product_url || ''}
                 lastScrapedAt={priceRow.last_scraped_at || ''}
                 isLowest={isLowest}
+                lowestInStockPrice={lowestPrice}
               />
             );
           })}
