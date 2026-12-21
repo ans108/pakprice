@@ -1,0 +1,889 @@
+/**
+ * Increment 11A — Automatic Daily New-Product Discovery (All 5 Core Stores)
+ *
+ * Discovers brand-new product launches missing from Supabase across:
+ *   - PriceOye : High-velocity category page 1 + /sitemap/sitemap-product.xml (sorted newest lastmod first)
+ *                Scrapes ALL Storage/RAM variants via PriceOyeScraper.scrapeAllVariants(), skips discontinued,
+ *                and accepts live priced Preorder launches (e.g., Xiaomi Redmi Note 17 5G).
+ *   - Telemart : Newest pages of Shopify /products.json (following telex.pk redirects cleanly).
+ *   - Al-Fatah : Newest pages of Shopify /products.json (with verified cdn.shopify.com image_url).
+ *   - Shophive : Newest category listings (?product_list_order=newest; Shophive XML sitemaps return 404).
+ *   - Naheed   : Typesense Cloud newest active in-stock items (product_status:=1 && price:>0 && stock_status:=true,
+ *                sort_by=created_at:desc).
+ *
+ * Safety Guarantees:
+ *   - Strict Zero-Fabrication & Zero-Discontinued Mandate (HTTP 200, valid PKR price > 0, !isDiscontinued)
+ *   - Preserves strict RAM/storage/spec isolation via ProductMatcher + PriceIngestionService (allowCreate: true)
+ *   - Supabase Free Tier 500 MB guardrail: aborts new-product creation at 445 MB via get_db_storage_stats()
+ *   - Plain-text descriptions capped at <= 500 chars; per-store cap (--max-per-store=150 default)
+ *   - Refreshes product_search_summary() once at completion when totalIngested > 0
+ *
+ * Usage:
+ *   npx tsx apps/scraper/src/scripts/discover-new-products.ts
+ *   npx tsx apps/scraper/src/scripts/discover-new-products.ts --stores=priceoye --max-per-store=100
+ *   npx tsx apps/scraper/src/scripts/discover-new-products.ts --stores=telemart,shophive,naheed,al-fatah --max-per-store=25
+ */
+
+import dotenv from 'dotenv';
+import path from 'path';
+import * as cheerio from 'cheerio';
+import {
+  extractShopifyPrimaryImageUrl,
+  isSoft404Html,
+} from '@pakprice/shared';
+import { PriceOyeScraper } from '../scrapers/stores/PriceOyeScraper';
+import { TelemartScraper } from '../scrapers/stores/TelemartScraper';
+import { ShophiveScraper } from '../scrapers/stores/ShophiveScraper';
+import { NaheedScraper } from '../scrapers/stores/NaheedScraper';
+import { AlFatahScraper } from '../scrapers/stores/AlFatahScraper';
+import { PriceIngestionService } from '../services/PriceIngestionService';
+import { STORE_CATEGORY_MAP } from '../config/categoryMap';
+import { delay, parsePrice } from '../utils/scraperUtils';
+import { fetchWithBackoff, measureDbStorage } from './crawl-checkpoint';
+import {
+  BULK_BROWSER_USER_AGENT,
+  PreloadedStoreIndex,
+  createBulkSupabaseClient,
+  extractAlFatahSlug,
+  extractNaheedUrlKey,
+  extractTelemartHandleAndVariant,
+  finalizeBulkRun,
+  normalizeCanonicalUrlKey,
+  preloadStorePrices,
+} from '../utils/bulkRefreshHelpers';
+
+dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+dotenv.config({ path: path.resolve(process.cwd(), 'apps/api/.env') });
+
+const CORE_STORES = ['priceoye', 'telemart', 'shophive', 'naheed', 'al-fatah'] as const;
+type CoreStoreSlug = (typeof CORE_STORES)[number];
+
+const DEFAULT_MAX_PER_STORE = 150;
+const NEW_PRODUCT_STORAGE_ABORT_MB = 445;
+const PER_STORE_MAX_DURATION_MS = 3 * 60 * 1000;
+
+const PRICEOYE_HIGH_VELOCITY_CATEGORIES: ReadonlyArray<{ url: string; categoryHint: string }> = [
+  { url: 'https://priceoye.pk/mobiles', categoryHint: 'mobiles' },
+  { url: 'https://priceoye.pk/tablets', categoryHint: 'tablets' },
+  { url: 'https://priceoye.pk/wireless-earbuds', categoryHint: 'headphones-audio' },
+  { url: 'https://priceoye.pk/smart-watches', categoryHint: 'smart-watches' },
+  { url: 'https://priceoye.pk/laptops', categoryHint: 'laptops' },
+];
+
+const SHOPHIVE_DISCOVERY_CATEGORIES: ReadonlyArray<{ url: string; categoryHint: string }> = [
+  { url: 'https://www.shophive.com/mobile-phones', categoryHint: 'mobiles' },
+  { url: 'https://www.shophive.com/tablets', categoryHint: 'tablets' },
+  { url: 'https://www.shophive.com/laptops-computers', categoryHint: 'laptops' },
+  { url: 'https://www.shophive.com/smart-watches', categoryHint: 'smart-watches' },
+  { url: 'https://www.shophive.com/audio', categoryHint: 'headphones-audio' },
+  { url: 'https://www.shophive.com/tv-video', categoryHint: 'tvs' },
+  { url: 'https://www.shophive.com/appliances', categoryHint: 'home-appliances' },
+  { url: 'https://www.shophive.com/gaming', categoryHint: 'gaming' },
+  { url: 'https://www.shophive.com/cameras', categoryHint: 'cameras' },
+  { url: 'https://www.shophive.com/printers-scanners', categoryHint: 'printers' },
+  { url: 'https://www.shophive.com/networking', categoryHint: 'networking' },
+  { url: 'https://www.shophive.com/accessories', categoryHint: 'computer-accessories' },
+];
+
+interface StoreDiscoveryStats {
+  existingRowsLoaded: number;
+  candidatesDiscovered: number;
+  probed: number;
+  ingestedOffers: number;
+  newProducts: number;
+  newVariants: number;
+  matchedExisting: number;
+  skippedDiscontinued: number;
+  skippedUnpricedOrInvalid: number;
+  rejected: number;
+  errors: number;
+}
+
+function createEmptyStats(existingRowsLoaded: number): StoreDiscoveryStats {
+  return {
+    existingRowsLoaded,
+    candidatesDiscovered: 0,
+    probed: 0,
+    ingestedOffers: 0,
+    newProducts: 0,
+    newVariants: 0,
+    matchedExisting: 0,
+    skippedDiscontinued: 0,
+    skippedUnpricedOrInvalid: 0,
+    rejected: 0,
+    errors: 0,
+  };
+}
+
+function parseDiscoverArgs(argv: string[]): {
+  stores: CoreStoreSlug[];
+  maxPerStore: number;
+  dryRun: boolean;
+  skipRefresh: boolean;
+} {
+  let requested: string[] | null = null;
+  let maxPerStore = DEFAULT_MAX_PER_STORE;
+  const dryRun = argv.includes('--dry-run');
+  const skipRefresh = argv.includes('--skip-refresh');
+
+  for (const arg of argv) {
+    if (arg.startsWith('--stores=')) {
+      const list = arg
+        .slice('--stores='.length)
+        .split(/[\s,]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      if (list.length > 0) requested = [...(requested || []), ...list];
+    } else if (arg.startsWith('--max-per-store=')) {
+      const n = parseInt(arg.slice('--max-per-store='.length), 10);
+      if (Number.isFinite(n) && n > 0) maxPerStore = n;
+    }
+  }
+
+  const stores = (requested || [...CORE_STORES]).filter((s): s is CoreStoreSlug =>
+    (CORE_STORES as readonly string[]).includes(s)
+  );
+  return { stores, maxPerStore, dryRun, skipRefresh };
+}
+
+function cleanPlainDescription(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const plain = String(raw)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain ? plain.slice(0, 500) : null;
+}
+
+function isUrlAlreadyInStoreIndex(storeSlug: CoreStoreSlug, rawUrl: string, index: PreloadedStoreIndex): boolean {
+  const canonicalKey = normalizeCanonicalUrlKey(rawUrl);
+  if (index.rowsByCanonicalUrl.has(`${storeSlug}:${canonicalKey}`)) return true;
+  const noHtmlKey = canonicalKey.replace(/\.html(?=\?|$)/i, '');
+  if (noHtmlKey !== canonicalKey && index.rowsByCanonicalUrl.has(`${storeSlug}:${noHtmlKey}`)) return true;
+
+  if (storeSlug === 'telemart') {
+    const { handle } = extractTelemartHandleAndVariant(rawUrl);
+    if (handle && index.rowsByHandleOrSlug.has(`telemart:${handle}`)) return true;
+  } else if (storeSlug === 'al-fatah') {
+    const slug = extractAlFatahSlug(rawUrl);
+    if (slug && index.rowsByHandleOrSlug.has(`al-fatah:${slug}`)) return true;
+  } else if (storeSlug === 'naheed') {
+    const uk = extractNaheedUrlKey(rawUrl);
+    if (uk && index.rowsByHandleOrSlug.has(`naheed:${uk}`)) return true;
+  }
+  return false;
+}
+
+function isValidPriceOyePdpUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (!/(^|\.)priceoye\.pk$/i.test(u.hostname)) return false;
+    const segs = u.pathname.split('/').filter(Boolean);
+    if (segs.length < 3) return false;
+    if (segs.some((s) => /^(compare|search|login|signup|blog|orders|account|sale|store|bnpl)$/i.test(s))) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function priceOyeCategoryHintFromUrl(rawUrl: string): string | null {
+  try {
+    const root = new URL(rawUrl).pathname.split('/').filter(Boolean)[0]?.toLowerCase() || '';
+    if (root === 'mobiles') return 'mobiles';
+    if (root === 'tablets') return 'tablets';
+    if (root === 'laptops') return 'laptops';
+    if (root === 'smart-watches') return 'smart-watches';
+    if (root === 'wireless-earbuds' || root === 'bluetooth-speakers' || root === 'headphones') return 'headphones-audio';
+    if (root === 'power-banks' || root === 'mobile-chargers' || root === 'mobile-cables') return 'computer-accessories';
+    if (root === 'trimmers-shaver' || root === 'hair-dryers' || root === 'hair-straighteners') return 'beauty-personal-care';
+    if (root === 'led-tv' || root === 'tv') return 'tvs';
+    if (root === 'air-conditioners') return 'air-conditioners';
+    if (root === 'refrigerators') return 'refrigerators';
+    if (root === 'washing-machines') return 'washing-machines';
+    if (root === 'air-fryers' || root === 'microwave-ovens') return 'microwave-ovens';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function naheedCategoryHintFromDoc(doc: any): string | null {
+  const cats = Array.isArray(doc?.category) ? doc.category.join(' ').toLowerCase() : String(doc?.category || '').toLowerCase();
+  if (!cats) return null;
+  if (/mobile|smartphone/.test(cats)) return 'mobiles';
+  if (/perfume|fragrance/.test(cats)) return 'fragrances-perfumes';
+  if (/beauty|skincare|skin care|hair care|makeup|cosmetic/.test(cats)) return 'beauty-personal-care';
+  if (/health|vitamin|supplement|pharmacy|medicine/.test(cats)) return 'health-pharmacy';
+  if (/grocer|food|snack|beverage|pantry|dairy|cooking|tea|coffee/.test(cats)) return 'groceries-pantry';
+  if (/baby|toy/.test(cats)) return 'baby-toys';
+  if (/stationery|book/.test(cats)) return 'stationery-books';
+  if (/appliance|kitchen/.test(cats)) return 'home-appliances';
+  if (/electronic/.test(cats)) return 'electronics';
+  return null;
+}
+
+function recordIngestionResult(
+  res: any,
+  stats: StoreDiscoveryStats,
+  createdProductIds: Set<string>
+): boolean {
+  if (res.action === 'inserted_product') {
+    stats.newProducts++;
+    stats.ingestedOffers++;
+    if (res.productId) createdProductIds.add(res.productId);
+    return true;
+  }
+  if (res.action === 'inserted_variant') {
+    stats.newVariants++;
+    stats.ingestedOffers++;
+    return true;
+  }
+  if (res.action === 'updated_price' || res.action === 'validation_corrected') {
+    stats.matchedExisting++;
+    stats.ingestedOffers++;
+    return true;
+  }
+  if (res.action === 'dry_run_new') {
+    stats.newProducts++;
+    stats.ingestedOffers++;
+    return true;
+  }
+  if (res.action === 'dry_run_matched') {
+    stats.matchedExisting++;
+    stats.ingestedOffers++;
+    return true;
+  }
+  stats.rejected++;
+  return false;
+}
+
+async function discoverPriceOye(params: {
+  storeId: string;
+  index: PreloadedStoreIndex;
+  ingestion: PriceIngestionService;
+  maxPerStore: number;
+  dryRun: boolean;
+  createdProductIds: Set<string>;
+}): Promise<StoreDiscoveryStats> {
+  const { storeId, index, ingestion, maxPerStore, dryRun, createdProductIds } = params;
+  const stats = createEmptyStats(index.totalRowsLoaded);
+  const scraper = new PriceOyeScraper();
+  const seenQueue = new Set<string>();
+  const candidates: Array<{ url: string; categoryHint: string | null }> = [];
+
+  const enqueue = (rawUrl: string, categoryHint: string | null) => {
+    const clean = rawUrl.split('#')[0].split('?')[0].trim().replace(/\/+$/, '');
+    if (!isValidPriceOyePdpUrl(clean)) return;
+    const key = normalizeCanonicalUrlKey(clean);
+    if (seenQueue.has(key)) return;
+    if (isUrlAlreadyInStoreIndex('priceoye', clean, index)) return;
+    seenQueue.add(key);
+    candidates.push({ url: clean, categoryHint: categoryHint || priceOyeCategoryHintFromUrl(clean) });
+  };
+
+  // 1. High-velocity category page 1 FIRST (surfaces fresh launches like Xiaomi Redmi Note 17 5G immediately)
+  for (const cat of PRICEOYE_HIGH_VELOCITY_CATEGORIES) {
+    try {
+      const res = await fetchWithBackoff<string>(cat.url, {
+        headers: { 'User-Agent': BULK_BROWSER_USER_AGENT, Accept: 'text/html,application/xhtml+xml' },
+        timeout: 18000,
+        maxRetries: 3,
+      });
+      const $ = cheerio.load(String(res.data || ''));
+      $('.productBox a[href], .product-list a[href], .product-card a[href]').each((_, el) => {
+        const href = ($(el).attr('href') || '').trim();
+        if (!href) return;
+        const full = href.startsWith('http') ? href : `https://priceoye.pk${href.startsWith('/') ? '' : '/'}${href}`;
+        enqueue(full, cat.categoryHint);
+      });
+      await delay(200);
+    } catch (err: any) {
+      console.warn(`[Discover PriceOye] Category ${cat.url} warning: ${err?.message || err}`);
+    }
+  }
+
+  // 2. Real product sitemap (/sitemap/sitemap-product.xml), sorted newest <lastmod> DESC
+  try {
+    const smRes = await fetchWithBackoff<string>('https://priceoye.pk/sitemap/sitemap-product.xml', {
+      headers: { 'User-Agent': BULK_BROWSER_USER_AGENT, Accept: 'application/xml,text/xml,*/*' },
+      timeout: 30000,
+      maxRetries: 3,
+    });
+    const xml = String(smRes.data || '');
+    const entries: Array<{ url: string; lastmodMs: number; order: number }> = [];
+    const urlBlockRe = /<url>([\s\S]*?)<\/url>/gi;
+    let m: RegExpExecArray | null;
+    let order = 0;
+    while ((m = urlBlockRe.exec(xml)) !== null) {
+      const block = m[1];
+      const loc = block.match(/<loc>\s*([^<\s]+)\s*<\/loc>/i)?.[1]?.trim();
+      if (!loc) continue;
+      const lmRaw = block.match(/<lastmod>\s*([^<\s]+)\s*<\/lastmod>/i)?.[1]?.trim() || '';
+      const lmMs = lmRaw ? Date.parse(lmRaw) : 0;
+      entries.push({ url: loc, lastmodMs: Number.isFinite(lmMs) ? lmMs : 0, order: order++ });
+    }
+    entries.sort((a, b) => b.lastmodMs - a.lastmodMs || b.order - a.order);
+    for (const e of entries) {
+      enqueue(e.url, null);
+    }
+    console.log(`[Discover PriceOye] Parsed ${entries.length.toLocaleString()} sitemap URLs; ${candidates.length} unseen candidates queued.`);
+  } catch (err: any) {
+    console.warn(`[Discover PriceOye] Sitemap warning: ${err?.message || err}`);
+  }
+
+  stats.candidatesDiscovered = candidates.length;
+  const maxProbes = Math.min(candidates.length, Math.max(maxPerStore * 3, 60));
+  const deadline = Date.now() + PER_STORE_MAX_DURATION_MS;
+  let ingestedProducts = 0;
+  let cursor = 0;
+
+  async function worker() {
+    while (true) {
+      if (ingestedProducts >= maxPerStore || Date.now() > deadline) break;
+      const idx = cursor++;
+      if (idx >= maxProbes) break;
+      const cand = candidates[idx];
+      stats.probed++;
+
+      try {
+        await delay(180 + Math.floor(Math.random() * 120));
+        const variants = await scraper.scrapeAllVariants(cand.url);
+        if (variants.length === 0) {
+          stats.skippedUnpricedOrInvalid++;
+          continue;
+        }
+
+        if (variants.every((v) => v.isDiscontinued === true)) {
+          stats.skippedDiscontinued++;
+          continue;
+        }
+
+        let anyIngestedForUrl = false;
+        for (const variant of variants) {
+          if (variant.isDiscontinued) {
+            stats.skippedDiscontinued++;
+            continue;
+          }
+          const validated = (scraper as any).validateProduct(variant);
+          if (!validated || !validated.price || validated.price <= 0) {
+            stats.skippedUnpricedOrInvalid++;
+            continue;
+          }
+          const ingRes = await ingestion.ingest(validated, storeId, dryRun, {
+            allowCreate: true,
+            categorySlugHint: cand.categoryHint,
+          });
+          if (recordIngestionResult(ingRes, stats, createdProductIds)) {
+            anyIngestedForUrl = true;
+          }
+        }
+        if (anyIngestedForUrl) {
+          ingestedProducts++;
+        }
+      } catch (err: any) {
+        stats.errors++;
+        if (stats.errors <= 5) {
+          console.warn(`[Discover PriceOye] Error on ${cand.url}: ${err?.message || err}`);
+        }
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(3, Math.max(1, maxProbes)) }, () => worker()));
+  return stats;
+}
+
+async function discoverShopifyStore(params: {
+  storeSlug: 'telemart' | 'al-fatah';
+  storeId: string;
+  startOrigin: string;
+  index: PreloadedStoreIndex;
+  ingestion: PriceIngestionService;
+  maxPerStore: number;
+  dryRun: boolean;
+  createdProductIds: Set<string>;
+}): Promise<StoreDiscoveryStats> {
+  const { storeSlug, storeId, startOrigin, index, ingestion, maxPerStore, dryRun, createdProductIds } = params;
+  const stats = createEmptyStats(index.totalRowsLoaded);
+  const shopifyParser = new TelemartScraper();
+  const alFatahValidator = new AlFatahScraper();
+  const seenHandles = new Set<string>();
+  const candidates: any[] = [];
+  let activeOrigin = startOrigin;
+
+  for (let page = 1; page <= 4; page++) {
+    const apiUrl = `${activeOrigin}/products.json?limit=250&page=${page}`;
+    try {
+      const res = await fetchWithBackoff<{ products?: any[] }>(apiUrl, {
+        headers: { 'User-Agent': BULK_BROWSER_USER_AGENT, Accept: 'application/json' },
+        timeout: 20000,
+        maxRetries: 5,
+        baseBackoffMs: storeSlug === 'telemart' ? 3500 : 2500,
+      });
+      try {
+        const finalResUrl: string = res.request?.res?.responseUrl || '';
+        if (finalResUrl) activeOrigin = new URL(finalResUrl).origin;
+      } catch {}
+
+      const items = Array.isArray(res.data?.products) ? res.data.products : [];
+      if (items.length === 0) break;
+
+      for (const raw of items) {
+        if (!raw || raw.published_at === null) continue;
+        const rawHandle = typeof raw.handle === 'string' ? raw.handle.trim() : '';
+        if (!rawHandle) continue;
+        let decodedHandle = rawHandle.toLowerCase();
+        try {
+          decodedHandle = decodeURIComponent(rawHandle).toLowerCase().trim();
+        } catch {}
+        if (seenHandles.has(decodedHandle)) continue;
+        seenHandles.add(decodedHandle);
+
+        const productUrl = `${activeOrigin}/products/${rawHandle}`;
+        if (isUrlAlreadyInStoreIndex(storeSlug, productUrl, index)) continue;
+        candidates.push(raw);
+      }
+
+      if (candidates.length >= maxPerStore * 2 || items.length < 250) break;
+      await delay(storeSlug === 'telemart' ? 1500 : 1200);
+    } catch (err: any) {
+      console.warn(`[Discover ${storeSlug}] Page ${page} warning: ${err?.message || err}`);
+      break;
+    }
+  }
+
+  // Sort newest published_at / created_at first defensively
+  candidates.sort((a, b) => {
+    const tA = Date.parse(a?.published_at || a?.created_at || '') || 0;
+    const tB = Date.parse(b?.published_at || b?.created_at || '') || 0;
+    return tB - tA;
+  });
+
+  stats.candidatesDiscovered = candidates.length;
+  const deadline = Date.now() + PER_STORE_MAX_DURATION_MS;
+  let ingestedCount = 0;
+
+  for (const raw of candidates) {
+    if (ingestedCount >= maxPerStore || Date.now() > deadline) break;
+    stats.probed++;
+    try {
+      const extracted = shopifyParser.extractFromShopifyProduct(raw, activeOrigin);
+      if (!extracted || !extracted.price || extracted.price <= 0) {
+        stats.skippedUnpricedOrInvalid++;
+        continue;
+      }
+
+      extracted.storeSlug = storeSlug;
+      extracted.description = cleanPlainDescription(extracted.description);
+      const shopifyImg = extractShopifyPrimaryImageUrl(raw);
+      if (shopifyImg) {
+        extracted.imageUrl = shopifyImg;
+      }
+
+      const validator = storeSlug === 'al-fatah' ? alFatahValidator : shopifyParser;
+      const validated = (validator as any).validateProduct(extracted);
+      if (!validated) {
+        stats.skippedUnpricedOrInvalid++;
+        continue;
+      }
+
+      const ingRes = await ingestion.ingest(validated, storeId, dryRun, { allowCreate: true });
+      if (recordIngestionResult(ingRes, stats, createdProductIds)) {
+        ingestedCount++;
+      }
+    } catch (err: any) {
+      stats.errors++;
+      if (stats.errors <= 5) {
+        console.warn(`[Discover ${storeSlug}] Error on ${raw?.handle}: ${err?.message || err}`);
+      }
+    }
+  }
+
+  return stats;
+}
+
+async function discoverShophive(params: {
+  storeId: string;
+  index: PreloadedStoreIndex;
+  ingestion: PriceIngestionService;
+  maxPerStore: number;
+  dryRun: boolean;
+  createdProductIds: Set<string>;
+}): Promise<StoreDiscoveryStats> {
+  const { storeId, index, ingestion, maxPerStore, dryRun, createdProductIds } = params;
+  const stats = createEmptyStats(index.totalRowsLoaded);
+  const scraper = new ShophiveScraper();
+  const seenQueue = new Set<string>();
+  const candidates: Array<{ url: string; categoryHint: string }> = [];
+
+  const categoryDefs = [
+    ...SHOPHIVE_DISCOVERY_CATEGORIES,
+    ...(STORE_CATEGORY_MAP.shophive || []).map((c) => ({
+      url: c.url.split('#')[0].split('?')[0].replace(/\/+$/, ''),
+      categoryHint: c.categorySlug,
+    })),
+  ];
+  const seenCats = new Set<string>();
+
+  for (const cat of categoryDefs) {
+    const cleanCat = cat.url.replace(/\/+$/, '');
+    if (seenCats.has(cleanCat)) continue;
+    seenCats.add(cleanCat);
+
+    try {
+      const newestUrl = `${cleanCat}?product_list_order=newest`;
+      const res = await fetchWithBackoff<string>(newestUrl, {
+        headers: { 'User-Agent': BULK_BROWSER_USER_AGENT, Accept: 'text/html,application/xhtml+xml' },
+        timeout: 20000,
+        maxRetries: 3,
+      });
+      const $ = cheerio.load(String(res.data || ''));
+      $('li.product-item, .product-item').each((_, el) => {
+        const cardText = $(el).text();
+        // Skip explicitly unpriced / Coming Soon cards up front
+        if (/\bcoming\s*soon\b/i.test(cardText) && !parsePrice($(el).find('.price').first().text())) {
+          return;
+        }
+        const rawHref =
+          $(el).find('a.product-item-link').first().attr('href') ||
+          $(el).find('a.product-item-photo').first().attr('href') ||
+          '';
+        if (!rawHref) return;
+        const cleanUrl = rawHref.split('#')[0].split('?')[0].trim();
+        if (
+          !cleanUrl.startsWith('https://www.shophive.com/') ||
+          /\/(checkout|customer|wishlist|contact|catalogsearch)\b/i.test(cleanUrl)
+        ) {
+          return;
+        }
+        const key = normalizeCanonicalUrlKey(cleanUrl);
+        if (seenQueue.has(key)) return;
+        if (isUrlAlreadyInStoreIndex('shophive', cleanUrl, index)) return;
+        seenQueue.add(key);
+        candidates.push({ url: cleanUrl, categoryHint: cat.categoryHint });
+      });
+      await delay(200);
+    } catch (err: any) {
+      console.warn(`[Discover Shophive] Category ${cleanCat} warning: ${err?.message || err}`);
+    }
+  }
+
+  stats.candidatesDiscovered = candidates.length;
+  const maxProbes = Math.min(candidates.length, Math.max(maxPerStore * 3, 60));
+  const deadline = Date.now() + PER_STORE_MAX_DURATION_MS;
+  let ingestedCount = 0;
+  let cursor = 0;
+
+  async function worker() {
+    while (true) {
+      if (ingestedCount >= maxPerStore || Date.now() > deadline) break;
+      const idx = cursor++;
+      if (idx >= maxProbes) break;
+      const cand = candidates[idx];
+      stats.probed++;
+
+      try {
+        await delay(200 + Math.floor(Math.random() * 120));
+        const res = await fetchWithBackoff<string>(cand.url, {
+          headers: { 'User-Agent': BULK_BROWSER_USER_AGENT, Accept: 'text/html,application/xhtml+xml' },
+          timeout: 18000,
+          maxRetries: 2,
+        });
+        const html = String(res.data || '');
+        const finalUrl = res.request?.res?.responseUrl || cand.url;
+        if (!html || isSoft404Html(html, finalUrl)) {
+          stats.skippedUnpricedOrInvalid++;
+          continue;
+        }
+
+        const ext = scraper.extractProductFromHtml(html, finalUrl, cand.categoryHint);
+        if (!ext || !ext.price || ext.price <= 0) {
+          stats.skippedUnpricedOrInvalid++;
+          continue;
+        }
+        const validated = (scraper as any).validateProduct(ext);
+        if (!validated) {
+          stats.skippedUnpricedOrInvalid++;
+          continue;
+        }
+
+        const ingRes = await ingestion.ingest(validated, storeId, dryRun, {
+          allowCreate: true,
+          categorySlugHint: cand.categoryHint,
+        });
+        if (recordIngestionResult(ingRes, stats, createdProductIds)) {
+          ingestedCount++;
+        }
+      } catch (err: any) {
+        stats.errors++;
+        if (stats.errors <= 5) {
+          console.warn(`[Discover Shophive] Error on ${cand.url}: ${err?.message || err}`);
+        }
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(3, Math.max(1, maxProbes)) }, () => worker()));
+  return stats;
+}
+
+async function discoverNaheed(params: {
+  storeId: string;
+  index: PreloadedStoreIndex;
+  ingestion: PriceIngestionService;
+  maxPerStore: number;
+  dryRun: boolean;
+  createdProductIds: Set<string>;
+}): Promise<StoreDiscoveryStats> {
+  const { storeId, index, ingestion, maxPerStore, dryRun, createdProductIds } = params;
+  const stats = createEmptyStats(index.totalRowsLoaded);
+  const scraper = new NaheedScraper();
+  const { node, apiKey, collection } = scraper.getTypesenseConfig();
+  const seenKeys = new Set<string>();
+  const candidates: any[] = [];
+
+  const filterBy = 'product_status:=1 && price:>0 && stock_status:=true';
+  for (let page = 1; page <= 4; page++) {
+    const qs = new URLSearchParams({
+      q: '*',
+      query_by: 'name',
+      filter_by: filterBy,
+      sort_by: 'created_at:desc',
+      per_page: '250',
+      page: String(page),
+      exclude_fields: 'vect3',
+    });
+    const url = `https://${node}/collections/${collection}/documents/search?${qs.toString()}`;
+    try {
+      const res = await fetchWithBackoff<any>(url, {
+        headers: {
+          'X-TYPESENSE-API-KEY': apiKey,
+          'User-Agent': BULK_BROWSER_USER_AGENT,
+          Accept: 'application/json',
+        },
+        timeout: 20000,
+        maxRetries: 3,
+      });
+      const hits: any[] = Array.isArray(res.data?.hits) ? res.data.hits : [];
+      if (hits.length === 0) break;
+
+      for (const hit of hits) {
+        const doc = hit?.document;
+        if (!doc) continue;
+        const uk = String(doc.url_key || '').toLowerCase().trim();
+        const rawUrl = doc.url
+          ? String(doc.url).startsWith('http')
+            ? String(doc.url)
+            : `https://www.naheed.pk/${String(doc.url).replace(/^\/+/, '')}`
+          : uk
+            ? `https://www.naheed.pk/${uk}`
+            : '';
+        if (!rawUrl) continue;
+        const dedupKey = uk || normalizeCanonicalUrlKey(rawUrl);
+        if (seenKeys.has(dedupKey)) continue;
+        seenKeys.add(dedupKey);
+        if (isUrlAlreadyInStoreIndex('naheed', rawUrl, index)) continue;
+        candidates.push(doc);
+      }
+
+      if (candidates.length >= maxPerStore * 2 || hits.length < 250) break;
+      await delay(150);
+    } catch (err: any) {
+      console.warn(`[Discover Naheed] Typesense page ${page} warning: ${err?.message || err}`);
+      break;
+    }
+  }
+
+  stats.candidatesDiscovered = candidates.length;
+  const deadline = Date.now() + PER_STORE_MAX_DURATION_MS;
+  let ingestedCount = 0;
+
+  for (const doc of candidates) {
+    if (ingestedCount >= maxPerStore || Date.now() > deadline) break;
+    stats.probed++;
+    try {
+      const prod = scraper.extractProductFromTypesenseDoc(doc);
+      if (!prod || !prod.price || prod.price <= 0) {
+        stats.skippedUnpricedOrInvalid++;
+        continue;
+      }
+      prod.description = cleanPlainDescription(prod.description);
+      const ingRes = await ingestion.ingest(prod, storeId, dryRun, {
+        allowCreate: true,
+        categorySlugHint: naheedCategoryHintFromDoc(doc),
+      });
+      if (recordIngestionResult(ingRes, stats, createdProductIds)) {
+        ingestedCount++;
+      }
+    } catch (err: any) {
+      stats.errors++;
+      if (stats.errors <= 5) {
+        console.warn(`[Discover Naheed] Error on ${doc?.url_key || doc?.sku}: ${err?.message || err}`);
+      }
+    }
+  }
+
+  return stats;
+}
+
+async function ensureAllCreatedCategorized(supabase: any, productIds: Set<string>): Promise<number> {
+  if (productIds.size === 0) return 0;
+  const { data: fallbackCat } = await supabase
+    .from('categories')
+    .select('id')
+    .eq('slug', 'electronics')
+    .single();
+  if (!fallbackCat?.id) return 0;
+
+  let fixed = 0;
+  const ids = Array.from(productIds);
+  for (let i = 0; i < ids.length; i += 200) {
+    const slice = ids.slice(i, i + 200);
+    const { data: uncat } = await supabase
+      .from('products')
+      .select('id')
+      .in('id', slice)
+      .is('category_id', null);
+    if (uncat && uncat.length > 0) {
+      const { error } = await supabase
+        .from('products')
+        .update({ category_id: fallbackCat.id, updated_at: new Date().toISOString() })
+        .in('id', uncat.map((u: any) => u.id));
+      if (!error) fixed += uncat.length;
+    }
+  }
+  return fixed;
+}
+
+async function main() {
+  const { stores, maxPerStore, dryRun, skipRefresh } = parseDiscoverArgs(process.argv.slice(2));
+  if (stores.length === 0) {
+    console.log(`[Discover New Products] No valid stores requested from [${CORE_STORES.join(', ')}].`);
+    return;
+  }
+
+  const supabase = createBulkSupabaseClient();
+  console.log(
+    `=== Increment 11A Daily New-Product Discovery | stores=[${stores.join(',')}] | maxPerStore=${maxPerStore} | dryRun=${dryRun} ===`
+  );
+
+  // Pre-flight Supabase Free Tier 500 MB guardrail (abort new creation at 445 MB)
+  const preStorage = await measureDbStorage(supabase);
+  console.log(
+    `[Discover New Products] Pre-flight DB Storage (${preStorage.source}): ${preStorage.databaseMb} MB / ${preStorage.quotaMb} MB (${preStorage.pctOfQuota}%)`
+  );
+  if (preStorage.databaseMb >= NEW_PRODUCT_STORAGE_ABORT_MB) {
+    console.warn(
+      `[Discover New Products] ABORTING new-product creation: DB size ${preStorage.databaseMb} MB >= ${NEW_PRODUCT_STORAGE_ABORT_MB} MB guardrail.`
+    );
+    return;
+  }
+
+  const { data: storeRows, error: storeErr } = await supabase
+    .from('stores')
+    .select('id, slug')
+    .in('slug', stores)
+    .eq('is_active', true);
+  if (storeErr || !storeRows || storeRows.length === 0) {
+    throw new Error(`Failed loading active stores: ${storeErr?.message || 'none'}`);
+  }
+  const storeIdBySlug = new Map<string, string>(storeRows.map((s: any) => [s.slug, s.id]));
+
+  const ingestion = new PriceIngestionService();
+  const createdProductIds = new Set<string>();
+  const summaryByStore: Record<string, StoreDiscoveryStats> = {};
+  let totalIngested = 0;
+  let totalNewProducts = 0;
+  let totalNewVariants = 0;
+
+  for (const storeSlug of stores) {
+    const storeId = storeIdBySlug.get(storeSlug);
+    if (!storeId) continue;
+
+    // Re-check DB storage guardrail between stores
+    const midStorage = await measureDbStorage(supabase);
+    if (midStorage.databaseMb >= NEW_PRODUCT_STORAGE_ABORT_MB) {
+      console.warn(
+        `[Discover New Products] Stopping before ${storeSlug}: DB size ${midStorage.databaseMb} MB >= ${NEW_PRODUCT_STORAGE_ABORT_MB} MB guardrail.`
+      );
+      break;
+    }
+
+    console.log(`\n[Discover ${storeSlug}] Preloading existing prices index...`);
+    const index = await preloadStorePrices(supabase, [storeSlug]);
+
+    let stats: StoreDiscoveryStats;
+    if (storeSlug === 'priceoye') {
+      stats = await discoverPriceOye({ storeId, index, ingestion, maxPerStore, dryRun, createdProductIds });
+    } else if (storeSlug === 'telemart') {
+      stats = await discoverShopifyStore({
+        storeSlug: 'telemart',
+        storeId,
+        startOrigin: 'https://www.telemart.pk',
+        index,
+        ingestion,
+        maxPerStore,
+        dryRun,
+        createdProductIds,
+      });
+    } else if (storeSlug === 'al-fatah') {
+      stats = await discoverShopifyStore({
+        storeSlug: 'al-fatah',
+        storeId,
+        startOrigin: 'https://alfatah.com.pk',
+        index,
+        ingestion,
+        maxPerStore,
+        dryRun,
+        createdProductIds,
+      });
+    } else if (storeSlug === 'shophive') {
+      stats = await discoverShophive({ storeId, index, ingestion, maxPerStore, dryRun, createdProductIds });
+    } else {
+      stats = await discoverNaheed({ storeId, index, ingestion, maxPerStore, dryRun, createdProductIds });
+    }
+
+    summaryByStore[storeSlug] = stats;
+    totalIngested += stats.ingestedOffers;
+    totalNewProducts += stats.newProducts;
+    totalNewVariants += stats.newVariants;
+    console.log(`[Discover ${storeSlug} Done]`, JSON.stringify(stats));
+  }
+
+  let uncategorizedFixed = 0;
+  if (!dryRun && createdProductIds.size > 0) {
+    uncategorizedFixed = await ensureAllCreatedCategorized(supabase, createdProductIds);
+  }
+
+  let postStorage = null;
+  if (!dryRun && !skipRefresh && totalIngested > 0) {
+    postStorage = await finalizeBulkRun(supabase, 'Discover New Products');
+  } else {
+    postStorage = await measureDbStorage(supabase);
+  }
+
+  console.log(
+    '\n[Discover New Products Final Summary]',
+    JSON.stringify({
+      dryRun,
+      totalIngested,
+      totalNewProducts,
+      totalNewVariants,
+      uncategorizedFixed,
+      stores: summaryByStore,
+      databaseMb: postStorage?.databaseMb ?? null,
+    }, null, 2)
+  );
+}
+
+if (require.main === module) {
+  main()
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error('[Discover New Products] Fatal error:', err?.message || err);
+      process.exit(1);
+    });
+}

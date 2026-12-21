@@ -84,9 +84,45 @@ jobs:
             npx tsx apps/scraper/src/scripts/bulk-refresh-categories.ts
           fi
 
+  discover-new-products:
+    name: Discover New Product Launches (5 Stores)
+    needs: [bulk-apis, bulk-categories]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build shared workspace
+        run: npm run build:shared
+
+      - name: Discover and publish new product launches across all 5 stores
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+        run: |
+          if [ -n "${{ github.event.inputs.max_pages }}" ]; then
+            npx tsx apps/scraper/src/scripts/discover-new-products.ts --max-per-store=15
+          else
+            npx tsx apps/scraper/src/scripts/discover-new-products.ts --max-per-store=150
+          fi
+
   final-storage-and-freshness-report:
     name: Refresh Search View & Log DB Storage Stats
-    needs: [bulk-apis, bulk-categories]
+    needs: [bulk-apis, bulk-categories, discover-new-products]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

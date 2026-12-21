@@ -38,6 +38,54 @@ export class ProductRepository {
     return res;
   }
 
+  async getOrCreateBrand(rawName: string): Promise<BrandWithNormalized | null> {
+    const cleaned = rawName.replace(/\s+/g, ' ').trim();
+    if (cleaned.length < 2 || cleaned.length > 60) return null;
+    const lower = cleaned.toLowerCase();
+    if (/^(?:unknown|generic|unbranded|n\/?a|na|none|other|assorted|default|no\s*brand|misc|oem)$/i.test(lower)) {
+      return null;
+    }
+
+    const existingByName = await this.getBrandByName(cleaned);
+    if (existingByName) return existingByName;
+
+    const normalized = lower.replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!normalized) return null;
+    const existingByNorm = await this.getBrandByNormalizedName(normalized);
+    if (existingByNorm) {
+      brandByNameCache.set(lower, existingByNorm);
+      return existingByNorm;
+    }
+
+    const baseSlug = normalized.replace(/\s+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+    if (!baseSlug) return null;
+
+    let slug = baseSlug;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { data, error } = await supabase
+        .from('brands')
+        .insert({ name: cleaned, slug, normalized_name: normalized })
+        .select('*')
+        .single();
+      if (!error && data) {
+        brandByNameCache.set(lower, data);
+        brandByNormalizedCache.set(normalized, data);
+        return data;
+      }
+      if (error && (error.code === '23505' || error.message?.includes('duplicate key'))) {
+        const retry = await this.getBrandByNormalizedName(normalized);
+        if (retry) {
+          brandByNameCache.set(lower, retry);
+          return retry;
+        }
+        slug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
+        continue;
+      }
+      return null;
+    }
+    return null;
+  }
+
   async getCategoryBySlug(slug: string): Promise<Category | null> {
     if (categoryBySlugCache.has(slug)) {
       return categoryBySlugCache.get(slug) ?? null;

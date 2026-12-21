@@ -16,6 +16,103 @@ import {
 
 export interface IngestionOptions {
   allowCreate?: boolean;
+  categorySlugHint?: string | null;
+}
+
+function sanitizePlainDescription(raw: string | null | undefined, maxLen = 500): string | null {
+  if (!raw) return null;
+  const plain = String(raw)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!plain) return null;
+  return plain.slice(0, maxLen);
+}
+
+function inferCanonicalCategorySlug(
+  scraped: ScrapedProductSchemaType,
+  hint?: string | null
+): string {
+  const nameLower = scraped.name.toLowerCase();
+  const urlLower = (scraped.sourceUrl || '').toLowerCase();
+
+  const isPhoneAccessory = /\b(?:case|cover|back\s*cover|pouch|bumper|protector|tempered\s*glass|screen\s*guard|lens\s*guard|skin|holder|mount|stand|tripod|gimbal|charger|adapter|cable|data\s*cable|charging\s*cord|power\s*bank|stylus|sleeve|bag|strap|band|skin)\b/i.test(
+    nameLower
+  );
+
+  // Explicit high-confidence appliance/audio/watch/accessory patterns first
+  if (/\b(?:wireless\s*earbud|earbud|airpod|headphone|headset|neckband|handsfree|earphone|tws|soundbar|speaker|subwoofer)\b/i.test(nameLower) ||
+      urlLower.includes('/wireless-earbuds') ||
+      urlLower.includes('/earbuds') ||
+      urlLower.includes('/headphones') ||
+      urlLower.includes('/bluetooth-speakers')) {
+    return 'headphones-audio';
+  }
+  if (/\b(?:smart\s*watch|smartwatch|watch\s+ultra|galaxy\s+watch|apple\s+watch|watch\s+series|fitness\s+band)\b/i.test(nameLower) &&
+      !/\b(?:strap|band\s+for|case\s+for|charger\s+for|screen\s+guard)\b/i.test(nameLower)) {
+    return 'smart-watches';
+  }
+  if (urlLower.includes('/smart-watches') && !isPhoneAccessory) return 'smart-watches';
+
+  if (/\b(?:perfume|eau\s*de\s*(?:parfum|toilette|cologne)|edp|edt|fragrance|body\s*mist|attar|cologne|deodorant)\b/i.test(nameLower)) {
+    return 'fragrances-perfumes';
+  }
+  if (/\b(?:gaming\s+laptop|rog\s+strix|legion\s+pro|predator\s+helios|omen\s+\d+|nitro\s+\d+|tuf\s+gaming|katana\s+\d+|victus)\b/i.test(nameLower)) {
+    return 'gaming-laptops';
+  }
+  if (/\b(?:macbook|laptop|notebook|thinkpad|ideapad|chromebook|elitebook|probook|latitude|zenbook|vivobook|spectre|envy|pavilion)\b/i.test(nameLower) ||
+      (urlLower.includes('/laptops') && !/\b(?:bag|backpack|sleeve|stand|cooler|pad|charger|battery)\b/i.test(nameLower))) {
+    return 'laptops';
+  }
+  if (/\b(?:ipad|tablet|galaxy\s+tab|redmi\s+pad|mi\s+pad|matepad|lenovo\s+tab|fire\s+hd)\b/i.test(nameLower) && !isPhoneAccessory) {
+    return 'tablets';
+  }
+  if (urlLower.includes('/tablets') && !isPhoneAccessory) return 'tablets';
+
+  if (!isPhoneAccessory && (
+    urlLower.includes('/smart-phones') ||
+    /priceoye\.pk\/mobiles(?:\/|$)/i.test(urlLower) ||
+    /shophive\.com\/mobile-phones(?:\/|$)/i.test(urlLower) ||
+    /\b(?:iphone|smartphone|mobile\s*phone|galaxy\s*[aszmfe]\d|redmi\s*(?:note\s*)?\d+|redmi\s*[ac]\d+|poco\s*[xmfc]\d+|infinix\s*(?:hot|note|smart|zero|gt)|tecno\s*(?:spark|camon|pova|pop|phantom)|vivo\s*[yvtx]\d+|oppo\s*[arkf]\d+|realme\s*(?:c\d+|note|gt|\d+)|honor\s*(?:x\d+|\d+\s*(?:pro|lite|5g))|oneplus\s*(?:nord|\d+)|google\s*pixel\s*\d+|itel\s*[asp]\d+|nokia\s*\d+|dcode\s+\w+|hmd\s+\d+)\b/i.test(nameLower)
+  )) {
+    return 'mobiles';
+  }
+
+  if (/\b(?:refrigerator|fridge|deep\s*freezer|freezer)\b/i.test(nameLower)) return 'refrigerators';
+  if (/\b(?:washing\s*machine|washer|dryer|spin\s*dryer)\b/i.test(nameLower)) return 'washing-machines';
+  if (/\b(?:air\s*conditioner|inverter\s*ac|split\s*ac|ton\s+inverter|\b\d(?:\.\d)?\s*ton\b.*ac)\b/i.test(nameLower)) return 'air-conditioners';
+  if (/\b(?:microwave|baking\s*oven|air\s*fryer|toaster|sandwich\s*maker|otg\s*oven)\b/i.test(nameLower)) return 'microwave-ovens';
+  if (/\b(?:steam\s*iron|dry\s*iron|garment\s*steamer|iron)\b/i.test(nameLower) && !/\bsupplement|tablet|capsule|iron\s+table\b/i.test(nameLower)) return 'iron-steamers';
+  if (/\b(?:vacuum\s*cleaner|robot\s*vacuum|vacuum)\b/i.test(nameLower)) return 'vacuum-cleaners';
+  if (/\b(?:water\s*dispenser|dispenser)\b/i.test(nameLower) && !/\bsoap|sanitizer|tape|water\s*bottle\b/i.test(nameLower)) return 'water-dispensers';
+  if (/\b(?:geyser|water\s*heater|room\s*heater|fan\s*heater|air\s*cooler|exhaust\s*fan|ceiling\s*fan|pedestal\s*fan|kitchen\s*hood|hob|burner|stove|dishwasher)\b/i.test(nameLower)) return 'home-appliances';
+  if (/\b(?:blender|juicer|kettle|chopper|grinder|food\s*processor|hand\s*mixer|egg\s*beater|coffee\s*maker|rice\s*cooker)\b/i.test(nameLower)) return 'kitchen';
+  if (/\b(?:smart\s*tv|led\s*tv|qled|oled|uhd\s*tv|google\s*tv|android\s*tv|television|\b\d{2}\s*(?:inch|inches|")\s*(?:4k|hd|uhd|qled|led|smart)?\s*tv)\b/i.test(nameLower)) return 'tvs';
+  if (/\b(?:monitor|display\s+panel)\b/i.test(nameLower) && !/\bbaby\s*monitor|blood\s*pressure\s*monitor|glucose\s*monitor\b/i.test(nameLower)) return 'monitors';
+  if (/\b(?:graphics\s*card|rtx\s*\d+|gtx\s*\d+|rx\s*\d{4}|gpu)\b/i.test(nameLower)) return 'graphics-cards';
+  if (/\b(?:playstation|ps5|ps4|xbox|nintendo\s*switch|gaming\s*console)\b/i.test(nameLower)) return 'gaming-consoles';
+  if (/\b(?:gaming\s*chair)\b/i.test(nameLower)) return 'gaming-chairs';
+  if (/\b(?:gaming\s*(?:keyboard|mouse|headset|pad|controller)|mechanical\s*(?:gaming\s*)?keyboard|dualshock|dualsense)\b/i.test(nameLower)) return 'gaming-accessories';
+  if (/\b(?:router|wifi|wi-fi|modem|switch|ethernet|access\s*point|mesh|extender|repeater)\b/i.test(nameLower)) return 'networking';
+  if (/\b(?:printer|scanner|toner|inkjet|laserjet)\b/i.test(nameLower)) return 'printers';
+  if (/\b(?:dslr|mirrorless|camera|webcam|dash\s*cam|action\s*cam)\b/i.test(nameLower) && !/\bprotector|lens\s*guard\b/i.test(nameLower)) return 'cameras';
+  if (/\b(?:power\s*bank|charger|cable|adapter|keyboard|mouse|hub|dock|usb|ssd|hdd|flash\s*drive|memory\s*card|case|cover|protector|stylus|tripod|gimbal|cooler\s*pad|microphone)\b/i.test(nameLower) ||
+      urlLower.includes('/power-banks') || urlLower.includes('/mobile-chargers') || urlLower.includes('/mobile-cables')) {
+    return 'computer-accessories';
+  }
+  if (/\b(?:serum|moisturizer|cleanser|face\s*wash|shampoo|conditioner|sunscreen|spf|lotion|cream|maskara|mascara|lipstick|foundation|concealer|toner|hair\s*(?:oil|color|colour|serum)|soap|shower\s*gel|body\s*wash|scrub|talcum|trimmer|shaver|hair\s*dryer|straightener)\b/i.test(nameLower)) {
+    return 'beauty-personal-care';
+  }
+  if (/\b(?:capsule|tablet|vitamin|supplement|sachet|syrup|collagen|omega|multivitamin|probiotic|protein|medicine|toothpaste|toothbrush|pads|diaper)\b/i.test(nameLower)) {
+    return 'health-pharmacy';
+  }
+  if (/\b(?:tea|coffee|oil|ghee|flour|rice|pasta|noodle|sauce|ketchup|honey|jam|biscuit|cookie|chocolate|chips|spice|masala|cereal|oats|milk|cheese|butter|juice|sugar|salt)\b/i.test(nameLower)) {
+    return 'groceries-pantry';
+  }
+  if (hint && /^[a-z0-9-]+$/.test(hint)) {
+    return hint;
+  }
+  return 'electronics';
 }
 
 export class PriceIngestionService {
@@ -89,8 +186,11 @@ export class PriceIngestionService {
         // We need to create a new product and/or variant.
         const normalizedName = normalizeProductName(scraped.name);
         
-        // Infer brand from scraped.brand or words in product name
+        // Infer brand from scraped.brand (creating clean new brand rows when supported) or words in product name
         let brand = scraped.brand ? await this.productRepo.getBrandByName(scraped.brand) : null;
+        if (!brand && scraped.brand && typeof (this.productRepo as any).getOrCreateBrand === 'function') {
+          brand = await (this.productRepo as any).getOrCreateBrand(scraped.brand);
+        }
         if (!brand) {
           const words = scraped.name.split(/\s+/);
           for (const word of words.slice(0, 3)) {
@@ -99,70 +199,23 @@ export class PriceIngestionService {
           }
         }
 
-        // Infer category from URL or name keywords
-        let categorySlug: string | null = null;
-        const nameLower = scraped.name.toLowerCase();
-        const urlLower = (scraped.sourceUrl || '').toLowerCase();
-        if (
-          urlLower.includes('/smart-phones') ||
-          /priceoye\.pk\/mobiles(?:\/|$)/i.test(urlLower) ||
-          nameLower.includes('iphone') ||
-          nameLower.includes('smartphone') ||
-          nameLower.includes('mobile') ||
-          nameLower.includes('galaxy s') ||
-          nameLower.includes('galaxy a') ||
-          nameLower.includes('galaxy z') ||
-          nameLower.includes('galaxy m')
-        ) {
-          categorySlug = 'mobiles';
-        } else if (urlLower.includes('/laptops') || nameLower.includes('macbook') || nameLower.includes('laptop') || nameLower.includes('thinkpad')) {
-          categorySlug = 'laptops';
-        } else if (urlLower.includes('/tablets') || /priceoye\.pk\/tablets(?:\/|$)/i.test(urlLower) || nameLower.includes('ipad') || /\btab\b/i.test(nameLower)) {
-          categorySlug = 'tablets';
-        } else if (urlLower.includes('/smart-watches') || nameLower.includes('watch')) {
-          categorySlug = 'smart-watches';
-        } else if (urlLower.includes('/earbuds') || nameLower.includes('earbud') || nameLower.includes('airpod') || nameLower.includes('headphone')) {
-          categorySlug = 'headphones-audio';
-        } else if (urlLower.includes('/power-banks') || nameLower.includes('power bank') || nameLower.includes('charger')) {
-          categorySlug = 'computer-accessories';
-        } else if (nameLower.includes('refrigerator') || nameLower.includes('fridge') || nameLower.includes('freezer')) {
-          categorySlug = 'refrigerators';
-        } else if (nameLower.includes('washing machine') || nameLower.includes('washer') || nameLower.includes('dryer')) {
-          categorySlug = 'washing-machines';
-        } else if (nameLower.includes('air conditioner') || nameLower.includes('inverter ac') || /\bac\b/i.test(nameLower)) {
-          categorySlug = 'air-conditioners';
-        } else if (nameLower.includes('microwave') || nameLower.includes('oven') || nameLower.includes('air fryer') || nameLower.includes('toaster') || nameLower.includes('sandwich maker')) {
-          categorySlug = 'microwave-ovens';
-        } else if (nameLower.includes('iron') || nameLower.includes('steamer')) {
-          categorySlug = 'iron-steamers';
-        } else if (nameLower.includes('vacuum')) {
-          categorySlug = 'vacuum-cleaners';
-        } else if (nameLower.includes('water dispenser') || nameLower.includes('dispenser')) {
-          categorySlug = 'water-dispensers';
-        } else if (nameLower.includes('geyser') || nameLower.includes('heater')) {
-          categorySlug = 'home-appliances';
-        } else if (nameLower.includes('blender') || nameLower.includes('juicer') || nameLower.includes('kettle') || nameLower.includes('chopper') || nameLower.includes('grinder') || nameLower.includes('food processor')) {
-          categorySlug = 'kitchen';
-        } else if (nameLower.includes('tv') || nameLower.includes('led') || nameLower.includes('qled') || nameLower.includes('television')) {
-          categorySlug = 'tvs';
-        } else if (nameLower.includes('trimmer') || nameLower.includes('shaver') || nameLower.includes('hair dryer') || nameLower.includes('straightener') || nameLower.includes('grooming')) {
-          categorySlug = 'electronics';
-        } else {
-          categorySlug = 'electronics';
-        }
-
-        const category = categorySlug ? await this.productRepo.getCategoryBySlug(categorySlug) : null;
+        // Infer canonical category slug cleanly (never misclassifying accessories as mobiles, always non-null fallback)
+        const categorySlug = inferCanonicalCategorySlug(scraped, options?.categorySlugHint);
+        const category =
+          (await this.productRepo.getCategoryBySlug(categorySlug)) ||
+          (await this.productRepo.getCategoryBySlug('electronics'));
         
         // Check if product family already exists (but no compatible variant)
         let product = await this.productRepo.fuzzySearchProduct(normalizedName, brand ? brand.id : null);
         
         if (!product) {
-          // Create product
+          // Create product (plain-text description capped at 500 chars to protect Supabase Free Tier storage)
           product = await this.productRepo.createProduct({
             name: scraped.name,
             slug: generateProductSlug(brand ? brand.name : 'unknown', scraped.name),
             brand_id: brand ? brand.id : null,
             category_id: category ? category.id : null,
+            description: sanitizePlainDescription(scraped.description, 500),
             image_url: scraped.imageUrl || null,
             normalized_name: normalizedName,
           } as any);

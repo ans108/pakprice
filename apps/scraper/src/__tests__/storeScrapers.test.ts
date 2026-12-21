@@ -1071,6 +1071,45 @@ section('Increment 10C — PriceOye DISCONTINUED, All-Sold-Out & Shopify availab
     ) === null,
     'resolveProductImageUpgrade never overwrites existing non-legacy product images'
   );
+
+  // PriceOye Preorder launch pattern (e.g. Xiaomi Redmi Note 17 5G: product_avail_index="4", dataPrices availability="preorder", SSR order-form slot)
+  const preorderLaunchHtml = `<html><body>
+    <h3 class="product-title">Xiaomi Redmi Note 17 5G</h3>
+    <span class="summary-price price-size-lg">Rs 115,495</span>
+    <span class="summary-price line-through">Rs 119,999</span>
+    <div class="product-variant"><ul class="colors">
+      <li class="active"><span class="color-status-tag active">preorder</span><a class="MYcolors">Black</a></li>
+    </ul></div>
+    <div class="product-variant"><ul class="sizes colors">
+      <li class="size-item active"><a data-vars-location="storage" class="active">256gb - 8gb ram</a></li>
+    </ul></div>
+    <div id="order-desktop-button" class="action-btn">
+      <form method="POST" action="https://priceoye.pk/orders/create" id="order-form">
+        <input type="hidden" name="product_id" value="18450">
+        <input type="hidden" name="product_avail_index" value="4">
+        <input type="hidden" name="price" value="115,495">
+      </form><!---->
+    </div>
+    <div id="compare-desktop-btn" class="action-btn"><a class="btn btn-primary">Compare</a></div>
+    <script>
+      window.product_data = {"product_status":"launched","fb_metadata":{"availability":"pending"},"product_config":{"dataPrices":{"black":{"256gb - 8gb ram":[{"product_id":18450,"flavor_id":33933,"product_price":"115,495","retail_price":"119,999","product_availability":"preorder","product_availability_index":"4","store_id":9999,"stock_qty":0,"saving_percent":4}]}}}};
+    </script>
+  </body></html>`;
+  const preVariants = priceoyeScraper.extractAllVariantsFromHtml(
+    preorderLaunchHtml,
+    'https://priceoye.pk/mobiles/xiaomi/xiaomi-redmi-note-17-5g'
+  );
+  assert(
+    preVariants.length === 1 &&
+      preVariants[0].price === 115495 &&
+      preVariants[0].originalPrice === 119999 &&
+      preVariants[0].inStock === true &&
+      preVariants[0].isDiscontinued === false &&
+      preVariants[0].ramGb === 8 &&
+      preVariants[0].storageGb === 256,
+    'PriceOye priced Preorder launch (Redmi Note 17 5G pattern) extracts as active inStock=true with specs',
+    preVariants[0]
+  );
 }
 
 // Summary

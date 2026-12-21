@@ -151,7 +151,12 @@ function isDataPriceEntryInStock(entry: any): boolean {
   // Note: PriceOye sets warehouse `stock_qty: 0` even on in-stock distributor-fulfilled items
   // (`product_availability: "In Stock"`, `product_availability_index: "1"`), so never reject on `stock_qty === 0`.
   const hasPositiveStatus =
-    availStr.includes('in stock') || availIdx === '1' || (stockQty !== null && stockQty > 0);
+    availStr.includes('in stock') ||
+    availStr.includes('preorder') ||
+    availStr.includes('pre-order') ||
+    availIdx === '1' ||
+    availIdx === '4' ||
+    (stockQty !== null && stockQty > 0);
   return !isExplicitOos && hasPositiveStatus;
 }
 
@@ -324,19 +329,19 @@ export function inspectPriceOyePageStatus(html: string): PriceOyePageStatus {
     if (
       !isDisabled &&
       ((isAddCartBtn && !/\b(?:out\s*of\s*stock|sold\s*out|notify)\b/.test(plain)) ||
-        /\b(?:buy\s*now|add\s*to\s*cart)\b/.test(plain))
+        /\b(?:buy\s*now|add\s*to\s*cart|pre\s*-?\s*order)\b/.test(plain))
     ) {
       hasActiveBuyButton = true;
     }
   }
 
-  // PriceOye Nuxt SSR renders `#order-desktop-button` wrapping `#order-form` + `<!---->` hydration slot when active (`product_avail_index="1"`).
-  // If Compare is shown without an enabled Add to Cart button AND without Nuxt's unhydrated SSR `<!---->` slot (or if any chip rules fail), treat as not purchasable.
+  // PriceOye Nuxt SSR renders `#order-desktop-button` wrapping `#order-form` + `<!---->` hydration slot when active (`product_avail_index="1"` for in-stock or `"4"` for live Preorder).
+  // If Compare is shown without an enabled Add to Cart / Preorder button AND without Nuxt's unhydrated SSR `<!---->` slot (or if any chip rules fail), treat as not purchasable.
   const hasCompareBtn = /id=["']compare-desktop-btn["']|>\s*compare\s*<\//i.test(htmlNoScripts);
   const hasOrderFormSsrSlot =
     /id=["']order-desktop-button["'][\s\S]*?<\/form>\s*(?:<!--\[?-->|<!---->)/i.test(htmlNoScripts) ||
     (/id=["']order-form["']/i.test(htmlNoScripts) && !hasCompareBtn && !/id=["']order-desktop-button["']/i.test(htmlNoScripts));
-  const hasOrderFormInStock = orderAvailIndex === '1' && hasOrderFormSsrSlot;
+  const hasOrderFormInStock = (orderAvailIndex === '1' || orderAvailIndex === '4') && hasOrderFormSsrSlot;
 
   const isPriceOyeStructuredPdp =
     pd !== null ||
