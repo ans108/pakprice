@@ -11,6 +11,7 @@ import {
   specsCompatible,
   extractCanonicalModelCodes,
   buildCanonicalSignature,
+  canOffersMatch,
 } from '@pakprice/shared';
 import { Product, ProductVariant, MatchResult, MatchCandidate, MatchMethod } from '@pakprice/shared';
 import { logger } from '../scrapers/base/BaseScraper';
@@ -140,6 +141,9 @@ export class ProductMatcher {
           if (hasPackSizeConflict(normalizedName, product.normalized_name || product.name)) {
             continue;
           }
+          if (!this.passesIdentityGate(scraped, product, variant)) {
+            continue;
+          }
           if (this.variantSpecsCompatible(scraped, variant, familyVariants)) {
             logger.info({ variantId: variant.id, strategy: 'BrandModel+Specs', model: normalizedModel }, 'Product matched');
             return {
@@ -169,7 +173,9 @@ export class ProductMatcher {
     // ── Tier 4: Exact product name + variant specs ────────────────────
     const rawMatchedProduct = await this.productRepo.fuzzySearchProduct(normalizedName, brandId);
     const matchedProduct =
-      rawMatchedProduct && !hasPackSizeConflict(normalizedName, rawMatchedProduct.normalized_name || rawMatchedProduct.name)
+      rawMatchedProduct &&
+      !hasPackSizeConflict(normalizedName, rawMatchedProduct.normalized_name || rawMatchedProduct.name) &&
+      this.passesIdentityGate(scraped, rawMatchedProduct)
         ? rawMatchedProduct
         : null;
     
@@ -264,7 +270,7 @@ export class ProductMatcher {
       const candidateProduct = await this.productRepo.getProductById(c.productId);
       if (candidateProduct && !isConflictingProductFamily(normalizedName, candidateProduct.normalized_name || candidateProduct.name)) {
         const variant = await this.productRepo.getVariantById(c.variantId);
-        if (variant) {
+        if (variant && await this.passesIdentityGateWithPrice(scraped, candidateProduct, variant)) {
           const productVariants = await this.productRepo.getAllVariants(c.productId);
           if (this.variantSpecsCompatible(scraped, variant, productVariants)) {
             logger.info({ variantId: c.variantId, strategy: 'Fuzzy', confidence: c.confidence }, 'Product matched via fuzzy');
@@ -373,6 +379,7 @@ export class ProductMatcher {
       const similarity = calculateStringSimilarity(normalizedName, candidateNormName);
       if (similarity < 0.75) return false;
       if (isConflictingProductFamily(normalizedName, candidateNormName)) return false;
+      if (!this.passesIdentityGate(scraped, p)) return false;
       return true;
     });
 
@@ -421,6 +428,7 @@ export class ProductMatcher {
     if (candNorm !== normalizedName) return null;
     if (brandId && cand.brand_id && cand.brand_id !== brandId) return null;
     if (isConflictingProductFamily(normalizedName, candNorm)) return null;
+    if (!this.passesIdentityGate(scraped, cand)) return null;
 
     const allVars = await this.productRepo.getAllVariants(cand.id);
     const compatVar =
@@ -495,6 +503,7 @@ export class ProductMatcher {
 
       const candNorm = normalizeProductName(p.normalized_name || p.name);
       if (isConflictingProductFamily(normalizedName, candNorm)) return false;
+      if (!this.passesIdentityGate(scraped, p)) return false;
 
       return true;
     });
@@ -611,6 +620,7 @@ export class ProductMatcher {
       const candNorm = normalizeProductName(p.normalized_name || p.name);
       if (hasPackSizeConflict(normalizedName, candNorm)) continue;
       if (isConflictingProductFamily(normalizedName, candNorm)) continue;
+      if (!this.passesIdentityGate(scraped, p)) continue;
 
       const candSig = buildCanonicalSignature(p.name, resolvedBrand.name);
       if (candSig.coreTokens.length < 3) continue;
@@ -664,5 +674,96 @@ export class ProductMatcher {
       candidates: [],
       reason: `Brand (${resolvedBrand.name}) + sorted core token match (Jaccard=${best.jaccard.toFixed(2)})`,
     };
+  }
+
+  /**
+   * Layer 1 Hard-Veto Identity Gate wrapper (sync, zero DB cost).
+   */
+  private passesIdentityGate(
+    scraped: ScrapedProductSchemaType,
+    candidateProduct: Product,
+    candidateVariant?: ProductVariant | null
+  ): boolean {
+    const decision = canOffersMatch(
+      {
+        title: scraped.name,
+        url: scraped.sourceUrl,
+        ramGb: scraped.ramGb ?? null,
+        storageGb: scraped.storageGb ?? null,
+      },
+      {
+        title: [candidateProduct.name, candidateVariant?.name && candidateVariant.name !== 'Default' ? candidateVariant.name : '']
+          .filter(Boolean)
+          .join(' '),
+        ramGb: candidateVariant?.ram_gb ?? null,
+        storageGb: candidateVariant?.storage_gb ?? null,
+      },
+      { skipPriceOutlier: true }
+    );
+    if (!decision.allowed) {
+      logger.debug(
+        {
+          incoming: scraped.name,
+          incomingUrl: scraped.sourceUrl,
+          candidate: candidateProduct.name,
+          vetoReason: decision.vetoReason,
+          details: decision.details,
+        },
+        'Identity gate vetoed candidate match'
+      );
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Layer 1 Identity Gate WITH price-outlier circuit breaker (>45% spread)
+   * when ProductRepository exposes getRepresentativePriceForVariant.
+   */
+  private async passesIdentityGateWithPrice(
+    scraped: ScrapedProductSchemaType,
+    candidateProduct: Product,
+    candidateVariant: ProductVariant
+  ): Promise<boolean> {
+    let priceB: number | null = null;
+    const repoWithPrice = this.productRepo as {
+      getRepresentativePriceForVariant?: (variantId: string) => Promise<number | null>;
+    };
+    if (typeof repoWithPrice.getRepresentativePriceForVariant === 'function') {
+      priceB = await repoWithPrice.getRepresentativePriceForVariant(candidateVariant.id).catch(() => null);
+    }
+
+    const decision = canOffersMatch(
+      {
+        title: scraped.name,
+        url: scraped.sourceUrl,
+        ramGb: scraped.ramGb ?? null,
+        storageGb: scraped.storageGb ?? null,
+      },
+      {
+        title: [candidateProduct.name, candidateVariant.name && candidateVariant.name !== 'Default' ? candidateVariant.name : '']
+          .filter(Boolean)
+          .join(' '),
+        ramGb: candidateVariant.ram_gb ?? null,
+        storageGb: candidateVariant.storage_gb ?? null,
+      },
+      { priceA: scraped.price, priceB }
+    );
+    if (!decision.allowed) {
+      logger.debug(
+        {
+          incoming: scraped.name,
+          incomingUrl: scraped.sourceUrl,
+          candidate: candidateProduct.name,
+          priceA: scraped.price,
+          priceB,
+          vetoReason: decision.vetoReason,
+          details: decision.details,
+        },
+        'Identity gate (with price check) vetoed fuzzy match'
+      );
+      return false;
+    }
+    return true;
   }
 }

@@ -74,11 +74,11 @@ export default function VariantSelector({
     );
   }
 
-  // Detect whether multiple variants share identical (ram_gb, storage_gb) differing only by color
-  const tierCounts = new Map<string, number>();
+  // Detect whether multiple variants share identical base labels so we never render two ambiguous "256GB" pills.
+  const baseLabelCounts = new Map<string, number>();
   for (const v of variants) {
-    const key = `${v.ram_gb ?? 'n'}:${v.storage_gb ?? 'n'}`;
-    tierCounts.set(key, (tierCounts.get(key) || 0) + 1);
+    const lbl = formatVariantConfigLabel(v, false);
+    baseLabelCounts.set(lbl, (baseLabelCounts.get(lbl) || 0) + 1);
   }
 
   const ordered = [...variants].sort((a, b) => {
@@ -93,13 +93,25 @@ export default function VariantSelector({
 
   const selected = ordered.find((v) => v.id === selectedId) ?? ordered[0];
 
+  const getDistinctLabel = (variant: ProductVariantWithPrices): string => {
+    const base = formatVariantConfigLabel(variant, false);
+    if ((baseLabelCounts.get(base) || 0) <= 1) return base;
+    const vName = (variant.name || '').toLowerCase();
+    if (/\bnon[\s-]*pta\b/i.test(vName)) return `${base} (Non-PTA)`;
+    if (/\bjv\b/i.test(vName)) return `${base} (JV)`;
+    if (/\bpta\b/i.test(vName)) return `${base} (PTA)`;
+    if (variant.color && variant.color.trim()) return `${base} (${variant.color.trim()})`;
+    if (variant.model_number && variant.model_number.trim() && !/^tm-/i.test(variant.model_number.trim())) {
+      return `${base} (${variant.model_number.trim()})`;
+    }
+    return base;
+  };
+
   return (
     <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Select configuration">
       {ordered.map((variant) => {
         const isActive = variant.id === selected.id;
-        const tierKey = `${variant.ram_gb ?? 'n'}:${variant.storage_gb ?? 'n'}`;
-        const hasDuplicateTier = (tierCounts.get(tierKey) || 0) > 1;
-        const label = formatVariantConfigLabel(variant, hasDuplicateTier);
+        const label = getDistinctLabel(variant);
         const storeCount = getVariantStoreCount(variant);
 
         return (

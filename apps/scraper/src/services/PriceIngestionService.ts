@@ -14,6 +14,8 @@ import {
   normalizeModelNumber,
   cleanCanonicalTitle,
   extractBaseModelKey,
+  canOffersMatch,
+  buildCanonicalVariantKey,
 } from '@pakprice/shared';
 
 export interface IngestionOptions {
@@ -213,11 +215,32 @@ export class PriceIngestionService {
           (await this.productRepo.getCategoryBySlug('electronics'));
         
         // Check if canonical parent product family already exists (exact name or base parent display name)
+        // Guarded by Layer 1 hard-veto identity gate so different models/capacities never merge.
         let product = await this.productRepo.fuzzySearchProduct(normalizedName, brand ? brand.id : null);
+        if (
+          product &&
+          !canOffersMatch(
+            { title: scraped.name, url: scraped.sourceUrl, categorySlug, ramGb: effectiveRamGb, storageGb: effectiveStorageGb },
+            { title: product.name, categorySlug },
+            { skipPriceOutlier: true }
+          ).allowed
+        ) {
+          product = null;
+        }
         if (!product && baseModel.baseKey && baseModel.parentDisplayName) {
           const parentNorm = normalizeProductName(baseModel.parentDisplayName);
           if (parentNorm && parentNorm !== normalizedName) {
-            product = await this.productRepo.fuzzySearchProduct(parentNorm, brand ? brand.id : null);
+            const candidate = await this.productRepo.fuzzySearchProduct(parentNorm, brand ? brand.id : null);
+            if (
+              candidate &&
+              canOffersMatch(
+                { title: scraped.name, url: scraped.sourceUrl, categorySlug, ramGb: effectiveRamGb, storageGb: effectiveStorageGb },
+                { title: candidate.name, categorySlug },
+                { skipPriceOutlier: true }
+              ).allowed
+            ) {
+              product = candidate;
+            }
           }
         }
         
@@ -241,7 +264,8 @@ export class PriceIngestionService {
           isNewProduct = true;
         }
 
-        // Create variant (preserving exact RAM/storage/color/appliance sub-code labels)
+        // Layer 2: Resolve incoming variant via deterministic canonicalVariantKey BEFORE creating a row
+        // (prevents duplicate "256GB" pills when SKUs/colors differ across retailers).
         const rawVariantName =
           baseModel.variantLabel ||
           buildVariantName(effectiveRamGb, effectiveStorageGb, effectiveColor);
@@ -249,25 +273,47 @@ export class PriceIngestionService {
           baseModel.applianceSubCode && baseModel.variantLabel
             ? baseModel.variantLabel
             : rawVariantName;
+        const incomingCanonVar = buildCanonicalVariantKey(
+          {
+            name: variantName,
+            ram_gb: effectiveRamGb,
+            storage_gb: effectiveStorageGb,
+            color: effectiveColor,
+            pta_status: baseModel.extractedPtaStatus,
+          },
+          categorySlug
+        );
         const normalizedVariantName = buildNormalizedVariantName(effectiveRamGb, effectiveStorageGb, effectiveColor);
-        
-        const variant = await this.productRepo.createVariant({
-          product_id: product.id,
-          name: variantName,
-          ram_gb: effectiveRamGb,
-          storage_gb: effectiveStorageGb,
-          color: effectiveColor,
-          model_number: scraped.modelNumber ? normalizeModelNumber(scraped.modelNumber) : null,
-          image_url: scraped.imageUrl || null,
-          sku: scraped.sku || null,
-          gtin: scraped.gtin || null,
-          normalized_name: normalizedVariantName,
-          source_identifier: scraped.sourceIdentifier
-        });
 
-        if (!variant) throw new Error('Failed to create variant');
-        logger.info({ variantId: variant.id }, 'Created new variant');
-        isNewVariant = true;
+        let variant: any = null;
+        if (!isNewProduct && typeof (this.productRepo as any).getAllVariants === 'function') {
+          const existingVars = await this.productRepo.getAllVariants(product.id);
+          variant =
+            existingVars.find(
+              (ev) => buildCanonicalVariantKey(ev, categorySlug).key === incomingCanonVar.key
+            ) || null;
+        }
+
+        if (!variant) {
+          variant = await this.productRepo.createVariant({
+            product_id: product.id,
+            name: incomingCanonVar.displayLabel || variantName,
+            ram_gb: effectiveRamGb,
+            storage_gb: effectiveStorageGb,
+            color: effectiveColor,
+            model_number: scraped.modelNumber ? normalizeModelNumber(scraped.modelNumber) : null,
+            image_url: scraped.imageUrl || null,
+            sku: scraped.sku || null,
+            gtin: scraped.gtin || null,
+            normalized_name: normalizedVariantName,
+            source_identifier: scraped.sourceIdentifier
+          });
+          if (!variant) throw new Error('Failed to create variant');
+          logger.info({ variantId: variant.id, key: incomingCanonVar.key }, 'Created new variant');
+          isNewVariant = true;
+        } else {
+          logger.info({ variantId: variant.id, key: incomingCanonVar.key }, 'Reused existing canonical variant');
+        }
         
         matchedProduct = product;
         matchedVariant = variant;

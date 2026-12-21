@@ -27,6 +27,8 @@ const suites = [
   { name: 'history-change-only', file: 'src/__tests__/history-change-only.test.ts' },
   // Increment 11B test suites
   { name: 'canonical-title', file: 'src/__tests__/canonicalTitle.test.ts' },
+  // Increment 12 test suites
+  { name: 'identity-gate', file: 'src/__tests__/identityGate.test.ts' },
 ];
 
 console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');

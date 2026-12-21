@@ -1,0 +1,580 @@
+/**
+ * Increment 12 — Layer 1: Hard-Veto Deterministic Identity Gate
+ *
+ * Pure, zero-I/O identity extractor & veto checker inspired by PriceRunner,
+ * Idealo, and PriceSpy. Inspects BOTH product title AND retailer URL path slug
+ * to block false cross-store merges before fuzzy similarity can ever accept them.
+ */
+
+import {
+  extractRamFromTitle,
+  extractStorageFromTitle,
+  extractScreenSizeInches,
+  extractAcTonnage,
+  extractPackAndSizeSpec,
+  PackSizeSpec,
+} from './normalize';
+import { isAccessoryTitle, PtaStatus } from './canonicalTitle';
+
+export interface StructuredApplianceModel {
+  /** Family prefix (e.g., 'hrf', 'hsu', 'hwm', 'dpm', 'ref', 'gd') */
+  family: string;
+  /** Numeric series (e.g., '246', '316', '538', '19') */
+  number: string;
+  /** Full alphanumeric suffix after digits (e.g., 'ebs', 'tidga', 'ipga', 'hfab') */
+  suffix: string;
+  /** First 2-letter appliance series token when present (e.g., 'eb', 'ep', 'ip', 'ti', 'id') */
+  series2: string | null;
+  /** Canonical full code string (e.g., 'hrf-538tidga') */
+  fullCode: string;
+}
+
+export interface IdentitySignature {
+  rawTitle: string;
+  rawUrl: string;
+  categorySlug: string;
+  /** Normalized alphanumeric model codes extracted from title + URL slug */
+  modelCodes: string[];
+  /** Full (>=6 char mixed alnum) model codes usable as exact-identity override for price spreads */
+  exactFullModelCodes: string[];
+  /** Structured appliance model codes (HRF-246EBS, HRF-538TIDGA, HSU-19HFAB, etc.) */
+  applianceModels: StructuredApplianceModel[];
+  /** Primary numeric model series identifiers (excluding RAM/storage/capacity/year/battery/size) */
+  modelNumbers: string[];
+  /** Brand-line family identifier for smartphones/audio (e.g., 'iphone-16', 'galaxy-a07', 'redmi-17', 'qcy-t13') */
+  deviceLineKey: string | null;
+  capacityCft: number | null;
+  tonnage: number | null;
+  screenInches: number | null;
+  ramGb: number | null;
+  storageGb: number | null;
+  packSize: PackSizeSpec;
+  ptaStatus: PtaStatus;
+  tierModifiers: string[];
+  isAccessory: boolean;
+}
+
+export type IdentityVetoReason =
+  | 'accessory_mismatch'
+  | 'model_number_mismatch'
+  | 'model_series_mismatch'
+  | 'spec_mismatch'
+  | 'tier_mismatch'
+  | 'price_outlier_spread';
+
+export interface OfferMatchDecision {
+  allowed: boolean;
+  vetoReason?: IdentityVetoReason;
+  /** Every hard veto violated (useful for unit tests and auditor reports) */
+  allVetoReasons: IdentityVetoReason[];
+  details?: string;
+  hasExactFullModelCode: boolean;
+}
+
+export interface IdentityInput {
+  title: string;
+  url?: string | null;
+  categorySlug?: string | null;
+  ramGb?: number | null;
+  storageGb?: number | null;
+  ptaStatus?: PtaStatus;
+}
+
+const KNOWN_APPLIANCE_PREFIXES = new Set([
+  'hrf', 'hsu', 'hs', 'hwm', 'hpu', 'hcf', 'hd', 'df', 'dp', 'dpm', 'dw', 'ref',
+  'gd', 'gs', 'gc', 'dawlance', 'pel', 'prgd', 'prgf', 'prin', 'dwf', 'dwd',
+  'ultron', 'lvs', 'ec', 'h43', 'h50', 'h55', 'h65',
+]);
+
+const GENERIC_NON_MODEL_CODES = new Set([
+  '2g', '3g', '4g', '5g', '3d', 't3', 'dc', 'ac', 'hd', 'fhd', 'uhd', 'qled', 'oled',
+  '4k', '8k', '720p', '1080p', '1440p', '2160p', 'hdr10', 'hdr10plus',
+  'wifi5', 'wifi6', 'wifi6e', 'wifi7', 'usba', 'usbc', 'typec',
+  'ddr3', 'ddr4', 'ddr5', 'lpddr4', 'lpddr5', 'lpddr5x',
+  'bt5', 'bt50', 'bt51', 'bt52', 'bt53', 'bt54', 'bt55',
+  'ip54', 'ip55', 'ip64', 'ip65', 'ip67', 'ip68', 'ip69', 'ip69k',
+  'hdmi2', 'hdmi20', 'hdmi21', 'ps4', 'ps5',
+  '2020', '2021', '2022', '2023', '2024', '2025', '2026', '2027',
+  '2in1', '3in1', '4in1', '5in1', '6in1', '7in1', '8in1',
+  'm1', 'm2', 'm3', 'm4', 'm5', 'a14', 'a15', 'a16', 'a17', 'a18', 'a19',
+]);
+
+const UNIT_ONLY_CODE_RE =
+  /^\d+(?:\.\d+)?(?:gb|tb|mb|kb|mah|wh|w|watt|watts|hz|khz|mhz|ghz|mp|px|ml|l|ltr|ltrs|liter|litre|g|gm|gms|gram|kg|kgs|mg|oz|floz|lb|mm|cm|in|inch|inches|ft|cft|ton|tons|btu|rpm|db|v|va|a|amp|pc|pcs|pk|pack|packs|hrs|hr|min)$/i;
+
+/**
+ * Extract readable slug text from a store URL path (plus storage/ram query params).
+ * e.g. "https://alfatah.com.pk/products/haier-refrigerator-hrf-538tidga-inverter"
+ *   -> "haier refrigerator hrf-538tidga inverter"
+ */
+export function extractUrlSlugText(url?: string | null): string {
+  if (!url) return '';
+  try {
+    const parsed = new URL(url);
+    const segments = parsed.pathname
+      .split('/')
+      .map((s) => {
+        try {
+          return decodeURIComponent(s);
+        } catch {
+          return s;
+        }
+      })
+      .filter((s) => s && !/^(?:products?|product|mobiles?|tablets?|laptops?|refrigerators?|air-conditioners?|tvs?|wireless-earbuds?|smart-watches?|catalogsearch|result|shop|item|p|dp)$/i.test(s));
+
+    // Re-join hyphenated model tokens safely while restoring decimal units in slugs:
+    //   "1-5-ton" -> "1.5 ton", "4-5ml" -> "4.5ml", "13-6-cu-ft" -> "13.6 cu ft", "1-8-liter" -> "1.8 liter"
+    let pathText = segments
+      .join(' ')
+      .replace(/\.html?$/i, '')
+      .replace(/_/g, ' ')
+      .replace(/\b(\d{1,2})-(\d{1,2})(?=-?(?:ml|l|ltrs?|liters?|litres?|g|gm|gms|kg|kgs|mg|oz|ton|tons|in|inch|inches|cm|mm|cft|cu-?ft|cubic-?feet|cubic-?foot)\b)/gi, '$1.$2')
+      .replace(/\b(r|a|s|m|f|z|e|c|t|x|h)-(\d{2,4})\b/gi, '$1$2')
+      .replace(/-/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    // Preserve explicit ?storage=... / ?ram=... query params (e.g. PriceOye variants)
+    const extra: string[] = [];
+    const sto = parsed.searchParams.get('storage');
+    const ram = parsed.searchParams.get('ram');
+    if (sto) extra.push(sto);
+    if (ram) extra.push(`${ram} ram`);
+
+    return [pathText, ...extra].filter(Boolean).join(' ').trim();
+  } catch {
+    return String(url)
+      .replace(/^https?:\/\/[^/]+/i, '')
+      .replace(/[?#].*$/, '')
+      .replace(/[/_-]+/g, ' ')
+      .trim();
+  }
+}
+
+function extractCapacityCft(text: string): number | null {
+  if (!text) return null;
+  const m = text
+    .toLowerCase()
+    .match(/\b(\d{1,2}(?:\.\d)?)\s*(?:cft|cu\.?\s*ft\.?|cubic\s*(?:feet|foot))\b/i);
+  if (!m) return null;
+  const val = parseFloat(m[1]);
+  if (!Number.isFinite(val) || val < 1 || val > 40) return null;
+  return Math.round(val * 10) / 10;
+}
+
+function extractTonnageFromCombined(text: string): number | null {
+  // Handle URL slug forms like "1 5 ton" BEFORE generic single-digit "5 ton"
+  const slugDec = text.toLowerCase().match(/\b([1-4])\s+([05])\s*tons?\b/i);
+  if (slugDec) {
+    const val = parseFloat(`${slugDec[1]}.${slugDec[2]}`);
+    if (val >= 0.75 && val <= 5) return val;
+  }
+  return extractAcTonnage(text);
+}
+
+function extractPtaStatus(text: string): PtaStatus {
+  if (/\bnon[\s-]*pta\b/i.test(text)) return 'non-pta';
+  if (/\bjv\s*(?:sim|phone|only|locked)?\b/i.test(text) && /\b(?:iphone|apple)\b/i.test(text)) return 'jv';
+  if (/\bpta\s*approved\b|\bpta\b/i.test(text)) return 'pta';
+  return null;
+}
+
+function extractApplianceModels(rawText: string): StructuredApplianceModel[] {
+  const results: StructuredApplianceModel[] = [];
+  const seen = new Set<string>();
+  const text = rawText.replace(/\b(?:tm|sh|po|nh|af)[\s-]/gi, ' ');
+
+  // Match patterns like: HRF-538TIDGA, HRF-246 EBS, HRF 316EPBA, HSU-19HFAB, HWM 120-1678
+  const re = /\b(hrf|hsu|hwm|hpu|hcf|prgd|prgf|prin|dwf|dwd|dpm|dw|df|hs|gd|gs|gc)[\s-]*(\d{2,4})(?:[\s-]*([a-z]{1,6}))?\b/gi;
+  for (const m of text.matchAll(re)) {
+    const family = m[1].toLowerCase();
+    const number = m[2];
+    const rawSuffix = (m[3] || '').toLowerCase();
+    // Avoid swallowing English words like "inverter", "top", "mount", "ton", "cft", "door", "star", "smart"
+    const suffix =
+      /^(?:inverter|top|mount|ton|tons|cft|cu|cubic|door|star|smart|digital|direct|cool|double|single|with|official|warranty|freezer|fridge|refrigerator|split|ac|air|conditioner|new|price|in|pakistan|pro|plus|max|mini|white|black|silver|grey|gray|red|blue|gold|green|glass|edition|series|model)$/i.test(
+        rawSuffix
+      )
+        ? ''
+        : rawSuffix;
+    const series2 = family === 'hrf' && suffix.length >= 2 ? suffix.slice(0, 2) : null;
+    const fullCode = `${family}-${number}${suffix}`;
+    if (seen.has(fullCode)) continue;
+    seen.add(fullCode);
+    results.push({ family, number, suffix, series2, fullCode });
+  }
+  return results;
+}
+
+function extractDeviceLineKey(text: string): string | null {
+  const s = text.toLowerCase().replace(/\s+/g, ' ');
+  // Apple iPhone
+  const iphoneDuo = s.match(/\biphone\s+(duo|fold|flip|air|se)\b/i);
+  if (iphoneDuo) return `iphone-${iphoneDuo[1].toLowerCase()}`;
+  const iphoneNum = s.match(/\biphone\s*(\d{1,2})([es])?\b/i);
+  if (iphoneNum) return `iphone-${iphoneNum[1]}${(iphoneNum[2] || '').toLowerCase()}`;
+
+  // Samsung Galaxy A/S/M/F/Z series (with optional "Galaxy")
+  const samsung = s.match(/\b(?:samsung\s+)?(?:galaxy\s+)?([asmfz]\d{1,2})([se]|fe)?\b/i);
+  if (samsung && /\b(?:samsung|galaxy)\b/i.test(s)) {
+    return `galaxy-${samsung[1].toLowerCase()}${(samsung[2] || '').toLowerCase()}`;
+  }
+
+  // Xiaomi Redmi / Poco
+  const redmi = s.match(/\bredmi\s+(note\s+)?(\d{1,2})([ctsa])?\b/i);
+  if (redmi) {
+    const note = redmi[1] ? 'note-' : '';
+    return `redmi-${note}${redmi[2]}${(redmi[3] || '').toLowerCase()}`;
+  }
+  const poco = s.match(/\bpoco\s+([xmfc]\d{1,2})\b/i);
+  if (poco) return `poco-${poco[1].toLowerCase()}`;
+
+  // QCY / earbuds (e.g., QCY T13, T13 Pro, T20)
+  const qcy = s.match(/\bqcy\s+([a-z]{1,2}\d{1,3})\b/i);
+  if (qcy) return `qcy-${qcy[1].toLowerCase()}`;
+
+  return null;
+}
+
+function extractTierModifiers(text: string): string[] {
+  const s = text.toLowerCase();
+  const mods = new Set<string>();
+
+  if (/\bpro\s*max\b/i.test(s)) mods.add('pro_max');
+  if (/\bpro\s*\+/i.test(s) || /\bpro\s*plus\b/i.test(s)) mods.add('pro_plus');
+  if (/\bpro\b/i.test(s)) mods.add('pro');
+  if (/\bplus\b/i.test(s)) mods.add('plus');
+  if (/\bultra\b/i.test(s)) mods.add('ultra');
+  if (/\blite\b/i.test(s)) mods.add('lite');
+  if (/\bmini\b/i.test(s)) mods.add('mini');
+  if (/\bfe\b/i.test(s)) mods.add('fe');
+  if (/\bse\b/i.test(s)) mods.add('se');
+  if (/\bair\b/i.test(s) && /\b(?:iphone|macbook|ipad)\b/i.test(s)) mods.add('air');
+  if (/\bfold\b/i.test(s)) mods.add('fold');
+  if (/\bflip\b/i.test(s)) mods.add('flip');
+  if (/\bduo\b/i.test(s)) mods.add('duo');
+  if (/\bnote\b/i.test(s) && /\b(?:redmi|xiaomi|infinix|galaxy|samsung)\b/i.test(s)) mods.add('note');
+  if (/\b5g\b/i.test(s)) mods.add('5g');
+  if (/\b4g\b/i.test(s)) mods.add('4g');
+  if (/\bnon[\s-]*inverter\b/i.test(s)) mods.add('non_inverter');
+  else if (/\binverter\b/i.test(s)) mods.add('inverter');
+  if (/\banc\b/i.test(s) || /\bactive\s+noise\s+cancellation\b/i.test(s)) mods.add('anc');
+
+  // Trailing letter differentiators on model numbers (e.g., 17t vs 17, 16e vs 16, a07s vs a07)
+  if (/\b(?:redmi|xiaomi|mi)\s+(?:note\s+)?\d{1,2}t\b/i.test(s)) mods.add('t_suffix');
+  if (/\biphone\s*\d{1,2}e\b/i.test(s)) mods.add('e_suffix');
+  if (/\b(?:galaxy\s+|samsung\s+)?[asmfz]\d{1,2}s\b/i.test(s)) mods.add('s_suffix');
+
+  return Array.from(mods).sort();
+}
+
+function extractGenericModelCodes(rawText: string): { codes: string[]; numbers: string[]; fullCodes: string[] } {
+  // Strip retailer SKU prefixes like "TM-IPHONEDUO256-STWT" so they never pollute model codes
+  const cleaned = rawText
+    .replace(/\bTM-[A-Z0-9-]+\b/gi, ' ')
+    .replace(/\b\d{4,5}\s*mah\b/gi, ' ')
+    .replace(/\b\d{1,2}(?:\.\d)?\s*(?:cft|cubic\s*feet|cu\.?\s*ft\.?|ton|tons|inch|inches|")\b/gi, ' ')
+    .replace(/\b(?:19|20)\d{2}\b/g, ' ');
+
+  const codes = new Set<string>();
+  const fullCodes = new Set<string>();
+  const numbers = new Set<string>();
+
+  // Hyphenated or contiguous mixed alphanumeric tokens (e.g., hrf-538tidga, h43k85ffx, a07, s25, t13)
+  const re = /\b([a-z]{1,6}(?:-[a-z0-9]+)+|[a-z]{1,5}\d{1,5}[a-z0-9]{0,8}|\d{2,4}[a-z]{1,4}\d*[a-z]*)\b/gi;
+  for (const m of cleaned.matchAll(re)) {
+    const raw = m[1].toLowerCase();
+    const compact = raw.replace(/-/g, '');
+    if (!/[a-z]/.test(compact) || !/\d/.test(compact)) continue;
+    if (compact.length < 3 || compact.length > 20) continue;
+    if (UNIT_ONLY_CODE_RE.test(compact)) continue;
+    if (GENERIC_NON_MODEL_CODES.has(compact)) continue;
+    // Skip TV resolution / audio codecs / brand-marketing prefixes
+    if (/^(?:hdr|uhd|fhd|usb|bt|wi-?fi|cat|ddr|lpddr|sim|pin|box|gen|v\d)/i.test(compact)) continue;
+    // Skip generic "2-door" / "3-year" / "1-year" / "4-in-1"
+    if (/^\d{1,2}-?(?:door|year|yr|way|in|pc|pcs|pk|pack|star|stage|speed|blade|jar|slice|cup|burner)/i.test(raw)) continue;
+
+    codes.add(compact);
+    if (compact.length >= 6) {
+      fullCodes.add(compact);
+    }
+
+    const digitMatch = compact.match(/\d{2,4}/);
+    if (digitMatch) {
+      numbers.add(digitMatch[0]);
+    }
+  }
+
+  // Also capture explicit standalone model numbers after known series nouns ("iPhone 16", "Redmi 17", "Pixel 9")
+  // Guard against watch screen specs like "watch 1 96" (from 1.96" AMOLED)
+  for (const m of cleaned.matchAll(/\b(?:iphone|redmi|note|poco|pixel|watch|series)\s+(\d{1,2})\b(?!\s+\d{2}\b)/gi)) {
+    numbers.add(m[1]);
+  }
+
+  return {
+    codes: Array.from(codes).sort(),
+    numbers: Array.from(numbers).sort(),
+    fullCodes: Array.from(fullCodes).sort(),
+  };
+}
+
+/**
+ * Extract a deterministic hard-attribute IdentitySignature from title + optional URL slug.
+ */
+export function extractIdentitySignature(
+  title: string,
+  url?: string | null,
+  categorySlug?: string | null
+): IdentitySignature {
+  const rawTitle = (title || '').replace(/\s+/g, ' ').trim();
+  const rawUrl = (url || '').trim();
+  const urlText = extractUrlSlugText(rawUrl);
+  const combined = [rawTitle, urlText].filter(Boolean).join(' ');
+
+  const applianceModels = extractApplianceModels(combined);
+  const { codes, numbers, fullCodes } = extractGenericModelCodes(combined);
+
+  // Add normalized appliance codes to modelCodes & fullCodes
+  for (const am of applianceModels) {
+    const compact = am.fullCode.replace(/-/g, '');
+    if (!codes.includes(compact)) codes.push(compact);
+    if (am.suffix.length >= 2 && compact.length >= 6 && !fullCodes.includes(compact)) {
+      fullCodes.push(compact);
+    }
+    if (!numbers.includes(am.number)) numbers.push(am.number);
+  }
+
+  return {
+    rawTitle,
+    rawUrl,
+    categorySlug: (categorySlug || '').toLowerCase().trim(),
+    modelCodes: Array.from(new Set(codes)).sort(),
+    exactFullModelCodes: Array.from(new Set(fullCodes)).sort(),
+    applianceModels,
+    modelNumbers: Array.from(new Set(numbers)).sort(),
+    deviceLineKey: extractDeviceLineKey(combined),
+    capacityCft: extractCapacityCft(combined),
+    tonnage: extractTonnageFromCombined(combined),
+    screenInches: extractScreenSizeInches(combined),
+    ramGb: extractRamFromTitle(combined),
+    storageGb: extractStorageFromTitle(combined),
+    packSize: extractPackAndSizeSpec(combined),
+    ptaStatus: extractPtaStatus(combined),
+    tierModifiers: extractTierModifiers(combined),
+    isAccessory: isAccessoryTitle(rawTitle),
+  };
+}
+
+function toSignature(input: IdentitySignature | IdentityInput): IdentitySignature {
+  if ('modelCodes' in input && 'tierModifiers' in input) return input;
+  const sig = extractIdentitySignature(input.title, input.url, input.categorySlug);
+  if (input.ramGb !== undefined && input.ramGb !== null) sig.ramGb = input.ramGb;
+  if (input.storageGb !== undefined && input.storageGb !== null) sig.storageGb = input.storageGb;
+  if (input.ptaStatus !== undefined && input.ptaStatus !== null) sig.ptaStatus = input.ptaStatus;
+  return sig;
+}
+
+const STRICT_DIFFERENTIATOR_TIERS = [
+  'pro_max', 'pro_plus', 'pro', 'plus', 'ultra', 'lite', 'mini',
+  'fe', 'se', 'air', 'fold', 'flip', 'duo', 'note', 'anc',
+  't_suffix', 'e_suffix', 's_suffix',
+];
+
+function numericDiffers(a: number | null, b: number | null, tolPct = 0.02): boolean {
+  if (a === null || b === null) return false;
+  const maxVal = Math.max(a, b);
+  return maxVal > 0 && Math.abs(a - b) / maxVal > tolPct;
+}
+
+/**
+ * Layer 1 Hard-Veto Identity Gate.
+ *
+ * Returns `{ allowed: false, vetoReason, allVetoReasons }` if ANY immutable
+ * attribute conflicts — regardless of fuzzy Dice title similarity.
+ */
+export function canOffersMatch(
+  inputA: IdentitySignature | IdentityInput,
+  inputB: IdentitySignature | IdentityInput,
+  options?: { priceA?: number | null; priceB?: number | null; skipPriceOutlier?: boolean }
+): OfferMatchDecision {
+  const a = toSignature(inputA);
+  const b = toSignature(inputB);
+  const vetoes: IdentityVetoReason[] = [];
+  const details: string[] = [];
+
+  const fullCodeSetA = new Set(a.exactFullModelCodes);
+  const sharedFullModelCode = b.exactFullModelCodes.filter((c) => fullCodeSetA.has(c));
+  const hasExactFullModelCode = sharedFullModelCode.length > 0;
+
+  // ── Veto 0: Accessory vs Main Device ──────────────────────────────────
+  if (a.isAccessory !== b.isAccessory) {
+    vetoes.push('accessory_mismatch');
+    details.push(`accessory=${a.isAccessory} vs ${b.isAccessory}`);
+  }
+
+  // ── Veto 1: Conflicting Model Numbers / Appliance Series ──────────────
+  if (a.applianceModels.length > 0 && b.applianceModels.length > 0) {
+    // Check shared families (e.g. both 'hrf', both 'hsu', both 'hwm')
+    const famsA = new Set(a.applianceModels.map((m) => m.family));
+    const sharedFams = b.applianceModels.map((m) => m.family).filter((f) => famsA.has(f));
+    if (sharedFams.length > 0) {
+      const pairKeysA = new Set(a.applianceModels.map((m) => `${m.family}:${m.number}`));
+      const sharedPairs = b.applianceModels.filter((m) => pairKeysA.has(`${m.family}:${m.number}`));
+      if (sharedPairs.length === 0) {
+        vetoes.push('model_number_mismatch');
+        details.push(
+          `appliance_model=${a.applianceModels.map((m) => m.fullCode).join('/')} vs ${b.applianceModels.map((m) => m.fullCode).join('/')}`
+        );
+      } else {
+        // For Haier HRF refrigerators with explicit 2-letter series (EB, EP, IP, IF, ID, TI),
+        // forbid merging different cooling/inverter series (e.g., HRF-246EPG vs HRF-246IPGA)
+        const sA = new Set(
+          a.applianceModels.filter((m) => m.series2).map((m) => `${m.family}:${m.number}:${m.series2}`)
+        );
+        const sB = new Set(
+          b.applianceModels.filter((m) => m.series2).map((m) => `${m.family}:${m.number}:${m.series2}`)
+        );
+        if (sA.size > 0 && sB.size > 0) {
+          const overlap = Array.from(sB).some((k) => sA.has(k));
+          if (!overlap) {
+            vetoes.push('model_series_mismatch');
+            details.push(`series=${Array.from(sA).join('/')} vs ${Array.from(sB).join('/')}`);
+          }
+        }
+      }
+    }
+  } else if (a.deviceLineKey && b.deviceLineKey && a.deviceLineKey !== b.deviceLineKey) {
+    vetoes.push('model_number_mismatch');
+    details.push(`deviceLine=${a.deviceLineKey} vs ${b.deviceLineKey}`);
+  } else if (a.modelNumbers.length > 0 && b.modelNumbers.length > 0) {
+    const numSetA = new Set(a.modelNumbers);
+    const hasSharedNum = b.modelNumbers.some((n) => numSetA.has(n));
+    if (!hasSharedNum && !hasExactFullModelCode) {
+      vetoes.push('model_number_mismatch');
+      details.push(`modelNumbers=${a.modelNumbers.join('/')} vs ${b.modelNumbers.join('/')}`);
+    }
+  }
+
+  // ── Veto 2: Conflicting Physical Specs ────────────────────────────────
+  if (a.capacityCft !== null && b.capacityCft !== null) {
+    const diff = Math.abs(a.capacityCft - b.capacityCft);
+    if (diff > 0.5 && !hasExactFullModelCode) {
+      vetoes.push('spec_mismatch');
+      details.push(`cft=${a.capacityCft} vs ${b.capacityCft}`);
+    }
+  }
+  if (a.tonnage !== null && b.tonnage !== null) {
+    const tol = hasExactFullModelCode ? 0.25 : 0.05;
+    if (Math.abs(a.tonnage - b.tonnage) > tol) {
+      vetoes.push('spec_mismatch');
+      details.push(`tonnage=${a.tonnage} vs ${b.tonnage}`);
+    }
+  }
+  // Screen sizes only apply to display/TV/monitor/laptop/tablet/phone categories (never lunch boxes/flasks!)
+  const isDisplayCategory =
+    !a.categorySlug ||
+    ['tvs', 'monitors', 'laptops', 'gaming-laptops', 'tablets', 'mobiles', 'smart-watches', 'electronics'].includes(a.categorySlug);
+  if (isDisplayCategory && a.screenInches !== null && b.screenInches !== null && Math.abs(a.screenInches - b.screenInches) > 0.25) {
+    vetoes.push('spec_mismatch');
+    details.push(`screen=${a.screenInches}" vs ${b.screenInches}"`);
+  }
+  if (a.ramGb !== null && b.ramGb !== null && a.ramGb !== b.ramGb) {
+    vetoes.push('spec_mismatch');
+    details.push(`ram=${a.ramGb} vs ${b.ramGb}`);
+  }
+  if (a.storageGb !== null && b.storageGb !== null && a.storageGb !== b.storageGb) {
+    vetoes.push('spec_mismatch');
+    details.push(`storage=${a.storageGb} vs ${b.storageGb}`);
+  }
+  if (
+    numericDiffers(a.packSize.volumeMl, b.packSize.volumeMl) ||
+    numericDiffers(a.packSize.weightG, b.packSize.weightG) ||
+    numericDiffers(a.packSize.oz, b.packSize.oz) ||
+    ((a.packSize.packCount !== null || b.packSize.packCount !== null) &&
+      (a.packSize.packCount ?? 1) !== (b.packSize.packCount ?? 1))
+  ) {
+    vetoes.push('spec_mismatch');
+    details.push('packSize mismatch');
+  }
+  if (a.ptaStatus !== null && b.ptaStatus !== null && a.ptaStatus !== b.ptaStatus) {
+    vetoes.push('spec_mismatch');
+    details.push(`pta=${a.ptaStatus} vs ${b.ptaStatus}`);
+  }
+
+  // ── Veto 3: Conflicting Tier Modifiers ────────────────────────────────
+  const tiersA = new Set(a.tierModifiers);
+  const tiersB = new Set(b.tierModifiers);
+  let tierConflict: string | null = null;
+  for (const mod of STRICT_DIFFERENTIATOR_TIERS) {
+    if (tiersA.has(mod) !== tiersB.has(mod)) {
+      tierConflict = mod;
+      break;
+    }
+  }
+  // 5G vs non-5G (when both are mobile/device context)
+  if (!tierConflict && tiersA.has('5g') !== tiersB.has('5g')) {
+    const isPhoneLike =
+      a.categorySlug === 'mobiles' ||
+      b.categorySlug === 'mobiles' ||
+      Boolean(a.deviceLineKey) ||
+      Boolean(b.deviceLineKey);
+    if (isPhoneLike) {
+      tierConflict = '5g';
+    }
+  }
+  // Inverter vs non-Inverter (unless exact full alphanumeric model code matches)
+  if (!tierConflict && !hasExactFullModelCode) {
+    const explicitNonInv =
+      (tiersA.has('inverter') && tiersB.has('non_inverter')) ||
+      (tiersA.has('non_inverter') && tiersB.has('inverter'));
+    const oneSideInverter = tiersA.has('inverter') !== tiersB.has('inverter');
+    if (explicitNonInv || (oneSideInverter && (a.applianceModels.length > 0 || b.applianceModels.length > 0))) {
+      tierConflict = 'inverter';
+    }
+  }
+  if (tierConflict) {
+    vetoes.push('tier_mismatch');
+    details.push(`tier=${tierConflict}`);
+  }
+
+  // ── Veto 4: Price-Outlier Circuit Breaker (> 45% spread) ─────────────
+  const pA = options?.priceA;
+  const pB = options?.priceB;
+  if (
+    !options?.skipPriceOutlier &&
+    typeof pA === 'number' &&
+    typeof pB === 'number' &&
+    pA > 0 &&
+    pB > 0
+  ) {
+    const ratio = Math.max(pA, pB) / Math.min(pA, pB);
+    if (ratio > 1.45 && !hasExactFullModelCode) {
+      vetoes.push('price_outlier_spread');
+      details.push(`priceRatio=${ratio.toFixed(2)} (${pA} vs ${pB})`);
+    }
+  }
+
+  const dedupedVetoes = Array.from(new Set(vetoes));
+  if (dedupedVetoes.length > 0) {
+    return {
+      allowed: false,
+      vetoReason: dedupedVetoes[0],
+      allVetoReasons: dedupedVetoes,
+      details: details.join('; '),
+      hasExactFullModelCode,
+    };
+  }
+
+  return {
+    allowed: true,
+    allVetoReasons: [],
+    hasExactFullModelCode,
+  };
+}
+
+/**
+ * Convenience helper to prevent unused-import drift for prefix checking in auditors.
+ */
+export function isKnownAppliancePrefix(prefix: string): boolean {
+  return KNOWN_APPLIANCE_PREFIXES.has(prefix.toLowerCase());
+}

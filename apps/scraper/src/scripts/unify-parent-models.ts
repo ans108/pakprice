@@ -24,6 +24,8 @@ import {
   cleanCanonicalTitle,
   extractBaseModelKey,
   normalizeProductName,
+  canOffersMatch,
+  buildCanonicalVariantKey,
 } from '@pakprice/shared';
 import { createBulkSupabaseClient, finalizeBulkRun } from '../utils/bulkRefreshHelpers';
 
@@ -159,13 +161,13 @@ function buildVariantIdentityKey(
   ramGb: number | null,
   storageGb: number | null,
   label: string | null,
-  ptaStatus: 'pta' | 'non-pta' | 'jv' | null
+  ptaStatus: 'pta' | 'non-pta' | 'jv' | null,
+  categorySlug?: string | null
 ): string {
-  if (ramGb !== null || storageGb !== null) {
-    return `spec:${ramGb ?? 'x'}:${storageGb ?? 'x'}:${ptaStatus ?? 'std'}`;
-  }
-  const normLbl = (label || 'default').toLowerCase().replace(/[^a-z0-9]+/g, '').trim();
-  return `lbl:${normLbl || 'default'}`;
+  return buildCanonicalVariantKey(
+    { name: label, ram_gb: ramGb, storage_gb: storageGb, pta_status: ptaStatus },
+    categorySlug
+  ).key;
 }
 
 function isPriceBetter(candidate: LoadedPrice, existing: LoadedPrice): boolean {
@@ -313,7 +315,7 @@ async function moveOrMergeVariant(
         ? dupVariant.name
         : null);
 
-  const key = buildVariantIdentityKey(ram, storage, cleanLabel, desiredPta);
+  const key = buildVariantIdentityKey(ram, storage, cleanLabel, desiredPta, targetProduct.category_slug);
   const existingTarget = targetVarByKey.get(key);
 
   if (!existingTarget) {
@@ -486,7 +488,8 @@ async function main() {
         v.ram_gb ?? canonicalEntry.info.extractedRamGb,
         v.storage_gb ?? canonicalEntry.info.extractedStorageGb,
         vLabel,
-        canonicalEntry.info.extractedPtaStatus
+        canonicalEntry.info.extractedPtaStatus,
+        canonical.category_slug
       );
       if (!targetVarByKey.has(k)) targetVarByKey.set(k, v);
 
@@ -536,6 +539,16 @@ async function main() {
 
     for (const dupEntry of duplicates) {
       const dup = dupEntry.product;
+      // Layer 1 Hard-Veto Identity Gate: never merge duplicates that violate immutable model/spec/tier identity
+      const gate = canOffersMatch(
+        { title: canonical.name, categorySlug: canonical.category_slug },
+        { title: dup.name, categorySlug: dup.category_slug },
+        { skipPriceOutlier: true }
+      );
+      if (!gate.allowed) {
+        console.warn(`  [Gate Veto] Skipping merge of "${dup.name}" into "${canonical.name}" (${gate.vetoReason}: ${gate.details})`);
+        continue;
+      }
       for (const dv of dup.variants) {
         const res = await moveOrMergeVariant(
           supabase,

@@ -150,3 +150,10 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           API_BASE_URL: ${{ secrets.API_BASE_URL }}
         run: npx tsx apps/scraper/src/scripts/log-freshness-summary.ts
+
+      - name: Run read-only catalog integrity check (Increment 12)
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: npx tsx apps/scraper/src/scripts/audit-and-heal-catalog.ts --check-only

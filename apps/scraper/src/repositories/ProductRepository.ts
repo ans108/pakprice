@@ -347,6 +347,23 @@ export class ProductRepository {
   }
 
   /**
+   * Get a representative live price (lowest in-stock, else lowest listed) for a variant.
+   * Used by ProductMatcher's Layer 1 price-outlier circuit breaker (>45% spread).
+   */
+  async getRepresentativePriceForVariant(variantId: string): Promise<number | null> {
+    const { data } = await supabase
+      .from('prices')
+      .select('price, in_stock')
+      .eq('variant_id', variantId)
+      .gt('price', 0)
+      .order('in_stock', { ascending: false })
+      .order('price', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    return data && Number(data.price) > 0 ? Number(data.price) : null;
+  }
+
+  /**
    * Search products by name similarity using trigram & B-tree indexes.
    * Avoids PostgREST .or() overwriting by keeping token OR filters separate from brand_id filters.
    */
