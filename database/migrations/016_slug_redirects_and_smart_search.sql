@@ -9,37 +9,39 @@
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 -- 1. Lean canonical slug redirect table (301/permanentRedirect for merged duplicates)
-CREATE TABLE IF NOT EXISTS product_slug_redirects (
+CREATE TABLE IF NOT EXISTS public.product_slug_redirects (
   old_slug TEXT PRIMARY KEY,
   canonical_slug TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_product_slug_redirects_canonical
-  ON product_slug_redirects (canonical_slug);
+  ON public.product_slug_redirects (canonical_slug);
 
-ALTER TABLE product_slug_redirects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.product_slug_redirects ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "Public read product_slug_redirects" ON product_slug_redirects;
+DROP POLICY IF EXISTS "Public read product_slug_redirects" ON public.product_slug_redirects;
 CREATE POLICY "Public read product_slug_redirects"
-  ON product_slug_redirects FOR SELECT
+  ON public.product_slug_redirects FOR SELECT
   TO anon, authenticated, service_role
   USING (true);
 
--- 2. Ensure same-variant helper exists (idempotent guard matching 015)
-CREATE OR REPLACE FUNCTION get_same_variant_max_in_stock(p_product_id uuid)
+-- 2. Schema-qualify helper from migration 015 so Postgres 17 search_path/inlining
+--    never throws 42P01 ("relation product_variants does not exist").
+CREATE OR REPLACE FUNCTION public.get_same_variant_max_in_stock(p_product_id uuid)
 RETURNS numeric(12,2)
 LANGUAGE sql
 STABLE
+SET search_path = public
 AS $$
   WITH per_var AS (
     SELECT
       MIN(pr.price)::numeric(12,2) AS v_min,
       MAX(pr.price)::numeric(12,2) AS v_max,
       COUNT(DISTINCT pr.store_id)::integer AS v_stores
-    FROM product_variants v
-    JOIN prices pr ON pr.variant_id = v.id AND pr.in_stock = TRUE AND pr.price > 0
-    JOIN stores s ON s.id = pr.store_id AND s.is_active = TRUE
+    FROM public.product_variants v
+    JOIN public.prices pr ON pr.variant_id = v.id AND pr.in_stock = TRUE AND pr.price > 0
+    JOIN public.stores s ON s.id = pr.store_id AND s.is_active = TRUE
     WHERE v.product_id = p_product_id AND v.is_active = TRUE
     GROUP BY v.id
   )
@@ -49,12 +51,37 @@ AS $$
   );
 $$;
 
--- 3. Rebuild product_search_summary with variant_count, in_stock_count,
---    lowest_price_in_stock, max_discount_percent, ram_options & storage_options
-DROP MATERIALIZED VIEW IF EXISTS product_search_summary;
+-- 3. Rebuild public.product_search_summary with variant_count, in_stock_count,
+--    lowest_price_in_stock, max_discount_percent, ram_tokens & storage_tokens.
+--    Uses a direct CTE/LEFT JOIN instead of per-row function calls for faster
+--    refreshes and zero Postgres 17 materialized-view inlining issues.
+DROP MATERIALIZED VIEW IF EXISTS public.product_search_summary;
 
-CREATE MATERIALIZED VIEW product_search_summary AS
-WITH base_agg AS (
+CREATE MATERIALIZED VIEW public.product_search_summary AS
+WITH per_variant_in_stock AS (
+  SELECT
+    v.product_id,
+    v.id AS variant_id,
+    MIN(pr.price)::numeric(12,2) AS v_min,
+    MAX(pr.price)::numeric(12,2) AS v_max,
+    COUNT(DISTINCT pr.store_id)::integer AS v_stores
+  FROM public.product_variants v
+  JOIN public.prices pr ON pr.variant_id = v.id AND pr.in_stock = TRUE AND pr.price > 0
+  JOIN public.stores s ON s.id = pr.store_id AND s.is_active = TRUE
+  WHERE v.is_active = TRUE
+  GROUP BY v.product_id, v.id
+),
+same_variant_max AS (
+  SELECT
+    pvi.product_id,
+    COALESCE(
+      MAX(pvi.v_max) FILTER (WHERE pvi.v_stores >= 2),
+      MIN(pvi.v_min)
+    )::numeric(12,2) AS same_variant_max_price
+  FROM per_variant_in_stock pvi
+  GROUP BY pvi.product_id
+),
+base_agg AS (
   SELECT
     p.id AS product_id,
     p.slug,
@@ -70,7 +97,7 @@ WITH base_agg AS (
     ARRAY_REMOVE(ARRAY[c.slug, pc.slug], NULL) AS category_slugs,
     COALESCE(MIN(pr.price) FILTER (WHERE pr.in_stock), MIN(pr.price))::numeric(12,2) AS min_price,
     MIN(pr.price) FILTER (WHERE pr.in_stock)::numeric(12,2) AS lowest_price_in_stock,
-    COALESCE(get_same_variant_max_in_stock(p.id), MAX(pr.price))::numeric(12,2) AS max_price,
+    MAX(pr.price)::numeric(12,2) AS raw_max_price,
     COUNT(pr.id)::integer AS offer_count,
     COUNT(DISTINCT pr.store_id)::integer AS store_count,
     COUNT(DISTINCT v.id)::integer AS variant_count,
@@ -114,13 +141,13 @@ WITH base_agg AS (
       )
     ) AS search_text,
     p.updated_at
-  FROM products p
-  JOIN product_variants v ON v.product_id = p.id AND v.is_active = TRUE
-  JOIN prices pr ON pr.variant_id = v.id AND pr.price > 0
-  JOIN stores s ON s.id = pr.store_id AND s.is_active = TRUE
-  LEFT JOIN brands b ON b.id = p.brand_id
-  LEFT JOIN categories c ON c.id = p.category_id
-  LEFT JOIN categories pc ON pc.id = c.parent_id
+  FROM public.products p
+  JOIN public.product_variants v ON v.product_id = p.id AND v.is_active = TRUE
+  JOIN public.prices pr ON pr.variant_id = v.id AND pr.price > 0
+  JOIN public.stores s ON s.id = pr.store_id AND s.is_active = TRUE
+  LEFT JOIN public.brands b ON b.id = p.brand_id
+  LEFT JOIN public.categories c ON c.id = p.category_id
+  LEFT JOIN public.categories pc ON pc.id = c.parent_id
   WHERE p.is_active = TRUE
   GROUP BY
     p.id, p.slug, p.name, p.normalized_name, p.image_url,
@@ -137,9 +164,9 @@ store_price_map AS (
       v.product_id,
       s.slug AS store_slug,
       COALESCE(MIN(pr.price) FILTER (WHERE pr.in_stock), MIN(pr.price))::numeric(12,2) AS store_min_price
-    FROM product_variants v
-    JOIN prices pr ON pr.variant_id = v.id AND pr.price > 0
-    JOIN stores s ON s.id = pr.store_id AND s.is_active = TRUE
+    FROM public.product_variants v
+    JOIN public.prices pr ON pr.variant_id = v.id AND pr.price > 0
+    JOIN public.stores s ON s.id = pr.store_id AND s.is_active = TRUE
     WHERE v.is_active = TRUE
     GROUP BY v.product_id, s.slug
   ) per_store
@@ -160,7 +187,7 @@ SELECT
   ba.category_slugs,
   ba.min_price,
   ba.lowest_price_in_stock,
-  ba.max_price,
+  COALESCE(svm.same_variant_max_price, ba.raw_max_price)::numeric(12,2) AS max_price,
   ba.offer_count,
   ba.store_count,
   ba.variant_count,
@@ -175,26 +202,27 @@ SELECT
   ba.search_text,
   ba.updated_at
 FROM base_agg ba
+LEFT JOIN same_variant_max svm ON svm.product_id = ba.product_id
 LEFT JOIN store_price_map spm ON spm.product_id = ba.product_id;
 
 -- Lean indexes required for concurrent refresh and fast filtering/trigram search
-CREATE UNIQUE INDEX idx_pss_product_id ON product_search_summary (product_id);
-CREATE INDEX idx_pss_store_slugs ON product_search_summary USING gin (store_slugs);
-CREATE INDEX idx_pss_in_stock_store_slugs ON product_search_summary USING gin (in_stock_store_slugs);
-CREATE INDEX idx_pss_category_slugs ON product_search_summary USING gin (category_slugs);
-CREATE INDEX idx_pss_norm_name_trgm ON product_search_summary USING gin (normalized_name gin_trgm_ops);
-CREATE INDEX idx_pss_search_text_trgm ON product_search_summary USING gin (search_text gin_trgm_ops);
-CREATE INDEX idx_pss_min_price ON product_search_summary (min_price);
-CREATE INDEX idx_pss_store_count ON product_search_summary (store_count DESC, min_price ASC);
-CREATE INDEX idx_pss_brand_slug ON product_search_summary (brand_slug);
-CREATE INDEX idx_pss_updated_at ON product_search_summary (updated_at DESC, product_id DESC);
+CREATE UNIQUE INDEX idx_pss_product_id ON public.product_search_summary (product_id);
+CREATE INDEX idx_pss_store_slugs ON public.product_search_summary USING gin (store_slugs);
+CREATE INDEX idx_pss_in_stock_store_slugs ON public.product_search_summary USING gin (in_stock_store_slugs);
+CREATE INDEX idx_pss_category_slugs ON public.product_search_summary USING gin (category_slugs);
+CREATE INDEX idx_pss_norm_name_trgm ON public.product_search_summary USING gin (normalized_name gin_trgm_ops);
+CREATE INDEX idx_pss_search_text_trgm ON public.product_search_summary USING gin (search_text gin_trgm_ops);
+CREATE INDEX idx_pss_min_price ON public.product_search_summary (min_price);
+CREATE INDEX idx_pss_store_count ON public.product_search_summary (store_count DESC, min_price ASC);
+CREATE INDEX idx_pss_brand_slug ON public.product_search_summary (brand_slug);
+CREATE INDEX idx_pss_updated_at ON public.product_search_summary (updated_at DESC, product_id DESC);
 
 -- 4. Weighted PriceRunner-grade search RPC (supports synonyms, model-codes,
 --    typo tolerance via pg_trgm, accessory demotion, comma-separated brands,
 --    RAM/storage filters, multi-store toggle, and discount/stores sorting)
-DROP FUNCTION IF EXISTS search_products_fast(text, text, text, text, numeric, numeric, boolean, integer, text, integer, integer);
+DROP FUNCTION IF EXISTS public.search_products_fast(text, text, text, text, numeric, numeric, boolean, integer, text, integer, integer);
 
-CREATE OR REPLACE FUNCTION search_products_fast(
+CREATE OR REPLACE FUNCTION public.search_products_fast(
   p_query text DEFAULT NULL,
   p_store_slug text DEFAULT NULL,
   p_category_slug text DEFAULT NULL,
@@ -462,7 +490,7 @@ BEGIN
         pss.max_discount_percent AS pss_max_discount,
         pss.updated_at AS pss_updated_at,
         pss.name AS pss_name
-      FROM product_search_summary pss
+      FROM public.product_search_summary pss
       %s
     ),
     counted AS (
@@ -494,7 +522,7 @@ END;
 $$;
 
 -- 5. Zero-results typo correction RPC (pg_trgm similarity >= 0.25)
-CREATE OR REPLACE FUNCTION suggest_search_correction(
+CREATE OR REPLACE FUNCTION public.suggest_search_correction(
   p_query text,
   p_limit integer DEFAULT 3
 )
@@ -510,7 +538,7 @@ AS $$
   SELECT
     pss.name AS suggestion,
     similarity(COALESCE(pss.normalized_name, lower(pss.name)), lower(btrim(p_query)))::double precision AS score
-  FROM product_search_summary pss
+  FROM public.product_search_summary pss
   WHERE btrim(COALESCE(p_query, '')) <> ''
     AND similarity(COALESCE(pss.normalized_name, lower(pss.name)), lower(btrim(p_query))) >= 0.25
   ORDER BY
@@ -521,7 +549,10 @@ AS $$
 $$;
 
 -- 6. Grants
-GRANT SELECT ON product_search_summary TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION search_products_fast(text, text, text, text, numeric, numeric, boolean, integer, text, integer, integer, text, text, boolean) TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION suggest_search_correction(text, integer) TO anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION refresh_product_search_summary() TO service_role;
+GRANT SELECT ON public.product_slug_redirects TO anon, authenticated, service_role;
+GRANT ALL ON public.product_slug_redirects TO service_role;
+GRANT SELECT ON public.product_search_summary TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.get_same_variant_max_in_stock(uuid) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.search_products_fast(text, text, text, text, numeric, numeric, boolean, integer, text, integer, integer, text, text, boolean) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.suggest_search_correction(text, integer) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.refresh_product_search_summary() TO service_role;
