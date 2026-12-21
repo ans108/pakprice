@@ -293,6 +293,7 @@ export async function sweepTelemart(
                 ? matchedVar.available === true
                 : Number(matchedVar.inventory_quantity) > 0;
             const verifiedUrl = `${activeOrigin}/products/${rawHandle}?variant=${variantId}`;
+            const shopifyImg = extractShopifyPrimaryImageUrl(raw) || defaultExtracted?.imageUrl || null;
             candidates.push({
               existing,
               newPrice: vPrice,
@@ -301,11 +302,13 @@ export async function sweepTelemart(
               newInStock: vInStock,
               verifiedUrl,
               scrapedIdentifier: String(matchedVar.id || raw.id || rawHandle),
+              candidateProductImageUrl: shopifyImg,
             });
           } else if (defaultExtracted && defaultExtracted.price > 0) {
             const verifiedUrl = variantId
               ? `${activeOrigin}/products/${rawHandle}?variant=${variantId}`
               : `${activeOrigin}/products/${rawHandle}`;
+            const shopifyImg = extractShopifyPrimaryImageUrl(raw) || defaultExtracted.imageUrl || null;
             candidates.push({
               existing,
               newPrice: defaultExtracted.price,
@@ -314,6 +317,7 @@ export async function sweepTelemart(
               newInStock: Boolean(defaultExtracted.inStock),
               verifiedUrl,
               scrapedIdentifier: defaultExtracted.sourceIdentifier,
+              candidateProductImageUrl: shopifyImg,
             });
           }
         }
@@ -491,6 +495,7 @@ export async function sweepNaheed(
         newInStock: Boolean(extracted.inStock),
         verifiedUrl: liveUrl || existing.product_url,
         scrapedIdentifier: extracted.sourceIdentifier,
+        candidateProductImageUrl: extracted.imageUrl || null,
       });
     }
   }

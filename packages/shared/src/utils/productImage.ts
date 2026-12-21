@@ -18,13 +18,30 @@ const TRACKING_QUERY_PARAMS = new Set([
 const MAX_IMAGE_URL_LENGTH = 2048;
 
 /**
- * Returns true when a product's current `image_url` is missing/blank or still
- * points to a legacy WooCommerce `/wp-content/uploads/` path.
+ * Returns true when an image URL is missing, empty, or matches a known dead /
+ * legacy / placeholder pattern (Al-Fatah WooCommerce `/wp-content/uploads/`,
+ * legacy `telemart.pk/media/`, `data:` URIs, SVG placeholders, no-image tokens).
  */
-export function shouldReplaceProductImageUrl(currentImageUrl: string | null | undefined): boolean {
+export function isDeadOrLegacyImageUrl(currentImageUrl: string | null | undefined): boolean {
   const trimmed = typeof currentImageUrl === 'string' ? currentImageUrl.trim() : '';
   if (!trimmed) return true;
-  return /\/wp-content\/uploads\//i.test(trimmed);
+  if (/^data:/i.test(trimmed)) return true;
+  if (!/^https?:\/\//i.test(trimmed) && !trimmed.startsWith('//')) return true;
+  if (/\/wp-content\/uploads\//i.test(trimmed)) return true;
+  if (/telemart\.pk\/media\//i.test(trimmed)) return true;
+  if (/\.svg(?:[?#]|$)/i.test(trimmed)) return true;
+  if (/(?:no[-_ ]?image|placeholder|default[-_ ]?(?:product|image)|image[-_ ]?not[-_ ]?available)/i.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns true when a product's current `image_url` is missing/blank or still
+ * points to a legacy WooCommerce `/wp-content/uploads/` or dead/placeholder path.
+ */
+export function shouldReplaceProductImageUrl(currentImageUrl: string | null | undefined): boolean {
+  return isDeadOrLegacyImageUrl(currentImageUrl);
 }
 
 /**

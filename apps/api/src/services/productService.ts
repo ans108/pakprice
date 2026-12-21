@@ -107,6 +107,14 @@ export class ProductService {
 
     if (!isCandidateSet) {
       const data: ProductWithRelations[] = rows.map(mapProduct);
+      // Increment 13: On browse pages (no text query), push rare missing/legacy-image products below real-image products
+      if (!hasSearchQuery && data.length > 1) {
+        const hasValidImg = (p: ProductWithRelations) => {
+          const u = (p.image_url || '').trim();
+          return Boolean(u && !/\/wp-content\/uploads\//i.test(u) && !/^data:/i.test(u) && !/\.svg(?:[?#]|$)/i.test(u));
+        };
+        data.sort((a, b) => (hasValidImg(a) ? 0 : 1) - (hasValidImg(b) ? 0 : 1));
+      }
       const pagination = buildPaginationMeta(total, filters.pagination.page, filters.pagination.limit);
       let didYouMean: string | null = null;
       let relaxedMatches: ProductWithRelations[] = [];

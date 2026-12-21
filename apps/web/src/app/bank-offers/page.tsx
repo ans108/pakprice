@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { CreditCard, ExternalLink, Filter, Loader2, Store, Calendar, ShieldCheck } from 'lucide-react';
+import { CreditCard, ExternalLink, Loader2, Clock, ShieldCheck } from 'lucide-react';
+import { formatRelativeFreshness } from '@pakprice/shared';
 import { Button } from '@/components/ui/button';
 import apiClient from '@/lib/axios';
 import { cn } from '@/utils/cn';
@@ -17,7 +18,8 @@ interface BankOfferItem {
   min_purchase: number | null;
   max_discount: number | null;
   description: string | null;
-  valid_from: string | null;
+  source_url?: string | null;
+  last_verified_at?: string | null;
   valid_until: string | null;
   is_active: boolean;
   store?: {
@@ -35,6 +37,14 @@ interface StoreItem {
   slug: string;
   logo_url: string | null;
 }
+
+const OFFICIAL_BANK_PROMOS: ReadonlyArray<{ slug: string; name: string; href: string; note: string }> = [
+  { slug: 'priceoye', name: 'PriceOye', href: 'https://priceoye.pk/bank-discounts', note: 'Bank discounts & 0% installment plans' },
+  { slug: 'naheed', name: 'Naheed', href: 'https://www.naheed.pk/promotions', note: 'Official card promos & seasonal offers' },
+  { slug: 'telemart', name: 'Telemart', href: 'https://www.telemart.pk/', note: 'Partner bank & installment banners' },
+  { slug: 'al-fatah', name: 'Al-Fatah', href: 'https://alfatah.com.pk/', note: 'Storefront bank & payment offers' },
+  { slug: 'shophive', name: 'Shophive', href: 'https://www.shophive.com/', note: 'Official credit card & deal promos' },
+];
 
 export default function BankOffersPage() {
   const [offers, setOffers] = useState<BankOfferItem[]>([]);
@@ -63,8 +73,8 @@ export default function BankOffersPage() {
           setOffers(offersRes.data?.data ?? []);
           setStores(storesRes.data?.data ?? []);
         }
-      } catch (err) {
-        console.error('Failed to load bank offers:', err);
+      } catch {
+        if (mounted) setOffers([]);
       } finally {
         if (mounted) setLoading(false);
       }
@@ -76,14 +86,17 @@ export default function BankOffersPage() {
     };
   }, [selectedStoreId, selectedBank]);
 
-  // Derive unique banks for filter
   const uniqueBanks = Array.from(new Set(offers.map((o) => o.bank_name).filter(Boolean)));
-
   const activeOffers = offers.filter((o) => {
     if (!o.is_active) return false;
     if (o.valid_until && new Date(o.valid_until) < new Date()) return false;
     return true;
   });
+
+  const activeStoreSlugs = new Set(activeOffers.map((o) => o.store?.slug).filter(Boolean));
+  const directoryStores = OFFICIAL_BANK_PROMOS.filter(
+    (s) => selectedStoreId === 'all' || !activeStoreSlugs.has(s.slug)
+  );
 
   return (
     <div className="container-section py-10 lg:py-14">
@@ -91,13 +104,13 @@ export default function BankOffersPage() {
       <div className="mb-8 max-w-2xl">
         <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/20 text-xs font-semibold mb-3.5">
           <CreditCard className="w-3.5 h-3.5" />
-          Card Discounts &amp; Cashback
+          Live-Verified Card Discounts &amp; Cashback
         </div>
         <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#111111] tracking-tight">
           Bank &amp; Card Offers
         </h1>
         <p className="text-sm sm:text-base text-[#57534E] mt-2">
-          Save on electronics and online orders when paying with eligible debit and credit cards from leading Pakistani banks.
+          Only real, live-verified bank card discounts published on Pakistan&apos;s top 5 stores — checked automatically daily with zero expired placeholders.
         </p>
       </div>
 
@@ -105,9 +118,10 @@ export default function BankOffersPage() {
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 mb-6 sm:mb-8">
         <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar flex-1">
           <button
+            type="button"
             onClick={() => setSelectedStoreId('all')}
             className={cn(
-              'px-4 py-2 min-h-[40px] rounded-full text-xs font-medium whitespace-nowrap transition-all border shrink-0',
+              'px-4 py-2 min-h-[40px] rounded-full text-xs font-medium whitespace-nowrap transition-all border shrink-0 cursor-pointer',
               selectedStoreId === 'all'
                 ? 'bg-[#111111] text-white border-[#111111]'
                 : 'bg-[#F5F5F4] border-transparent text-[#57534E] hover:bg-[#E7E5E4] hover:text-[#111111]'
@@ -118,9 +132,10 @@ export default function BankOffersPage() {
           {stores.map((store) => (
             <button
               key={store.id}
+              type="button"
               onClick={() => setSelectedStoreId(store.id)}
               className={cn(
-                'px-4 py-2 min-h-[40px] rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 border shrink-0',
+                'px-4 py-2 min-h-[40px] rounded-full text-xs font-medium whitespace-nowrap transition-all flex items-center gap-1.5 border shrink-0 cursor-pointer',
                 selectedStoreId === store.id
                   ? 'bg-[#111111] text-white border-[#111111]'
                   : 'bg-[#F5F5F4] border-transparent text-[#57534E] hover:bg-[#E7E5E4] hover:text-[#111111]'
@@ -147,43 +162,28 @@ export default function BankOffersPage() {
         )}
       </div>
 
-      {/* Content */}
+      {/* Live Verified Cards */}
       {loading ? (
-        <div className="py-20 flex justify-center">
+        <div className="py-16 flex justify-center">
           <Loader2 className="w-8 h-8 animate-spin text-[#111111]" />
         </div>
-      ) : activeOffers.length === 0 ? (
-        <div className="rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/40 p-12 text-center max-w-lg mx-auto">
-          <CreditCard className="w-11 h-11 text-[#78716C] mx-auto mb-3" />
-          <h3 className="font-display text-lg font-bold text-[#111111]">No active bank offers available</h3>
-          <p className="text-xs text-[#57534E] mt-1 mb-6">
-            There are currently no active bank card promotions for the selected filter. Check back soon for updated partner deals!
-          </p>
-          <Button asChild variant="outline" className="rounded-full">
-            <Link href="/search">Browse Products</Link>
-          </Button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+      ) : activeOffers.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 mb-12">
           {activeOffers.map((offer) => {
             const discountLabel = offer.discount_percent
               ? `${offer.discount_percent}% OFF`
               : offer.cashback_percent
-              ? `${offer.cashback_percent}% Cashback`
-              : 'Special Discount';
-
-            const expiryDate = offer.valid_until
-              ? new Date(offer.valid_until).toLocaleDateString('en-US', {
-                  month: 'short',
-                  day: 'numeric',
-                  year: 'numeric',
-                })
-              : 'Ongoing promotion';
+                ? `${offer.cashback_percent}% Cashback`
+                : 'Special Discount';
+            const verifiedLabel = offer.last_verified_at
+              ? formatRelativeFreshness(offer.last_verified_at)
+              : '';
+            const sourceHref = offer.source_url || offer.store?.base_url || '#';
 
             return (
               <div
                 key={offer.id}
-                className="group relative flex flex-col justify-between p-6 rounded-2xl border border-[#E7E5E4] bg-white hover:border-[#D6D3D1] hover:shadow-[0_12px_32px_-12px_rgba(17,17,17,0.1)] transition-all"
+                className="group flex flex-col justify-between p-6 rounded-2xl border border-[#E7E5E4] bg-white hover:border-[#D6D3D1] hover:shadow-[0_12px_32px_-12px_rgba(17,17,17,0.1)] transition-all"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3 mb-4">
@@ -193,7 +193,7 @@ export default function BankOffersPage() {
                       </div>
                       <div>
                         <h4 className="font-display text-sm font-bold text-[#111111]">{offer.bank_name}</h4>
-                        <div className="flex items-center gap-1.5 mt-0.5">
+                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                           {offer.card_type && (
                             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F5F5F4] text-[#57534E]">
                               {offer.card_type}
@@ -211,48 +211,78 @@ export default function BankOffersPage() {
                     </span>
                   </div>
 
-                  <p className="text-sm font-semibold text-[#111111] mb-2 line-clamp-2">
+                  <p className="text-sm font-medium text-[#111111] mb-3 line-clamp-3">
                     {offer.description || `Get ${discountLabel} when paying with ${offer.bank_name} cards.`}
                   </p>
 
-                  <div className="space-y-1 my-3 text-xs text-[#78716C] font-price tabular-nums">
-                    {offer.min_purchase && (
-                      <p>&bull; Min. spend: Rs. {offer.min_purchase.toLocaleString('en-PK')}</p>
-                    )}
-                    {offer.max_discount && (
-                      <p>&bull; Max. savings cap: Rs. {offer.max_discount.toLocaleString('en-PK')}</p>
-                    )}
-                    <p className="flex items-center gap-1 font-sans">
-                      <Calendar className="w-3 h-3 text-[#78716C]" />
-                      <span>Valid until: {expiryDate}</span>
+                  {verifiedLabel && (
+                    <p className="flex items-center gap-1 text-xs text-[#78716C]">
+                      <Clock className="w-3 h-3" />
+                      <span>{verifiedLabel}</span>
                     </p>
-                  </div>
+                  )}
                 </div>
 
-                <div className="mt-4 pt-4 border-t border-[#F5F5F4] flex items-center justify-between">
+                <div className="mt-4 pt-4 border-t border-[#F5F5F4] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1 text-[11px] text-[#16A34A] font-semibold">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Verified Bank Partner</span>
+                    <span>Live Verified</span>
                   </div>
 
-                  {offer.store?.base_url && (
-                    <Button asChild variant="ghost" size="sm" className="h-8 gap-1 text-xs rounded-full">
-                      <a
-                        href={offer.store.base_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-1"
-                      >
-                        Visit {offer.store.name}
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </Button>
-                  )}
+                  <Button asChild variant="outline" size="sm" className="h-8 gap-1 text-xs rounded-full">
+                    <a href={sourceHref} target="_blank" rel="noopener noreferrer nofollow">
+                      Verify on Store
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </Button>
                 </div>
               </div>
             );
           })}
         </div>
+      ) : (
+        <div className="rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/40 p-8 mb-10">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="w-5 h-5 text-[#16A34A] shrink-0 mt-0.5" />
+            <div>
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#111111]">
+                No live bank card promos published for this filter today
+              </h2>
+              <p className="text-xs sm:text-sm text-[#57534E] mt-1">
+                We removed all outdated placeholder bank offers so you only ever see real, active promotions verified directly from retailer pages. Check the official links below or browse live price drops.
+              </p>
+              <Button asChild variant="default" size="sm" className="rounded-full mt-4 bg-[#111111] text-white hover:bg-[#27272A]">
+                <Link href="/coupons">Explore Live Price Drops</Link>
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Honest Official Bank & Card Promos Directory */}
+      {directoryStores.length > 0 && (
+        <section aria-labelledby="official-bank-directory">
+          <h2 id="official-bank-directory" className="font-display text-lg sm:text-xl font-bold text-[#111111] mb-4">
+            Check Official Bank &amp; Card Promos
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+            {directoryStores.map((s) => (
+              <a
+                key={s.slug}
+                href={s.href}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className="flex items-center justify-between gap-3 p-4 rounded-2xl border border-[#E7E5E4] bg-white hover:border-[#111111] transition-colors"
+              >
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-bold text-[#111111]">{s.name}</p>
+                  <p className="text-xs text-[#78716C] mt-0.5">{s.note}</p>
+                </div>
+                <ExternalLink className="w-4 h-4 text-[#57534E] shrink-0" />
+              </a>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

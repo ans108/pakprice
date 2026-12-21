@@ -27,18 +27,25 @@ async function getHomeData(): Promise<{
     productService.getProducts({
       minStores: 2,
       sort: 'store_count_desc',
-      limit: 8,
+      limit: 16,
     }),
     productService.getProducts({
       sort: 'newest',
-      limit: 8,
+      limit: 16,
     }),
     productService.getCategories(),
   ]);
 
+  const hasLiveImage = (p: ProductWithRelations) => {
+    const u = (p.image_url || '').trim();
+    return Boolean(u && !/\/wp-content\/uploads\//i.test(u) && !/^data:/i.test(u) && !/\.svg(?:[?#]|$)/i.test(u));
+  };
+  const sortImagesFirst = (list: ProductWithRelations[]) =>
+    [...list].sort((a, b) => (hasLiveImage(a) ? 0 : 1) - (hasLiveImage(b) ? 0 : 1)).slice(0, 8);
+
   return {
-    multiStoreDeals: dealsRes.status === 'fulfilled' ? dealsRes.value.data : [],
-    trendingProducts: trendingRes.status === 'fulfilled' ? trendingRes.value.data : [],
+    multiStoreDeals: dealsRes.status === 'fulfilled' ? sortImagesFirst(dealsRes.value.data) : [],
+    trendingProducts: trendingRes.status === 'fulfilled' ? sortImagesFirst(trendingRes.value.data) : [],
     categories: catRes.status === 'fulfilled' ? catRes.value : [],
   };
 }

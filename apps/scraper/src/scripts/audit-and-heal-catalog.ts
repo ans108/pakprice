@@ -22,6 +22,8 @@
 
 import dotenv from 'dotenv';
 import path from 'path';
+import axios from 'axios';
+import * as cheerio from 'cheerio';
 import {
   extractIdentitySignature,
   extractUrlSlugText,
@@ -30,6 +32,9 @@ import {
   cleanCanonicalTitle,
   normalizeProductName,
   generateProductSlug,
+  extractShopifyPrimaryImageUrl,
+  sanitizeShopifyImageUrl,
+  isDeadOrLegacyImageUrl,
 } from '@pakprice/shared';
 import { createBulkSupabaseClient, finalizeBulkRun } from '../utils/bulkRefreshHelpers';
 
@@ -393,6 +398,38 @@ async function moveOfferToTargetVariant(
   return 'moved';
 }
 
+async function fetchLiveOfferImage(url: string, storeSlug: string): Promise<string | null> {
+  if (!url) return null;
+  try {
+    if (storeSlug === 'al-fatah' || storeSlug === 'telemart') {
+      const u = new URL(url);
+      const m = u.pathname.match(/\/products\/([^/?#]+)/i);
+      if (m?.[1]) {
+        const jsRes = await axios.get(`${u.origin}/products/${encodeURIComponent(m[1])}.js`, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' },
+          timeout: 8000,
+        });
+        const img = extractShopifyPrimaryImageUrl(jsRes.data);
+        if (img && !isDeadOrLegacyImageUrl(img)) return img;
+      }
+    }
+    const res = await axios.get(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36' },
+      timeout: 8000,
+      maxRedirects: 4,
+    });
+    if (res.status === 200 && typeof res.data === 'string') {
+      const $ = cheerio.load(res.data);
+      const og = $('meta[property="og:image"]').attr('content') || $('meta[name="twitter:image"]').attr('content');
+      const clean = sanitizeShopifyImageUrl(og);
+      if (clean && !isDeadOrLegacyImageUrl(clean)) return clean;
+    }
+  } catch {
+    // Non-fatal; nightly image backfill catches transient timeouts
+  }
+  return null;
+}
+
 async function createProductAndVariantForSplit(
   supabase: any,
   sourceProd: LoadedProduct,
@@ -402,6 +439,7 @@ async function createProductAndVariantForSplit(
   const newNorm = normalizeProductName(newName);
   const baseSlug = generateProductSlug(sourceProd.brand_name || 'item', newName);
   const urlSig = extractIdentitySignature(newName, offer.product_url, sourceProd.category_slug);
+  const liveImageUrl = await fetchLiveOfferImage(offer.product_url, offer.store_slug);
 
   let createdProduct: any = null;
   let slug = baseSlug;
@@ -413,7 +451,7 @@ async function createProductAndVariantForSplit(
         slug,
         brand_id: sourceProd.brand_id,
         category_id: sourceProd.category_id,
-        image_url: null,
+        image_url: liveImageUrl,
         normalized_name: newNorm,
         is_active: true,
       })

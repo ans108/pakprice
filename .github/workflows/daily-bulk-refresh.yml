@@ -151,6 +151,13 @@ jobs:
           API_BASE_URL: ${{ secrets.API_BASE_URL }}
         run: npx tsx apps/scraper/src/scripts/log-freshness-summary.ts
 
+      - name: Refresh real live coupons & bank offers across 5 stores (Increment 13)
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: npx tsx apps/scraper/src/scripts/refresh-promos-and-bank-offers.ts
+
       - name: Run read-only catalog integrity check (Increment 12)
         env:
           NODE_ENV: production
