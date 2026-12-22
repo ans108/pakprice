@@ -119,13 +119,19 @@ export const productService = {
   },
 
   /**
-   * Non-blocking trigger to silently refresh stale (>24h) offers when a shopper views a PDP.
-   * Never throws so it cannot disrupt page rendering.
+   * Non-blocking client-side trigger to live-refresh stale (>15 min) offers for the
+   * selected variant when a shopper views a PDP. Never throws so it cannot disrupt rendering.
    */
-  async refreshIfStale(slug: string): Promise<{
+  async refreshIfStale(
+    slug: string,
+    variantId?: string
+  ): Promise<{
     success: boolean;
     refreshed: boolean;
+    skippedReason?: 'not_found' | 'already_fresh' | 'cooldown' | 'no_live_updates';
     updatedCount: number;
+    purgedCount?: number;
+    purgedPriceIds?: string[];
     updatedOffers: Array<{
       id: string;
       variant_id: string;
@@ -141,7 +147,8 @@ export const productService = {
   } | null> {
     try {
       const response = await apiClient.post(
-        `/api/v1/products/${encodeURIComponent(slug)}/refresh-if-stale`
+        `/api/v1/products/${encodeURIComponent(slug)}/refresh-if-stale`,
+        variantId ? { variantId } : {}
       );
       return response.data ?? null;
     } catch {

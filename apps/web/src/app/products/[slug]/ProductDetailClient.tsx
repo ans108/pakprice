@@ -17,6 +17,7 @@ import {
   Share2,
   Check,
 } from 'lucide-react';
+import { ON_DEMAND_STALE_MS, isOfferOlderThan } from '@pakprice/shared';
 import type { ProductVariantWithPrices, ProductWithRelations, ProductPriceStats30d } from '@/types';
 import { productService } from '@/services/productService';
 import { recordRecentProduct } from '@/lib/recentActivity';
@@ -71,16 +72,28 @@ function pickDefaultVariantId(variants: ProductVariantWithPrices[]): string {
   return ranked[0]?.id ?? variants[0]?.id ?? '';
 }
 
+const BOT_UA_RE =
+  /bot|crawl|spider|slurp|lighthouse|headless|bingpreview|googlebot|yandex|duckduckbot|facebookexternalhit|twitterbot|whatsapp/i;
+
 export default function ProductDetailClient({ product, variants, priceStats }: ProductDetailClientProps) {
   const [variantsState, setVariantsState] = useState<ProductVariantWithPrices[]>(variants);
   const [selectedId, setSelectedId] = useState<string>(() => pickDefaultVariantId(variants));
   const [alertModalOpen, setAlertModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const refreshTriggeredSlugRef = React.useRef<string | null>(null);
+  const [isCheckingLive, setIsCheckingLive] = useState(false);
+  const [liveUpdatedPriceIds, setLiveUpdatedPriceIds] = useState<Set<string>>(() => new Set());
+  const attemptedRefreshKeysRef = React.useRef<Set<string>>(new Set());
+  const activeCheckKeyRef = React.useRef<string | null>(null);
+  const variantsStateRef = React.useRef<ProductVariantWithPrices[]>(variants);
+
+  React.useEffect(() => {
+    variantsStateRef.current = variantsState;
+  }, [variantsState]);
 
   React.useEffect(() => {
     setVariantsState(variants);
     setSelectedId((prev) => (variants.some((v) => v.id === prev) ? prev : pickDefaultVariantId(variants)));
+    setLiveUpdatedPriceIds(new Set());
   }, [variants]);
 
   const selected = variantsState.find((v) => v.id === selectedId) ?? variantsState[0] ?? null;
@@ -94,48 +107,83 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
     });
   }, [product.slug, product.name, product.category?.slug, product.brand?.name]);
 
-  // Silent non-blocking refresh when any offer is >24h stale (updates live state in-place)
+  // Production-safe 15-minute runtime live refresh (strictly client-side, never SSR/bots).
+  // Fires on initial hydration and whenever switching to another variant with offers >15 min old.
   React.useEffect(() => {
-    if (refreshTriggeredSlugRef.current === product.slug) return;
-    const staleCutoffMs = Date.now() - 24 * 60 * 60 * 1000;
-    const hasStaleOffer = variants.some((v) =>
-      (v.prices || []).some((p: any) => {
-        if (!p.last_scraped_at) return true;
-        const ts = new Date(p.last_scraped_at).getTime();
-        return Number.isNaN(ts) || ts < staleCutoffMs;
-      })
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
+    if (BOT_UA_RE.test(navigator.userAgent || '')) return;
+
+    const currentVariantId = selected?.id;
+    if (!currentVariantId) return;
+
+    const refreshKey = `${product.slug}:${currentVariantId}`;
+    if (attemptedRefreshKeysRef.current.has(refreshKey)) {
+      setIsCheckingLive(activeCheckKeyRef.current === refreshKey);
+      return;
+    }
+
+    const currentVariant = variantsStateRef.current.find((v) => v.id === currentVariantId);
+    const hasStaleOffer = (currentVariant?.prices || []).some((p: any) =>
+      isOfferOlderThan(p.last_scraped_at, ON_DEMAND_STALE_MS)
     );
     if (!hasStaleOffer) return;
 
-    refreshTriggeredSlugRef.current = product.slug;
+    attemptedRefreshKeysRef.current.add(refreshKey);
+    activeCheckKeyRef.current = refreshKey;
+    setIsCheckingLive(true);
+
     let active = true;
-    productService.refreshIfStale(product.slug).then((res) => {
-      if (!active || !res?.refreshed || !res.updatedOffers?.length) return;
-      const byPriceId = new Map(res.updatedOffers.map((o) => [o.id, o]));
-      setVariantsState((prev) =>
-        prev.map((v) => ({
-          ...v,
-          prices: (v.prices || []).map((p: any) => {
-            const upd = byPriceId.get(p.id);
-            if (!upd) return p;
-            return {
-              ...p,
-              price: upd.price,
-              original_price: upd.original_price,
-              discount_percent: upd.discount_percent,
-              in_stock: upd.in_stock,
-              product_url: upd.product_url || p.product_url,
-              last_scraped_at: upd.last_scraped_at,
-            };
-          }),
-        }))
-      );
-    });
+    productService
+      .refreshIfStale(product.slug, currentVariantId)
+      .then((res) => {
+        if (!active || !res?.refreshed) return;
+
+        const updatedOffers = res.updatedOffers || [];
+        const purgedIds = new Set(res.purgedPriceIds || []);
+        if (updatedOffers.length === 0 && purgedIds.size === 0) return;
+
+        const byPriceId = new Map(updatedOffers.map((o) => [o.id, o]));
+
+        setVariantsState((prev) =>
+          prev.map((v) => ({
+            ...v,
+            prices: (v.prices || [])
+              .filter((p: any) => !purgedIds.has(p.id))
+              .map((p: any) => {
+                const upd = byPriceId.get(p.id);
+                if (!upd) return p;
+                return {
+                  ...p,
+                  price: upd.price,
+                  original_price: upd.original_price,
+                  discount_percent: upd.discount_percent,
+                  in_stock: upd.in_stock,
+                  product_url: upd.product_url || p.product_url,
+                  last_scraped_at: upd.last_scraped_at,
+                };
+              }),
+          }))
+        );
+
+        if (updatedOffers.length > 0) {
+          setLiveUpdatedPriceIds((prev) => {
+            const next = new Set(prev);
+            for (const o of updatedOffers) next.add(o.id);
+            return next;
+          });
+        }
+      })
+      .finally(() => {
+        if (activeCheckKeyRef.current === refreshKey) {
+          activeCheckKeyRef.current = null;
+          if (active) setIsCheckingLive(false);
+        }
+      });
 
     return () => {
       active = false;
     };
-  }, [product.slug, variants]);
+  }, [product.slug, selected?.id]);
 
   const handleShare = async () => {
     const url = typeof window !== 'undefined' ? window.location.href : '';
@@ -628,6 +676,8 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
               productName={product.name}
               categorySlug={(product.category as any)?.slug || ''}
               lowestPrice={lowestPrice}
+              isCheckingLive={isCheckingLive}
+              liveUpdatedPriceIds={liveUpdatedPriceIds}
             />
           )}
         </div>

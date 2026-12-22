@@ -14,6 +14,8 @@ interface StoreOfferMatrixProps {
   productName?: string;
   categorySlug?: string;
   lowestPrice: number | null;
+  isCheckingLive?: boolean;
+  liveUpdatedPriceIds?: Set<string>;
 }
 
 /**
@@ -49,6 +51,8 @@ export function StoreOfferMatrix({
   selectedVariant,
   productName = '',
   lowestPrice,
+  isCheckingLive = false,
+  liveUpdatedPriceIds,
 }: StoreOfferMatrixProps) {
   const prices: any[] = selectedVariant?.prices || [];
 
@@ -109,11 +113,23 @@ export function StoreOfferMatrix({
       className="rounded-2xl border border-[#E7E5E4] bg-white overflow-hidden"
     >
       {/* Card Header */}
-      <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#F1F5F9] flex items-center justify-between gap-3">
-        <h2 className="font-display text-base sm:text-lg font-bold text-[#111111]">
-          Compare Store Offers
-        </h2>
-        <span className="text-xs font-medium text-[#78716C] font-price tabular-nums">
+      <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#F1F5F9] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h2 className="font-display text-base sm:text-lg font-bold text-[#111111] truncate">
+            Compare Store Offers
+          </h2>
+          {isCheckingLive && (
+            <span
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F0FDF4] border border-[#BBF7D0] text-[11px] font-medium text-[#15803D] whitespace-nowrap shrink-0"
+              role="status"
+              aria-live="polite"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] animate-pulse" aria-hidden="true" />
+              Checking live prices...
+            </span>
+          )}
+        </div>
+        <span className="text-xs font-medium text-[#78716C] font-price tabular-nums shrink-0">
           {activeOffers.length > 0
             ? inStockCount < activeOffers.length
               ? `${activeOffers.length} ${activeOffers.length === 1 ? 'store' : 'stores'} (${inStockCount} in stock)`
@@ -148,6 +164,7 @@ export function StoreOfferMatrix({
                 lastScrapedAt={priceRow.last_scraped_at || ''}
                 isLowest={isLowest}
                 lowestInStockPrice={lowestPrice}
+                isLiveJustNow={Boolean(priceRow.id && liveUpdatedPriceIds?.has(priceRow.id))}
               />
             );
           })}

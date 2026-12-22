@@ -119,8 +119,8 @@ function parsePriceOyeCategoryCards(html: string): ParsedCategoryCard[] {
       isDiscontinued ||
       $(el).hasClass('out-of-stock') ||
       $(el).hasClass('sold-out') ||
-      $(el).find('.out-of-stock, .sold-out, .sold-out-tag').length > 0 ||
-      /\b(?:out\s*of\s*stock|sold\s*out|discontinued|coming\s*soon)\b/i.test(cardText);
+      $(el).find('.out-of-stock, .sold-out, .sold-out-tag, a[href*="request_mobile"]').length > 0 ||
+      /\b(?:out\s*of\s*stock|sold\s*out|notify\s*me|request\s+(?:mobiles?|products?|items?|stock)|discontinued|coming\s*soon)\b/i.test(cardText);
 
     const hasExplicitInStock =
       !explicitOos &&
@@ -396,12 +396,18 @@ async function sweepStoreCategories(params: {
                 discontinuedRows.push(existing);
                 continue;
               }
-              // Never blindly flip an OOS offer back to true from a category card lacking explicit purchasable stock proof
-              const resolvedInStock = card.explicitOos
-                ? false
-                : card.hasExplicitInStock
-                  ? true
-                  : existing.in_stock;
+              // PriceOye category listing cards hide per-chip Sold Out and Request Mobiles buttons,
+              // so NEVER blindly flip an in_stock=false PriceOye offer back to true from a category card alone.
+              const resolvedInStock =
+                storeSlug === 'priceoye'
+                  ? card.explicitOos
+                    ? false
+                    : existing.in_stock
+                  : card.explicitOos
+                    ? false
+                    : card.hasExplicitInStock
+                      ? true
+                      : existing.in_stock;
               candidates.push({
                 existing,
                 newPrice: card.price,

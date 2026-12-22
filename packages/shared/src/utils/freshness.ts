@@ -94,3 +94,33 @@ export function formatRelativeFreshness(lastScrapedAt: string | null | undefined
   const months = Math.floor(days / 30);
   return `Updated ${months}mo ago`;
 }
+
+// ────────────────────────────────────────────────────────────────────────────
+// Runtime On-Demand Live Refresh Policy (Single Source of Truth)
+// ────────────────────────────────────────────────────────────────────────────
+
+export const ON_DEMAND_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes per product/variant
+export const ON_DEMAND_STALE_MS = 15 * 60 * 1000;    // 15 minutes
+export const ON_DEMAND_TIMEOUT_MS = 5500;            // 5.5s budget (safe inside Vercel Hobby 10s limit)
+
+/**
+ * Returns true when an offer timestamp is missing, invalid, or older than `thresholdMs`.
+ */
+export function isOfferOlderThan(
+  lastScrapedAt: string | null | undefined,
+  thresholdMs: number = ON_DEMAND_STALE_MS,
+  nowMs: number = Date.now()
+): boolean {
+  if (!lastScrapedAt) return true;
+  const ts = new Date(lastScrapedAt).getTime();
+  if (Number.isNaN(ts)) return true;
+  return ts < nowMs - thresholdMs;
+}
+
+/**
+ * Builds the cooldown / in-flight deduplication key scoped per product or product+variant.
+ */
+export function getOnDemandCooldownKey(slug: string, variantId?: string | null): string {
+  const cleanVariant = variantId?.trim();
+  return cleanVariant ? `${slug}:${cleanVariant}` : slug;
+}

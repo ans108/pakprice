@@ -1,21 +1,24 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import {
   DiscontinuedPurgeReason,
+  ON_DEMAND_COOLDOWN_MS,
+  ON_DEMAND_STALE_MS,
+  ON_DEMAND_TIMEOUT_MS,
   extractPriceOyeVariantsFromDataPrices,
   extractShopifyPrimaryImageUrl,
+  getOnDemandCooldownKey,
   inspectPriceOyePageStatus,
+  isOfferOlderThan,
   isSoft404Html,
   matchPriceOyeVariantOffer,
   purgeDiscontinuedOffer,
   resolveProductImageUpgrade,
 } from '@pakprice/shared';
+export { ON_DEMAND_COOLDOWN_MS, ON_DEMAND_STALE_MS, ON_DEMAND_TIMEOUT_MS };
 import { ProductRepository } from '../repositories/productRepository';
 import { memoryCache } from '../utils/memoryCache';
 import logger from '../utils/logger';
 
-const COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours per product
-const STALE_MS = 24 * 60 * 60 * 1000;   // 24 hours
-const REFRESH_TIMEOUT_MS = 4800;        // Hard <5s budget (safe inside Vercel 10s limit)
 const DB_HISTORY_ABORT_MB = 440;
 const PRICE_DROP_MAX_PCT = 75;
 const PRICE_INCREASE_MAX_PCT = 300;
@@ -57,6 +60,7 @@ export interface OnDemandRefreshResult {
   skippedReason?: 'not_found' | 'already_fresh' | 'cooldown' | 'no_live_updates';
   updatedCount: number;
   purgedCount?: number;
+  purgedPriceIds?: string[];
   updatedOffers: RefreshedOfferPayload[];
 }
 
@@ -73,7 +77,7 @@ type LiveFetchOutcome =
   | { kind: 'purge'; reason: DiscontinuedPurgeReason }
   | null;
 
-const inFlightBySlug = new Map<string, Promise<OnDemandRefreshResult>>();
+const inFlightByKey = new Map<string, Promise<OnDemandRefreshResult>>();
 
 function isAllowedStoreUrl(storeSlug: string, rawUrl: string): boolean {
   try {
@@ -573,20 +577,24 @@ export class OnDemandRefreshService {
     this.repo = new ProductRepository(db);
   }
 
-  async refreshProductIfStale(slug: string): Promise<OnDemandRefreshResult> {
-    const existingPromise = inFlightBySlug.get(slug);
+  async refreshProductIfStale(slug: string, variantId?: string): Promise<OnDemandRefreshResult> {
+    const cleanVariantId = variantId?.trim() || undefined;
+    const key = getOnDemandCooldownKey(slug, cleanVariantId);
+    const existingPromise = inFlightByKey.get(key);
     if (existingPromise) return existingPromise;
 
-    const promise = this.executeRefreshIfStale(slug).finally(() => {
-      inFlightBySlug.delete(slug);
+    const promise = this.executeRefreshIfStale(slug, cleanVariantId).finally(() => {
+      inFlightByKey.delete(key);
     });
-    inFlightBySlug.set(slug, promise);
+    inFlightByKey.set(key, promise);
     return promise;
   }
 
-  private async executeRefreshIfStale(slug: string): Promise<OnDemandRefreshResult> {
-    // Check 6-hour per-product cooldown up front
-    if (memoryCache.get<boolean>('on_demand_refresh', slug) === true) {
+  private async executeRefreshIfStale(slug: string, variantId?: string): Promise<OnDemandRefreshResult> {
+    const cooldownKey = getOnDemandCooldownKey(slug, variantId);
+
+    // Check 15-minute per-product/variant cooldown up front
+    if (memoryCache.get<boolean>('on_demand_refresh', cooldownKey) === true) {
       return { success: true, refreshed: false, skippedReason: 'cooldown', updatedCount: 0, updatedOffers: [] };
     }
 
@@ -595,7 +603,7 @@ export class OnDemandRefreshService {
       return { success: true, refreshed: false, skippedReason: 'not_found', updatedCount: 0, updatedOffers: [] };
     }
 
-    const cutoffMs = Date.now() - STALE_MS;
+    const nowMs = Date.now();
     const staleOffers: Array<{
       id: string;
       variant_id: string;
@@ -605,18 +613,22 @@ export class OnDemandRefreshService {
       price: number;
       original_price: number | null;
       shipping_fee: number | null;
+      in_stock: boolean;
       ram_gb: number | null;
       storage_gb: number | null;
     }> = [];
 
-    for (const v of rawProduct.variants || []) {
+    const candidateVariants = variantId
+      ? (rawProduct.variants || []).filter((v: any) => v.id === variantId)
+      : (rawProduct.variants || []);
+
+    for (const v of candidateVariants) {
       for (const p of v.prices || []) {
         const storeSlug = String(p.store?.slug || '').toLowerCase();
         const url = String(p.product_url || '').trim();
         if (!storeSlug || !url || !(storeSlug in ALLOWED_STORE_DOMAINS)) continue;
 
-        const scrapedMs = p.last_scraped_at ? new Date(p.last_scraped_at).getTime() : 0;
-        if (!p.last_scraped_at || Number.isNaN(scrapedMs) || scrapedMs < cutoffMs) {
+        if (isOfferOlderThan(p.last_scraped_at, ON_DEMAND_STALE_MS, nowMs)) {
           staleOffers.push({
             id: p.id,
             variant_id: p.variant_id,
@@ -626,6 +638,7 @@ export class OnDemandRefreshService {
             price: Number(p.price),
             original_price: p.original_price !== null && p.original_price !== undefined ? Number(p.original_price) : null,
             shipping_fee: p.shipping_fee !== null && p.shipping_fee !== undefined ? Number(p.shipping_fee) : 0,
+            in_stock: Boolean(p.in_stock),
             ram_gb: v.ram_gb ?? null,
             storage_gb: v.storage_gb ?? null,
           });
@@ -637,13 +650,13 @@ export class OnDemandRefreshService {
       return { success: true, refreshed: false, skippedReason: 'already_fresh', updatedCount: 0, updatedOffers: [] };
     }
 
-    // Set 6-hour cooldown immediately so concurrent/repeated visits do not spam outbound stores
-    memoryCache.set('on_demand_refresh', slug, true, COOLDOWN_MS);
+    // Set 15-minute cooldown immediately so concurrent/repeated visits do not spam outbound stores
+    memoryCache.set('on_demand_refresh', cooldownKey, true, ON_DEMAND_COOLDOWN_MS);
 
-    // Fetch up to 5 stale store URLs in parallel under strict <5s AbortController budget
-    const targets = staleOffers.slice(0, 5);
+    // Fetch all active store URLs for the selected variant in parallel (up to 5 when unscoped)
+    const targets = variantId ? staleOffers : staleOffers.slice(0, 5);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), ON_DEMAND_TIMEOUT_MS);
 
     let liveResults: PromiseSettledResult<LiveFetchOutcome>[];
     try {
@@ -660,6 +673,7 @@ export class OnDemandRefreshService {
     }
 
     const updatedOffers: RefreshedOfferPayload[] = [];
+    const purgedPriceIds: string[] = [];
     const historyToInsert: Array<{
       variant_id: string;
       store_id: string;
@@ -669,7 +683,7 @@ export class OnDemandRefreshService {
       in_stock: boolean;
       scraped_at: string;
     }> = [];
-    let anyPriceChanged = false;
+    let anyPriceOrStockChanged = false;
     let purgedCount = 0;
     const nowIso = new Date().toISOString();
 
@@ -689,7 +703,8 @@ export class OnDemandRefreshService {
         });
         if (pRes.purged) {
           purgedCount++;
-          anyPriceChanged = true;
+          purgedPriceIds.push(target.id);
+          anyPriceOrStockChanged = true;
           logger.info(
             { slug, store: target.store_slug, reason: liveVal.reason, pRes },
             'Purged discontinued/404 offer during on-demand refresh'
@@ -752,8 +767,12 @@ export class OnDemandRefreshService {
         last_scraped_at: nowIso,
       });
 
+      if (live.inStock !== target.in_stock) {
+        anyPriceOrStockChanged = true;
+      }
+
       if (Math.abs(live.price - target.price) > 0.01) {
-        anyPriceChanged = true;
+        anyPriceOrStockChanged = true;
         historyToInsert.push({
           variant_id: target.variant_id,
           store_id: target.store_id,
@@ -785,7 +804,7 @@ export class OnDemandRefreshService {
       }
     }
 
-    if (anyPriceChanged) {
+    if (anyPriceOrStockChanged) {
       memoryCache.invalidateNamespace('search_results');
     }
 
@@ -795,6 +814,7 @@ export class OnDemandRefreshService {
       skippedReason: updatedOffers.length === 0 && purgedCount === 0 ? 'no_live_updates' : undefined,
       updatedCount: updatedOffers.length,
       purgedCount,
+      purgedPriceIds,
       updatedOffers,
     };
   }

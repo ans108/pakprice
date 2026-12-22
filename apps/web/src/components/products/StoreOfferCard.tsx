@@ -21,6 +21,8 @@ interface StoreOfferCardProps {
   isLowest?: boolean;
   /** Lowest eligible in-stock price for rendering honest +Rs. X diff. */
   lowestInStockPrice?: number | null;
+  /** True when updated client-side during the current page session. */
+  isLiveJustNow?: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export function StoreOfferCard({
   lastScrapedAt,
   isLowest = false,
   lowestInStockPrice = null,
+  isLiveJustNow = false,
 }: StoreOfferCardProps) {
   const isStale = lastScrapedAt
     ? Date.now() - new Date(lastScrapedAt).getTime() > 72 * 60 * 60 * 1000
@@ -117,7 +120,16 @@ export function StoreOfferCard({
             </span>
             <span>&middot;</span>
             <span>{shippingLabel}</span>
-            {relativeFreshness && (
+            {isLiveJustNow ? (
+              <span
+                className="inline-flex items-center gap-1 whitespace-nowrap font-semibold text-[#15803D]"
+                title={exactTimestamp}
+              >
+                <span>&middot;</span>
+                <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" aria-hidden="true" />
+                Live &middot; Just now
+              </span>
+            ) : relativeFreshness ? (
               <span
                 className="hidden sm:inline-flex items-center gap-1 whitespace-nowrap"
                 title={exactTimestamp}
@@ -126,7 +138,7 @@ export function StoreOfferCard({
                 <Clock className="w-3 h-3" />
                 {relativeFreshness}
               </span>
-            )}
+            ) : null}
           </div>
         </div>
       </div>

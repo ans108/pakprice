@@ -19,7 +19,13 @@ import { NaheedScraper } from '../scrapers/stores/NaheedScraper';
 import { AlFatahScraper } from '../scrapers/stores/AlFatahScraper';
 import { ScraperRegistry } from '../scrapers/ScraperRegistry';
 import {
+  ON_DEMAND_COOLDOWN_MS,
+  ON_DEMAND_STALE_MS,
+  ON_DEMAND_TIMEOUT_MS,
   extractShopifyPrimaryImageUrl,
+  getOnDemandCooldownKey,
+  inspectPriceOyePageStatus,
+  isOfferOlderThan,
   isSoft404Html,
   resolveProductImageUpgrade,
   shouldReplaceProductImageUrl,
@@ -1110,9 +1116,134 @@ section('Increment 10C — PriceOye DISCONTINUED, All-Sold-Out & Shopify availab
     'PriceOye priced Preorder launch (Redmi Note 17 5G pattern) extracts as active inStock=true with specs',
     preVariants[0]
   );
+
+  // PriceOye "Request Mobiles" / "Request Product" / "Notify Me" OOS pattern (verified on Samsung Galaxy A07s)
+  const requestMobilesLyingJsonHtml = `<html><head>
+    <script type="application/ld+json">
+      {"@type":"Product","name":"Samsung Galaxy A07s","productID":18260,"brand":"Samsung","offers":{"@type":"Offer","price":"44995.00","availability":"http://schema.org/InStock"}}
+    </script>
+  </head><body>
+    <h3 class="product-title">Samsung Galaxy A07s</h3>
+    <span class="summary-price price-size-lg">Rs 44,995</span>
+    <div id="order-desktop-button" class="action-btn">
+      <form method="POST" action="https://priceoye.pk/orders/create" id="order-form">
+        <input type="hidden" name="store_id" value="9999">
+        <input type="hidden" name="product_avail_index" value="1">
+        <input type="hidden" name="price" value="44,995">
+      </form>
+      <a class="btn" data-flavor="33607" href="https://priceoye.pk/request_mobile/33607/18260"> Request Mobiles</a>
+    </div>
+    <div id="compare-desktop-btn" class="action-btn"><a href="https://priceoye.pk/mobiles/compare">Compare</a></div>
+    <script>
+      window.product_data = {"product_status":"launched","product_availability":"In Stock","product_availability_index":"1","product_config":{"dataPrices":{"black":{"64gb - 4gb ram":[{"product_id":18260,"flavor_id":33607,"product_price":"44,995","retail_price":"47,999","product_availability":"In Stock","product_availability_index":"1","store_id":9999,"stock_qty":5}]}}}};
+    </script>
+  </body></html>`;
+  const reqMobStatus = inspectPriceOyePageStatus(requestMobilesLyingJsonHtml);
+  assert(
+    reqMobStatus.hasExplicitOosButton === true &&
+      reqMobStatus.hasOrderFormInStock === false &&
+      reqMobStatus.inStock === false,
+    'PriceOye "Request Mobiles" CTA forces hasExplicitOosButton=true and inStock=false even if JSON lies In Stock',
+    reqMobStatus
+  );
+  const reqMobProd = priceoyeScraper.extractProductFromHtml(
+    requestMobilesLyingJsonHtml,
+    'https://priceoye.pk/mobiles/samsung/samsung-galaxy-a07s'
+  );
+  assert(reqMobProd !== null && reqMobProd.inStock === false, 'PriceOyeScraper marks Samsung Galaxy A07s Request Mobiles pattern as inStock=false', reqMobProd?.inStock);
+  const reqMobVars = priceoyeScraper.extractAllVariantsFromHtml(
+    requestMobilesLyingJsonHtml,
+    'https://priceoye.pk/mobiles/samsung/samsung-galaxy-a07s'
+  );
+  assert(
+    reqMobVars.length === 1 && reqMobVars[0].inStock === false,
+    'PriceOye multi-variant parser propagates Request Mobiles OOS to variant offers'
+  );
+
+  // "Request Product" and "Notify Me" CTAs also force inStock=false
+  const requestProductHtml = `<html><body>
+    <h3>Test Gadget</h3>
+    <span class="summary-price price-size-lg">Rs 12,000</span>
+    <div id="order-desktop-button"><a class="btn">Request Product</a></div>
+  </body></html>`;
+  const reqProdStatus = inspectPriceOyePageStatus(requestProductHtml);
+  assert(
+    reqProdStatus.hasExplicitOosButton === true && reqProdStatus.inStock === false,
+    'PriceOye "Request Product" CTA marks inStock=false',
+    reqProdStatus
+  );
+
+  const notifyMeHtml = `<html><body>
+    <h3>Test Phone</h3>
+    <span class="summary-price price-size-lg">Rs 25,000</span>
+    <div id="order-desktop-button"><button class="btn">Notify Me</button></div>
+  </body></html>`;
+  const notifyStatus = inspectPriceOyePageStatus(notifyMeHtml);
+  assert(
+    notifyStatus.hasExplicitOosButton === true && notifyStatus.inStock === false,
+    'PriceOye "Notify Me" CTA marks inStock=false',
+    notifyStatus
+  );
+
+  // Sold-out size chip overrides lying JSON In Stock for that specific tier
+  const soldSizeLyingJsonHtml = `<html><body>
+    <h1 class="product-title">Mixed Stock Phone</h1>
+    <input type="hidden" name="product_id" value="99555" />
+    <div class="summary-price price-size-lg">Rs 50,000</div>
+    <ul class="po-variant-card">
+      <li class="size-item active"><a class="active" data-vars-location="storage">64GB - 4GB RAM</a></li>
+      <li class="size-item sold-out"><a data-vars-location="storage">128GB - 4GB RAM</a></li>
+    </ul>
+    <div id="order-desktop-button" class="action-btn">
+      <form id="order-form"><input type="hidden" name="product_avail_index" value="1"></form><!---->
+    </div>
+    <script>
+      window.product_data = {"product_status":"launched","product_config":{"dataPrices":{"black":{
+        "64gb - 4gb ram":[{"product_id":99555,"product_price":"50,000","product_availability":"In Stock","product_availability_index":"1","store_id":9999}],
+        "128gb - 4gb ram":[{"product_id":99555,"product_price":"60,000","product_availability":"In Stock","product_availability_index":"1","store_id":9999}]
+      }}}};
+    </script>
+  </body></html>`;
+  const mixedVars = priceoyeScraper.extractAllVariantsFromHtml(soldSizeLyingJsonHtml, 'https://priceoye.pk/mobiles/test/mixed');
+  const mvOk = mixedVars.find((v) => v.storageGb === 64);
+  const mvSold = mixedVars.find((v) => v.storageGb === 128);
+  assert(
+    mvOk?.inStock === true && mvSold?.inStock === false,
+    'PriceOye sold-out storage chip overrides lying dataPrices In Stock for that tier while preserving active tier',
+    { mvOk: mvOk?.inStock, mvSold: mvSold?.inStock }
+  );
+
+  // 15-minute runtime live refresh policy & cooldown isolation tests
+  assert(ON_DEMAND_COOLDOWN_MS === 15 * 60 * 1000, 'Runtime refresh cooldown is strictly 15 minutes');
+  assert(ON_DEMAND_STALE_MS === 15 * 60 * 1000, 'Runtime refresh staleness threshold is strictly 15 minutes');
+  assert(ON_DEMAND_TIMEOUT_MS === 5500, 'Runtime refresh timeout budget is 5.5s (safe inside Vercel Hobby 10s)');
+
+  const fixedNow = Date.now();
+  const freshIso = new Date(fixedNow - 14 * 60 * 1000).toISOString();
+  const staleIso = new Date(fixedNow - 16 * 60 * 1000).toISOString();
+  assert(
+    isOfferOlderThan(freshIso, ON_DEMAND_STALE_MS, fixedNow) === false,
+    '14-minute-old offer is NOT stale under 15-minute threshold'
+  );
+  assert(
+    isOfferOlderThan(staleIso, ON_DEMAND_STALE_MS, fixedNow) === true,
+    '16-minute-old offer IS stale under 15-minute threshold'
+  );
+  assert(
+    isOfferOlderThan(null, ON_DEMAND_STALE_MS, fixedNow) === true,
+    'Missing last_scraped_at timestamp is treated as stale'
+  );
+  assert(
+    getOnDemandCooldownKey('samsung-galaxy-a07s', 'v1') !==
+      getOnDemandCooldownKey('samsung-galaxy-a07s', 'v2'),
+    'Per-variant cooldown keys isolate switching to a different stale variant pill'
+  );
+  assert(
+    getOnDemandCooldownKey('samsung-galaxy-a07s') === 'samsung-galaxy-a07s',
+    'Unscoped cooldown key defaults cleanly to product slug'
+  );
 }
 
-// Summary
 console.log('\n══════════════════════════════════════════════════');
 console.log(`  RESULTS: ${passed} passed, ${failed} failed`);
 console.log('══════════════════════════════════════════════════\n');

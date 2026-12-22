@@ -263,8 +263,9 @@ export const productsController = {
   /**
    * POST /api/v1/products/:slug/refresh-if-stale
    *
-   * Lightweight bounded background refresh when a product has offers >24h old.
-   * Respects 6-hour per-product cooldown and hard <5s timeout.
+   * Production-safe runtime live refresh when any active offer for the selected
+   * variant (or product) is older than 15 minutes. Respects a 15-minute per-product/
+   * variant cooldown and hard 5.5s timeout (safe inside Vercel Hobby's 10s limit).
    */
   async refreshIfStale(req: Request, res: Response): Promise<void> {
     if (!isSupabaseConfigured || !supabase) {
@@ -278,21 +279,32 @@ export const productsController = {
       return;
     }
 
+    const rawVariantId =
+      typeof req.body?.variantId === 'string'
+        ? req.body.variantId.trim()
+        : typeof req.query?.variantId === 'string'
+          ? req.query.variantId.trim()
+          : '';
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const variantId = rawVariantId && UUID_RE.test(rawVariantId) ? rawVariantId : undefined;
+
     try {
       const refreshService = new OnDemandRefreshService(supabase);
-      const result = await refreshService.refreshProductIfStale(slug);
+      const result = await refreshService.refreshProductIfStale(slug, variantId);
       if (result.skippedReason === 'not_found') {
         notFoundResponse(res, 'Product');
         return;
       }
       res.status(200).json(result);
     } catch (err) {
-      logger.warn({ err, slug }, 'productsController.refreshIfStale non-fatal failure');
+      logger.warn({ err, slug, variantId }, 'productsController.refreshIfStale non-fatal failure');
       res.status(200).json({
         success: true,
         refreshed: false,
         skippedReason: 'no_live_updates',
         updatedCount: 0,
+        purgedCount: 0,
+        purgedPriceIds: [],
         updatedOffers: [],
       });
     }

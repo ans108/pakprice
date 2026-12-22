@@ -315,12 +315,17 @@ export function inspectPriceOyePageStatus(html: string): PriceOyePageStatus {
 
   for (const tag of btnTags) {
     const isAddCartBtn = /\b(?:btn-add-to-cart|add-to-cart|add-cart-btn|buy-now)\b/i.test(tag);
+    const isRequestLink = /\brequest_(?:mobile|product|item)s?\b/i.test(tag);
     const plain = tag.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
     const isDisabled = /\bdisabled\b/i.test(tag);
+    const hasOosOrRequestText =
+      /\b(?:out\s*of\s*stock|sold\s*out|notify\s*me|request\s+(?:mobiles?|products?|items?|stock)|discontinued)\b/.test(
+        plain
+      );
 
     if (
-      (isAddCartBtn || /\b(?:out\s*of\s*stock|sold\s*out|notify\s*me)\b/.test(plain)) &&
-      (isDisabled || /\b(?:out\s*of\s*stock|sold\s*out|notify\s*me|discontinued)\b/.test(plain))
+      isRequestLink ||
+      ((isAddCartBtn || hasOosOrRequestText) && (isDisabled || hasOosOrRequestText))
     ) {
       hasExplicitOosButton = true;
       continue;
@@ -328,7 +333,7 @@ export function inspectPriceOyePageStatus(html: string): PriceOyePageStatus {
 
     if (
       !isDisabled &&
-      ((isAddCartBtn && !/\b(?:out\s*of\s*stock|sold\s*out|notify)\b/.test(plain)) ||
+      ((isAddCartBtn && !/\b(?:out\s*of\s*stock|sold\s*out|notify|request)\b/.test(plain)) ||
         /\b(?:buy\s*now|add\s*to\s*cart|pre\s*-?\s*order)\b/.test(plain))
     ) {
       hasActiveBuyButton = true;
@@ -336,12 +341,13 @@ export function inspectPriceOyePageStatus(html: string): PriceOyePageStatus {
   }
 
   // PriceOye Nuxt SSR renders `#order-desktop-button` wrapping `#order-form` + `<!---->` hydration slot when active (`product_avail_index="1"` for in-stock or `"4"` for live Preorder).
-  // If Compare is shown without an enabled Add to Cart / Preorder button AND without Nuxt's unhydrated SSR `<!---->` slot (or if any chip rules fail), treat as not purchasable.
+  // If Compare or Request Mobiles is shown without an enabled Add to Cart / Preorder button AND without Nuxt's unhydrated SSR `<!---->` slot (or if any chip rules fail), treat as not purchasable.
   const hasCompareBtn = /id=["']compare-desktop-btn["']|>\s*compare\s*<\//i.test(htmlNoScripts);
   const hasOrderFormSsrSlot =
     /id=["']order-desktop-button["'][\s\S]*?<\/form>\s*(?:<!--\[?-->|<!---->)/i.test(htmlNoScripts) ||
     (/id=["']order-form["']/i.test(htmlNoScripts) && !hasCompareBtn && !/id=["']order-desktop-button["']/i.test(htmlNoScripts));
-  const hasOrderFormInStock = (orderAvailIndex === '1' || orderAvailIndex === '4') && hasOrderFormSsrSlot;
+  const hasOrderFormInStock =
+    !hasExplicitOosButton && (orderAvailIndex === '1' || orderAvailIndex === '4') && hasOrderFormSsrSlot;
 
   const isPriceOyeStructuredPdp =
     pd !== null ||
@@ -464,7 +470,7 @@ export function extractPriceOyeVariantsFromDataPrices(html: string): PriceOyeVar
           (!pageStatus.hasActiveBuyButton && !pageStatus.hasOrderFormInStock);
         const chipSoldOut =
           pageLevelOos ||
-          (cleanSizeSlug ? soldSizeSet.has(cleanSizeSlug) && !isDataPriceEntryInStock(entry) : false);
+          (cleanSizeSlug ? soldSizeSet.has(cleanSizeSlug) : false);
         const inStock = !chipSoldOut && isDataPriceEntryInStock(entry);
 
         group.candidates.push({
