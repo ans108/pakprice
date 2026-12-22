@@ -113,6 +113,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           if [ -n "${{ github.event.inputs.max_pages }}" ]; then
             npx tsx apps/scraper/src/scripts/discover-new-products.ts --max-per-store=15
@@ -158,9 +159,18 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: npx tsx apps/scraper/src/scripts/refresh-promos-and-bank-offers.ts
 
+      - name: Link unmatched cross-store products with Gemini AI judge (Increment 15)
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: npx tsx apps/scraper/src/scripts/link-unmatched-cross-store.ts --apply
+
       - name: Run read-only catalog integrity check (Increment 12)
         env:
           NODE_ENV: production
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: npx tsx apps/scraper/src/scripts/audit-and-heal-catalog.ts --check-only

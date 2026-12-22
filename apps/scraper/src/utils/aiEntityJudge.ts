@@ -118,8 +118,10 @@ export async function judgeBorderlinePairs(
     };
   }
 
-  const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+  const model = (process.env.GEMINI_MODEL || 'gemini-flash-lite-latest').trim();
   let newlyJudged = 0;
+  let activeModel = model;
+  const fallbackModels = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-flash-latest'].filter((m) => m !== model);
 
   for (let i = 0; i < uncached.length; i += BATCH_SIZE) {
     const slice = uncached.slice(i, i + BATCH_SIZE);
@@ -140,44 +142,57 @@ export async function judgeBorderlinePairs(
       JSON.stringify(payloadPairs),
     ].join('\n');
 
-    try {
-      const res = await axios.post(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0 },
-        },
-        { timeout: 30000 }
-      );
-      const rawText = res.data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
-      const parsed: Array<{ idx: number; verdict: AiEntityVerdict; reason: string }> = JSON.parse(rawText);
-      const now = new Date().toISOString();
-      for (const row of parsed) {
-        const target = slice[row.idx];
-        if (!target) continue;
-        if (
-          row.verdict !== 'SAME_PRODUCT_SAME_VARIANT' &&
-          row.verdict !== 'SAME_PRODUCT_DIFF_VARIANT' &&
-          row.verdict !== 'DIFFERENT_PRODUCT'
-        ) {
+    let parsed: Array<{ idx: number; verdict: AiEntityVerdict; reason: string }> | null = null;
+    for (const candidateModel of [activeModel, ...fallbackModels.filter((m) => m !== activeModel)]) {
+      try {
+        const res = await axios.post(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0 },
+          },
+          { timeout: 45000 }
+        );
+        const rawText = res.data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
+        parsed = JSON.parse(rawText);
+        activeModel = candidateModel;
+        break;
+      } catch (err: any) {
+        const status = err?.response?.status;
+        if ((status === 404 || status === 503 || status === 429) && candidateModel !== fallbackModels[fallbackModels.length - 1]) {
           continue;
         }
-        const entry: AiJudgeVerdictEntry = {
-          verdict: row.verdict,
-          reason: String(row.reason || '').slice(0, 120),
-          judgedAt: now,
-          model,
-        };
-        cache[target.hash] = entry;
-        verdicts.set(target.pair.id, entry);
-        newlyJudged++;
+        console.warn(`[AI Judge] Batch ${i / BATCH_SIZE + 1} (${candidateModel}) failed (${status ?? ''} ${err?.response?.data?.error?.message || err?.message || err}); falling back to deterministic rules.`);
+        break;
       }
-    } catch (err: any) {
-      console.warn(`[AI Judge] Batch ${i / BATCH_SIZE + 1} failed (${err?.message || err}); falling back to deterministic rules.`);
     }
+
+    if (!parsed) continue;
+    const now = new Date().toISOString();
+    for (const row of parsed) {
+      const target = slice[row.idx];
+      if (!target) continue;
+      if (
+        row.verdict !== 'SAME_PRODUCT_SAME_VARIANT' &&
+        row.verdict !== 'SAME_PRODUCT_DIFF_VARIANT' &&
+        row.verdict !== 'DIFFERENT_PRODUCT'
+      ) {
+        continue;
+      }
+      const entry: AiJudgeVerdictEntry = {
+        verdict: row.verdict,
+        reason: String(row.reason || '').slice(0, 120),
+        judgedAt: now,
+        model: activeModel,
+      };
+      cache[target.hash] = entry;
+      verdicts.set(target.pair.id, entry);
+      newlyJudged++;
+    }
+    // Persist cache after each batch so interrupted runs never re-spend free quota
+    saveCache(cache);
   }
 
-  if (newlyJudged > 0) saveCache(cache);
   return {
     skipped: false,
     borderlineCount: pairs.length,
