@@ -42,6 +42,7 @@ function detectPtaVariantStatus(input: VariantKeyInput): PtaStatus {
   if (input.pta_status) return input.pta_status;
   const name = (input.name || '').toLowerCase();
   if (/\bnon[\s-]*pta\b/i.test(name)) return 'non-pta';
+  if (/\bcpid(?:\s*approved)?\b/i.test(name)) return 'cpid';
   if (/\bjv\b/i.test(name)) return 'jv';
   return null;
 }
@@ -75,7 +76,8 @@ const LAPTOP_CATEGORIES = new Set(['laptops', 'gaming-laptops']);
  *
  * Guarantees:
  * - Ignores store SKUs (`TM-IPHONEDUO256`), warranty spam, and colors for mobile/tablet storage tiers.
- * - Keeps PTA vs Non-PTA vs JV strictly isolated (`256gb` vs `256gb-non-pta` vs `256gb-jv`).
+ * - Keeps PTA/unmarked compatible (`1tb` === `1tb` for PTA Approved vs unmarked official),
+ *   while isolating Non-PTA / JV / CPID (`1tb-non-pta`, `1tb-jv`, `1tb-cpid`).
  * - Normalizes appliance finish codes (`EPBA - Black` -> `epba`, `EBS/EBD` -> `ebs-ebd`).
  */
 export function buildCanonicalVariantKey(
@@ -136,6 +138,16 @@ export function buildCanonicalVariantKey(
         return {
           key: keyParts.join('-'),
           displayLabel: `${labelParts.join(' / ')} (JV)`,
+          ramGb,
+          storageGb,
+          ptaStatus,
+        };
+      }
+      if (ptaStatus === 'cpid') {
+        keyParts.push('cpid');
+        return {
+          key: keyParts.join('-'),
+          displayLabel: `${labelParts.join(' / ')} (CPID)`,
           ramGb,
           storageGb,
           ptaStatus,

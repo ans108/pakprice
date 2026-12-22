@@ -393,7 +393,7 @@ export function extractRamFromTitle(title: string): number | null {
 }
 
 const COMPACT_SLASH_RAMS = new Set([2, 3, 4, 6, 8, 12, 16, 24, 32]);
-const COMPACT_SLASH_STORAGES = new Set([16, 32, 64, 128, 256, 512, 1024, 2048]);
+const COMPACT_SLASH_STORAGES = new Set([16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192]);
 
 function extractCompactRamStoragePair(s: string): { ram: number; storage: number } | null {
   const matches = [
@@ -431,21 +431,23 @@ export function extractStorageFromTitle(title: string): number | null {
     if (val > 0 && val <= 16) return val * 1024;
   }
 
-  const romExplicit = s.match(/(\d{1,4})[-\s]*GB\s*(?:ROM|Storage|SSD)/i)
-    || s.match(/(?:ROM|Storage|SSD)\s*:?\s*(\d{1,4})[-\s]*GB/i);
+  const romExplicit = s.match(/(\d{1,4})[-\s]*(GB|TB)\s*(?:ROM|Storage|SSD)/i)
+    || s.match(/(?:ROM|Storage|SSD)\s*:?\s*(\d{1,4})[-\s]*(GB|TB)/i);
   if (romExplicit) {
     const val = parseInt(romExplicit[1], 10);
-    if (val > 0) return val;
+    const mult = romExplicit[2].toUpperCase() === 'TB' ? 1024 : 1;
+    if (val > 0) return val * mult;
   }
 
-  const slashOrCommaPair = s.match(/\b(\d{1,3})[-\s]*GB\s*(?:[\/+]|\s*,\s*)\s*(\d{1,4})[-\s]*GB\b(?!\s*RAM\b)/i);
+  const slashOrCommaPair = s.match(/\b(\d{1,3})[-\s]*GB\s*(?:[\/+]|\s*,\s*)\s*(\d{1,4})[-\s]*(GB|TB)\b(?!\s*RAM\b)/i);
   if (slashOrCommaPair) {
     const ram = parseInt(slashOrCommaPair[1], 10);
-    const val = parseInt(slashOrCommaPair[2], 10);
+    const mult = slashOrCommaPair[3].toUpperCase() === 'TB' ? 1024 : 1;
+    const val = parseInt(slashOrCommaPair[2], 10) * mult;
     if (val > ram) return val;
   }
 
-  const VALID_STORAGE = [16, 32, 64, 128, 256, 512, 1024, 2048];
+  const VALID_STORAGE = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192];
   const allGb = [...s.matchAll(/\b(\d{1,4})[-\s]*GB\b/gi)];
   for (let i = allGb.length - 1; i >= 0; i--) {
     const match = allGb[i];
@@ -1178,7 +1180,7 @@ export function specsCompatible(
 // Canonical Smartphone Key & PTA Status Isolation (Increment 10B.1)
 // ────────────────────────────────────────────────────────────────────────────
 
-export type PhonePtaStatus = 'pta' | 'non_pta' | 'jv' | 'unknown';
+export type PhonePtaStatus = 'pta' | 'non_pta' | 'jv' | 'cpid' | 'unknown';
 
 export interface CanonicalPhoneKey {
   brandKey: string;
@@ -1216,6 +1218,8 @@ export function extractPhoneModelKey(
   let ptaStatus: PhonePtaStatus = 'unknown';
   if (/\b(?:non[\s-]?pta|without\s+pta)\b/i.test(s)) {
     ptaStatus = 'non_pta';
+  } else if (/\bcpid(?:\s*approved)?\b/i.test(s)) {
+    ptaStatus = 'cpid';
   } else if (/\bjv\b/i.test(s)) {
     ptaStatus = 'jv';
   } else if (/\bpta(?:\s*approved)?\b/i.test(s)) {
@@ -1239,7 +1243,7 @@ export function extractPhoneModelKey(
     /\bofficial\s+(?:brand\s+)?warranty\b/gi,
     /\b(?:brand\s+)?warranty\b/gi,
     /\b\d+\s*years?\s*(?:official\s*)?warranty\b/gi,
-    /\b(?:non[\s-]?pta|without\s+pta|pta\s*approved|pta)\b/gi,
+    /\b(?:non[\s-]?pta|without\s+pta|cpid(?:\s*approved)?|pta\s*approved|pta)\b/gi,
     /\b(?:dual[\s-]?sim|single[\s-]?sim|hybrid[\s-]?sim|e-?sim)\b/gi,
     /\bfactory\s*unlocked\b/gi,
     /\b(?:pin\s*pack|box\s*pack|100%\s*original|global\s*version|price\s*in\s*pakistan|free\s*shipping)\b/gi,
@@ -1340,5 +1344,6 @@ export function extractPhoneModelKey(
 export function phonePtaCompatible(a: PhonePtaStatus, b: PhonePtaStatus): boolean {
   if (a === 'non_pta' || b === 'non_pta') return a === b;
   if (a === 'jv' || b === 'jv') return a === b;
+  if (a === 'cpid' || b === 'cpid') return a === b;
   return true;
 }

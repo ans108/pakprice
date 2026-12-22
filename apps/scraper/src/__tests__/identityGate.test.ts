@@ -16,7 +16,11 @@ import {
   extractIdentitySignature,
   canOffersMatch,
   buildCanonicalVariantKey,
+  cleanCanonicalTitle,
+  extractBaseModelKey,
+  extractStorageFromTitle,
 } from '@pakprice/shared';
+import { validatePrice, MAX_VALID_PRICE_PKR } from '../validation/PriceValidator';
 
 let passed = 0;
 let failed = 0;
@@ -257,6 +261,138 @@ console.log('Running Increment 12 Identity Gate & Canonical Variant Key Tests...
     JSON.stringify(sig.applianceModels)
   );
   assert(sig.tierModifiers.includes('inverter'), 'URL slug extracts inverter modifier');
+}
+
+// 13. Increment 14 — PTA/unmarked compatibility, Non-PTA/CPID isolation, TB normalization & PriceValidator bounds
+{
+  // PTA Approved (Shophive) vs unmarked official (PriceOye / Telemart) -> COMPATIBLE & identical "1tb" key
+  const ptaMatch = canOffersMatch(
+    {
+      title: 'Apple iPhone 18 Pro 1TB PTA Approved',
+      url: 'https://www.shophive.com/apple-iphone-18-pro-1tb-pta-approved/',
+      categorySlug: 'mobiles',
+      storageGb: 1024,
+    },
+    {
+      title: 'Apple iPhone 18 Pro 1TB',
+      url: 'https://priceoye.pk/mobiles/apple/apple-iphone-18-pro?storage=1tb',
+      categorySlug: 'mobiles',
+      storageGb: 1024,
+    },
+    { priceA: 759999, priceB: 766345 }
+  );
+  assert(ptaMatch.allowed, 'iPhone 18 Pro 1TB PTA Approved matches unmarked 1TB', JSON.stringify(ptaMatch));
+
+  const keyShophive = buildCanonicalVariantKey(
+    { name: 'Apple iPhone 18 Pro 1TB PTA Approved', storage_gb: 1024, pta_status: 'pta' },
+    'mobiles'
+  );
+  const keyPriceOye = buildCanonicalVariantKey(
+    { name: '1TB', storage_gb: 1024, pta_status: null },
+    'mobiles'
+  );
+  assert(
+    keyShophive.key === '1tb' && keyPriceOye.key === '1tb',
+    `PTA Approved & unmarked 1TB both hash to "1tb" (${keyShophive.key} === ${keyPriceOye.key})`
+  );
+
+  // cleanCanonicalTitle strips "PTA Approved" while preserving "Non-PTA"
+  assert(
+    cleanCanonicalTitle('Apple iPhone 18 Pro PTA Approved', 'mobiles') === 'Apple iPhone 18 Pro',
+    'cleanCanonicalTitle strips PTA Approved'
+  );
+  assert(
+    /non[\s-]*pta/i.test(cleanCanonicalTitle('Apple iPhone 18 Pro 1TB Non-PTA', 'mobiles')),
+    'cleanCanonicalTitle preserves Non-PTA'
+  );
+
+  // Non-PTA vs PTA Approved -> MUST VETO & isolate key
+  const nonPtaVsPta = canOffersMatch(
+    { title: 'Apple iPhone 18 Pro 1TB Non-PTA', categorySlug: 'mobiles', storageGb: 1024 },
+    { title: 'Apple iPhone 18 Pro 1TB PTA Approved', categorySlug: 'mobiles', storageGb: 1024 }
+  );
+  assert(
+    !nonPtaVsPta.allowed && nonPtaVsPta.vetoReason === 'spec_mismatch',
+    'Non-PTA vs PTA Approved vetoed as spec_mismatch',
+    JSON.stringify(nonPtaVsPta)
+  );
+
+  const nonPtaVsUnmarked = canOffersMatch(
+    { title: 'Apple iPhone 18 Pro 1TB Non-PTA', categorySlug: 'mobiles', storageGb: 1024 },
+    { title: 'Apple iPhone 18 Pro 1TB', categorySlug: 'mobiles', storageGb: 1024 }
+  );
+  assert(
+    !nonPtaVsUnmarked.allowed && nonPtaVsUnmarked.vetoReason === 'spec_mismatch',
+    'Non-PTA vs unmarked official vetoed as spec_mismatch',
+    JSON.stringify(nonPtaVsUnmarked)
+  );
+
+  const nonPtaKey = buildCanonicalVariantKey({ name: '1TB Non-PTA', storage_gb: 1024 }, 'mobiles');
+  assert(nonPtaKey.key === '1tb-non-pta', `Non-PTA isolated key is "1tb-non-pta" (got ${nonPtaKey.key})`);
+
+  // CPID vs PTA/unmarked -> MUST VETO & isolate key
+  const cpidVsOfficial = canOffersMatch(
+    { title: 'Samsung Galaxy S25 Ultra 512GB CPID', categorySlug: 'mobiles', storageGb: 512 },
+    { title: 'Samsung Galaxy S25 Ultra 512GB', categorySlug: 'mobiles', storageGb: 512 }
+  );
+  assert(
+    !cpidVsOfficial.allowed && cpidVsOfficial.vetoReason === 'spec_mismatch',
+    'CPID vs official vetoed as spec_mismatch',
+    JSON.stringify(cpidVsOfficial)
+  );
+  const cpidKey = buildCanonicalVariantKey({ name: '1TB CPID', storage_gb: 1024 }, 'mobiles');
+  assert(cpidKey.key === '1tb-cpid', `CPID isolated key is "1tb-cpid" (got ${cpidKey.key})`);
+
+  // 2TB / 4TB / 8TB + 16GB/1TB SSD extraction and base model stripping
+  assert(extractStorageFromTitle('Apple iPhone 18 Pro 2TB PTA Approved') === 2048, '2TB extracts as 2048GB');
+  assert(extractStorageFromTitle('Apple MacBook Pro 16GB / 1TB SSD') === 1024, '16GB / 1TB SSD extracts as 1024GB');
+  assert(extractStorageFromTitle('Apple MacBook Pro 64GB / 8TB SSD') === 8192, '8TB extracts as 8192GB');
+
+  const tb2Match = canOffersMatch(
+    { title: 'Apple iPhone 18 Pro 2TB PTA Approved', categorySlug: 'mobiles', storageGb: 2048 },
+    { title: 'Apple iPhone 18 Pro 2TB', categorySlug: 'mobiles', storageGb: 2048 },
+    { priceA: 1074999, priceB: 1073999 }
+  );
+  assert(tb2Match.allowed, 'iPhone 18 Pro 2TB PTA Approved matches unmarked 2TB', JSON.stringify(tb2Match));
+
+  const tb8Bmk = extractBaseModelKey('Apple MacBook Pro 64GB 8TB SSD', 'Apple', 'laptops');
+  assert(
+    !/8\s*tb|64\s*gb|ssd/i.test(tb8Bmk.parentDisplayName),
+    `8TB SSD stripped from parent display name (got "${tb8Bmk.parentDisplayName}")`
+  );
+
+  // PriceValidator realistic ceiling: Rs. 1,074,999 accepted; Rs. 10,000,000 rejected
+  const flagValid = validatePrice({
+    price: 1074999,
+    originalPrice: null,
+    discountPercent: null,
+    shippingFee: 0,
+    inStock: true,
+    stockCount: null,
+    previousPrice: null,
+    previousOriginalPrice: null,
+  });
+  assert(
+    flagValid.action === 'accepted' && MAX_VALID_PRICE_PKR === 3_000_000,
+    'Rs. 1,074,999 accepted by PriceValidator (ceiling 3,000,000)',
+    JSON.stringify(flagValid)
+  );
+
+  const typoRejected = validatePrice({
+    price: 10_000_000,
+    originalPrice: null,
+    discountPercent: null,
+    shippingFee: 0,
+    inStock: true,
+    stockCount: null,
+    previousPrice: null,
+    previousOriginalPrice: null,
+  });
+  assert(
+    typoRejected.action === 'rejected' && typoRejected.rejectReason === 'invalid_price',
+    'Rs. 10,000,000 typo price rejected by PriceValidator',
+    JSON.stringify(typoRejected)
+  );
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

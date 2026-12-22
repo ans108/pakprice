@@ -26,6 +26,7 @@ import {
   normalizeProductName,
   canOffersMatch,
   buildCanonicalVariantKey,
+  PtaStatus,
 } from '@pakprice/shared';
 import { createBulkSupabaseClient, finalizeBulkRun } from '../utils/bulkRefreshHelpers';
 
@@ -161,7 +162,7 @@ function buildVariantIdentityKey(
   ramGb: number | null,
   storageGb: number | null,
   label: string | null,
-  ptaStatus: 'pta' | 'non-pta' | 'jv' | null,
+  ptaStatus: PtaStatus,
   categorySlug?: string | null
 ): string {
   return buildCanonicalVariantKey(
@@ -299,7 +300,7 @@ async function moveOrMergeVariant(
   desiredStorage: number | null,
   desiredColor: string | null,
   desiredModelNumber: string | null,
-  desiredPta: 'pta' | 'non-pta' | 'jv' | null
+  desiredPta: PtaStatus
 ): Promise<'moved' | 'merged'> {
   const ram = dupVariant.ram_gb ?? desiredRam;
   const storage = dupVariant.storage_gb ?? desiredStorage;

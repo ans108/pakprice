@@ -174,6 +174,7 @@ function extractTonnageFromCombined(text: string): number | null {
 
 function extractPtaStatus(text: string): PtaStatus {
   if (/\bnon[\s-]*pta\b/i.test(text)) return 'non-pta';
+  if (/\bcpid(?:\s*approved)?\b/i.test(text)) return 'cpid';
   if (/\bjv\s*(?:sim|phone|only|locked)?\b/i.test(text) && /\b(?:iphone|apple)\b/i.test(text)) return 'jv';
   if (/\bpta\s*approved\b|\bpta\b/i.test(text)) return 'pta';
   return null;
@@ -496,9 +497,14 @@ export function canOffersMatch(
     vetoes.push('spec_mismatch');
     details.push('packSize mismatch');
   }
-  if (a.ptaStatus !== null && b.ptaStatus !== null && a.ptaStatus !== b.ptaStatus) {
+  // Increment 14: Official Pakistani phones on PriceOye/Telemart often omit "PTA Approved"
+  // while Shophive states it explicitly -> treat null and 'pta' as compatible ('pta').
+  // ONLY explicit 'non-pta', 'jv', or 'cpid' must be isolated and vetoed against 'pta'/unmarked!
+  const effectivePtaA = a.ptaStatus ?? 'pta';
+  const effectivePtaB = b.ptaStatus ?? 'pta';
+  if (effectivePtaA !== effectivePtaB) {
     vetoes.push('spec_mismatch');
-    details.push(`pta=${a.ptaStatus} vs ${b.ptaStatus}`);
+    details.push(`pta=${a.ptaStatus ?? 'pta(unmarked)'} vs ${b.ptaStatus ?? 'pta(unmarked)'}`);
   }
 
   // ── Veto 3: Conflicting Tier Modifiers ────────────────────────────────

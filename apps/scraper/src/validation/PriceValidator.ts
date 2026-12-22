@@ -12,6 +12,9 @@
 
 import { scraperConfig } from '../config/scraperConfig';
 
+/** Hard upper bound (Rs. 3,000,000) blocking garbage/typo prices while allowing flagship phones, MacBooks, and 85"-100" TVs. */
+export const MAX_VALID_PRICE_PKR = 3_000_000;
+
 // ────────────────────────────────────────────────────────────────────────────
 // Types
 // ────────────────────────────────────────────────────────────────────────────
@@ -67,8 +70,8 @@ export function validatePrice(input: PriceValidationInput): PriceValidationResul
   const warnings: string[] = [];
   let hasCorrected = false;
 
-  // ── Rule 1: Price must be finite and positive ────────────────────────
-  if (!Number.isFinite(input.price) || input.price <= 0) {
+  // ── Rule 1: Price must be finite, positive, and within realistic PKR bounds ──
+  if (!Number.isFinite(input.price) || input.price <= 0 || input.price > MAX_VALID_PRICE_PKR) {
     return {
       action: 'rejected',
       price: input.price,
@@ -76,7 +79,11 @@ export function validatePrice(input: PriceValidationInput): PriceValidationResul
       discountPercent: input.discountPercent,
       shippingFee: input.shippingFee,
       stockCount: input.stockCount,
-      warnings: [`Invalid price: ${input.price}`],
+      warnings: [
+        input.price > MAX_VALID_PRICE_PKR
+          ? `Price ${input.price} exceeds max valid ceiling ${MAX_VALID_PRICE_PKR}`
+          : `Invalid price: ${input.price}`,
+      ],
       rejectReason: 'invalid_price',
     };
   }

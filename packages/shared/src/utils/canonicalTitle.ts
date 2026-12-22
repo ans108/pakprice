@@ -8,7 +8,7 @@
 
 import { extractRamFromTitle, extractStorageFromTitle } from './normalize';
 
-export type PtaStatus = 'pta' | 'non-pta' | 'jv' | null;
+export type PtaStatus = 'pta' | 'non-pta' | 'jv' | 'cpid' | null;
 
 export interface BaseModelKeyResult {
   /** Normalized canonical grouping key (empty string when product should NOT be parent-merged). */
@@ -46,6 +46,7 @@ const SPAM_PHRASES: ReadonlyArray<RegExp> = [
   /\bbest\s+price\b/gi,
   /\blimited\s+stock\b/gi,
   /\bdual\s+sim\b/gi,
+  /(?<!non[\s-])\b(?:with\s+)?pta\s+approved\b/gi,
   /\bglobal\s+version\b/gi,
   /\b(?:genuine|authentic)\s+(?:product|item)\b/gi,
   /\b(?<!guess\s)original\s+(?:product|warranty|box)\b/gi,
@@ -104,10 +105,11 @@ export function cleanCanonicalTitle(rawTitle: string, _categorySlug?: string | n
   if (!rawTitle) return '';
   let s = rawTitle.replace(/\s+/g, ' ').trim();
 
-  // Strip parenthesized spam-only blocks like "(Official Warranty)" or "(100% Original)"
+  // Strip parenthesized spam-only blocks like "(Official Warranty)" or "(PTA Approved)"
   s = s.replace(/\(([^)]*)\)/g, (full, inner: string) => {
     const cleanedInner = inner
       .replace(/\b(?:official\s+(?:brand\s+)?warranty|price\s+in\s+pakistan|100%\s*original|free\s+(?:shipping|delivery)|cash\s+on\s+delivery|dual\s+sim|box\s+pack|seal\s+pack|pin\s+pack|best\s+price|limited\s+stock)\b/gi, '')
+      .replace(/(?<!non[\s-])\bpta\s+approved\b/gi, '')
       .replace(/[\s,|/-]+/g, '')
       .trim();
     return cleanedInner.length === 0 ? ' ' : full;
@@ -191,6 +193,7 @@ const TECH_DEVICE_CATEGORIES = new Set([
 
 function extractPtaStatus(raw: string): PtaStatus {
   if (/\bnon[\s-]*pta\b/i.test(raw)) return 'non-pta';
+  if (/\bcpid(?:\s*approved)?\b/i.test(raw)) return 'cpid';
   if (/\bjv\s*(?:sim|phone|only|locked)?\b/i.test(raw) && /\biphone|apple\b/i.test(raw)) return 'jv';
   if (/\bpta\s*approved\b|\bpta\b/i.test(raw)) return 'pta';
   return null;
@@ -219,15 +222,16 @@ function formatSpecVariantLabel(
 ): string | null {
   const parts: string[] = [];
   if (ramGb !== null && storageGb !== null) {
-    const sto = storageGb >= 1024 ? `${storageGb / 1024}TB` : `${storageGb}GB`;
+    const sto = storageGb >= 1024 && storageGb % 1024 === 0 ? `${storageGb / 1024}TB` : `${storageGb}GB`;
     parts.push(`${ramGb}GB / ${sto}`);
   } else if (storageGb !== null) {
-    parts.push(storageGb >= 1024 ? `${storageGb / 1024}TB` : `${storageGb}GB`);
+    parts.push(storageGb >= 1024 && storageGb % 1024 === 0 ? `${storageGb / 1024}TB` : `${storageGb}GB`);
   } else if (ramGb !== null) {
     parts.push(`${ramGb}GB RAM`);
   }
   if (ptaStatus === 'non-pta') parts.push('Non-PTA');
   else if (ptaStatus === 'jv') parts.push('JV');
+  else if (ptaStatus === 'cpid') parts.push('CPID');
   if (color) parts.push(color);
   return parts.length > 0 ? parts.join(' · ') : null;
 }
@@ -393,22 +397,23 @@ export function extractBaseModelKey(
   stem = stem.replace(/\bip\d{2}\b.*$/i, ' ');
   stem = stem.replace(/\bsmart\s*phone\b|\bmobile\s*phone\b/gi, ' ');
 
-  // Strip PTA / SIM / warranty suffixes
+  // Strip PTA / CPID / JV / SIM / warranty suffixes
   stem = stem
     .replace(/\bnon[\s-]*pta\b/gi, ' ')
+    .replace(/\bcpid(?:\s*approved)?\b/gi, ' ')
     .replace(/\bpta\s*approved\b/gi, ' ')
     .replace(/\bpta\b/gi, ' ');
 
-  // Strip RAM/storage combinations and standalone storage/RAM tokens
+  // Strip RAM/storage combinations and standalone storage/RAM tokens (including 1TB/2TB/4TB/8TB + SSD)
   stem = stem
     .replace(/\(\s*\d{1,4}\s*(?:gb|tb)(?:\s*[-–,/+\s]\s*\d{1,3}\s*gb(?:\s*ram)?)?\s*\)/gi, ' ')
     .replace(/\(\s*\d{1,3}\s*(?:gb)?\s*[-–,/+\s]\s*\d{1,4}\s*(?:gb|tb)\s*\)/gi, ' ')
     .replace(/\b\d{1,4}\s*(?:gb|tb)\s*[-–]\s*\d{1,3}\s*gb\s*ram\b/gi, ' ')
-    .replace(/\b\d{1,3}\s*gb\s*[\/+, ]\s*\d{1,4}\s*(?:gb|tb)\b/gi, ' ')
-    .replace(/\b\d{1,2}\s*(?:gb)?\s*[\/+]\s*\d{2,4}\s*(?:gb|tb)\b/gi, ' ')
+    .replace(/\b\d{1,3}\s*gb\s*[\/+, ]\s*\d{1,4}\s*(?:gb|tb)(?:\s*ssd)?\b/gi, ' ')
+    .replace(/\b\d{1,2}\s*(?:gb)?\s*[\/+]\s*\d{2,4}\s*(?:gb|tb)(?:\s*ssd)?\b/gi, ' ')
     .replace(/\b\d{1,2}\s*gb\s*ram\b/gi, ' ')
-    .replace(/\b(?:16|32|64|128|256|512)\s*gb\b/gi, ' ')
-    .replace(/\b[124]\s*tb\b/gi, ' ');
+    .replace(/\b(?:16|32|64|128|256|512)\s*gb(?:\s*ssd)?\b/gi, ' ')
+    .replace(/\b(?:1|2|4|8)\s*tb(?:\s*ssd)?\b/gi, ' ');
 
   // Strip trailing color name cleanly
   const { color: extractedColor, stripped: colorStripped } = extractColorFromTitle(stem);

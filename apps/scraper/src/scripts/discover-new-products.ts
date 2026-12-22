@@ -60,7 +60,7 @@ type CoreStoreSlug = (typeof CORE_STORES)[number];
 
 const DEFAULT_MAX_PER_STORE = 150;
 const NEW_PRODUCT_STORAGE_ABORT_MB = 445;
-const PER_STORE_MAX_DURATION_MS = 3 * 60 * 1000;
+const PER_STORE_MAX_DURATION_MS = 5 * 60 * 1000;
 
 const PRICEOYE_HIGH_VELOCITY_CATEGORIES: ReadonlyArray<{ url: string; categoryHint: string }> = [
   { url: 'https://priceoye.pk/mobiles', categoryHint: 'mobiles' },
@@ -68,21 +68,29 @@ const PRICEOYE_HIGH_VELOCITY_CATEGORIES: ReadonlyArray<{ url: string; categoryHi
   { url: 'https://priceoye.pk/wireless-earbuds', categoryHint: 'headphones-audio' },
   { url: 'https://priceoye.pk/smart-watches', categoryHint: 'smart-watches' },
   { url: 'https://priceoye.pk/laptops', categoryHint: 'laptops' },
+  { url: 'https://priceoye.pk/led-tv', categoryHint: 'tvs' },
+  { url: 'https://priceoye.pk/air-conditioners', categoryHint: 'air-conditioners' },
+  { url: 'https://priceoye.pk/refrigerators', categoryHint: 'refrigerators' },
 ];
 
-const SHOPHIVE_DISCOVERY_CATEGORIES: ReadonlyArray<{ url: string; categoryHint: string }> = [
-  { url: 'https://www.shophive.com/mobile-phones', categoryHint: 'mobiles' },
-  { url: 'https://www.shophive.com/tablets', categoryHint: 'tablets' },
-  { url: 'https://www.shophive.com/laptops-computers', categoryHint: 'laptops' },
-  { url: 'https://www.shophive.com/smart-watches', categoryHint: 'smart-watches' },
-  { url: 'https://www.shophive.com/audio', categoryHint: 'headphones-audio' },
-  { url: 'https://www.shophive.com/tv-video', categoryHint: 'tvs' },
-  { url: 'https://www.shophive.com/appliances', categoryHint: 'home-appliances' },
-  { url: 'https://www.shophive.com/gaming', categoryHint: 'gaming' },
-  { url: 'https://www.shophive.com/cameras', categoryHint: 'cameras' },
-  { url: 'https://www.shophive.com/printers-scanners', categoryHint: 'printers' },
-  { url: 'https://www.shophive.com/networking', categoryHint: 'networking' },
-  { url: 'https://www.shophive.com/accessories', categoryHint: 'computer-accessories' },
+const SHOPHIVE_DISCOVERY_CATEGORIES: ReadonlyArray<{ url: string; categoryHint: string; maxPages: number }> = [
+  // Dedicated high-value Apple flagship listings first (Shophive ignores product_list_order=newest and caps at 16/page!)
+  { url: 'https://www.shophive.com/apple/iphone', categoryHint: 'mobiles', maxPages: 8 },
+  { url: 'https://www.shophive.com/apple/iphone/18-pro', categoryHint: 'mobiles', maxPages: 2 },
+  { url: 'https://www.shophive.com/apple/iphone/18-pro-max', categoryHint: 'mobiles', maxPages: 2 },
+  { url: 'https://www.shophive.com/apple/iphone/17-pro', categoryHint: 'mobiles', maxPages: 2 },
+  { url: 'https://www.shophive.com/apple/iphone/17-pro-max', categoryHint: 'mobiles', maxPages: 2 },
+  { url: 'https://www.shophive.com/apple/mac', categoryHint: 'laptops', maxPages: 6 },
+  { url: 'https://www.shophive.com/apple/ipad', categoryHint: 'tablets', maxPages: 4 },
+  // Core paginated categories (real ?p=1..N pagination; no bogus product_list_order=newest!)
+  { url: 'https://www.shophive.com/mobile-phones', categoryHint: 'mobiles', maxPages: 15 },
+  { url: 'https://www.shophive.com/tablets', categoryHint: 'tablets', maxPages: 6 },
+  { url: 'https://www.shophive.com/laptops-computers', categoryHint: 'laptops', maxPages: 10 },
+  { url: 'https://www.shophive.com/smart-watches', categoryHint: 'smart-watches', maxPages: 6 },
+  { url: 'https://www.shophive.com/audio', categoryHint: 'headphones-audio', maxPages: 8 },
+  { url: 'https://www.shophive.com/appliances', categoryHint: 'home-appliances', maxPages: 10 },
+  { url: 'https://www.shophive.com/cameras', categoryHint: 'cameras', maxPages: 4 },
+  { url: 'https://www.shophive.com/printers-scanners', categoryHint: 'printers', maxPages: 4 },
 ];
 
 interface StoreDiscoveryStats {
@@ -118,11 +126,15 @@ function createEmptyStats(existingRowsLoaded: number): StoreDiscoveryStats {
 function parseDiscoverArgs(argv: string[]): {
   stores: CoreStoreSlug[];
   maxPerStore: number;
+  shophiveMaxPages: number | null;
+  shopifyMaxPages: number;
   dryRun: boolean;
   skipRefresh: boolean;
 } {
   let requested: string[] | null = null;
   let maxPerStore = DEFAULT_MAX_PER_STORE;
+  let shophiveMaxPages: number | null = null;
+  let shopifyMaxPages = 10;
   const dryRun = argv.includes('--dry-run');
   const skipRefresh = argv.includes('--skip-refresh');
 
@@ -137,13 +149,19 @@ function parseDiscoverArgs(argv: string[]): {
     } else if (arg.startsWith('--max-per-store=')) {
       const n = parseInt(arg.slice('--max-per-store='.length), 10);
       if (Number.isFinite(n) && n > 0) maxPerStore = n;
+    } else if (arg.startsWith('--shophive-max-pages=')) {
+      const n = parseInt(arg.slice('--shophive-max-pages='.length), 10);
+      if (Number.isFinite(n) && n > 0) shophiveMaxPages = n;
+    } else if (arg.startsWith('--shopify-max-pages=')) {
+      const n = parseInt(arg.slice('--shopify-max-pages='.length), 10);
+      if (Number.isFinite(n) && n > 0) shopifyMaxPages = n;
     }
   }
 
   const stores = (requested || [...CORE_STORES]).filter((s): s is CoreStoreSlug =>
     (CORE_STORES as readonly string[]).includes(s)
   );
-  return { stores, maxPerStore, dryRun, skipRefresh };
+  return { stores, maxPerStore, shophiveMaxPages, shopifyMaxPages, dryRun, skipRefresh };
 }
 
 function cleanPlainDescription(raw: string | null | undefined): string | null {
@@ -284,24 +302,31 @@ async function discoverPriceOye(params: {
     candidates.push({ url: clean, categoryHint: categoryHint || priceOyeCategoryHintFromUrl(clean) });
   };
 
-  // 1. High-velocity category page 1 FIRST (surfaces fresh launches like Xiaomi Redmi Note 17 5G immediately)
+  // 1. High-velocity categories (pages 1..2) FIRST (surfaces fresh launches like Xiaomi Redmi Note 17 5G immediately)
   for (const cat of PRICEOYE_HIGH_VELOCITY_CATEGORIES) {
-    try {
-      const res = await fetchWithBackoff<string>(cat.url, {
-        headers: { 'User-Agent': BULK_BROWSER_USER_AGENT, Accept: 'text/html,application/xhtml+xml' },
-        timeout: 18000,
-        maxRetries: 3,
-      });
-      const $ = cheerio.load(String(res.data || ''));
-      $('.productBox a[href], .product-list a[href], .product-card a[href]').each((_, el) => {
-        const href = ($(el).attr('href') || '').trim();
-        if (!href) return;
-        const full = href.startsWith('http') ? href : `https://priceoye.pk${href.startsWith('/') ? '' : '/'}${href}`;
-        enqueue(full, cat.categoryHint);
-      });
-      await delay(200);
-    } catch (err: any) {
-      console.warn(`[Discover PriceOye] Category ${cat.url} warning: ${err?.message || err}`);
+    for (let page = 1; page <= 2; page++) {
+      const pageUrl = page === 1 ? cat.url : `${cat.url}?page=${page}`;
+      try {
+        const res = await fetchWithBackoff<string>(pageUrl, {
+          headers: { 'User-Agent': BULK_BROWSER_USER_AGENT, Accept: 'text/html,application/xhtml+xml' },
+          timeout: 18000,
+          maxRetries: 3,
+        });
+        const $ = cheerio.load(String(res.data || ''));
+        let found = 0;
+        $('.productBox a[href], .product-list a[href], .product-card a[href]').each((_, el) => {
+          const href = ($(el).attr('href') || '').trim();
+          if (!href) return;
+          found++;
+          const full = href.startsWith('http') ? href : `https://priceoye.pk${href.startsWith('/') ? '' : '/'}${href}`;
+          enqueue(full, cat.categoryHint);
+        });
+        if (found === 0) break;
+        await delay(180);
+      } catch (err: any) {
+        console.warn(`[Discover PriceOye] Category ${pageUrl} warning: ${err?.message || err}`);
+        break;
+      }
     }
   }
 
@@ -403,10 +428,11 @@ async function discoverShopifyStore(params: {
   index: PreloadedStoreIndex;
   ingestion: PriceIngestionService;
   maxPerStore: number;
+  maxPages: number;
   dryRun: boolean;
   createdProductIds: Set<string>;
 }): Promise<StoreDiscoveryStats> {
-  const { storeSlug, storeId, startOrigin, index, ingestion, maxPerStore, dryRun, createdProductIds } = params;
+  const { storeSlug, storeId, startOrigin, index, ingestion, maxPerStore, maxPages, dryRun, createdProductIds } = params;
   const stats = createEmptyStats(index.totalRowsLoaded);
   const shopifyParser = new TelemartScraper();
   const alFatahValidator = new AlFatahScraper();
@@ -414,7 +440,7 @@ async function discoverShopifyStore(params: {
   const candidates: any[] = [];
   let activeOrigin = startOrigin;
 
-  for (let page = 1; page <= 4; page++) {
+  for (let page = 1; page <= maxPages; page++) {
     const apiUrl = `${activeOrigin}/products.json?limit=250&page=${page}`;
     try {
       const res = await fetchWithBackoff<{ products?: any[] }>(apiUrl, {
@@ -510,20 +536,24 @@ async function discoverShophive(params: {
   index: PreloadedStoreIndex;
   ingestion: PriceIngestionService;
   maxPerStore: number;
+  shophiveMaxPages: number | null;
   dryRun: boolean;
   createdProductIds: Set<string>;
 }): Promise<StoreDiscoveryStats> {
-  const { storeId, index, ingestion, maxPerStore, dryRun, createdProductIds } = params;
+  const { storeId, index, ingestion, maxPerStore, shophiveMaxPages, dryRun, createdProductIds } = params;
   const stats = createEmptyStats(index.totalRowsLoaded);
   const scraper = new ShophiveScraper();
   const seenQueue = new Set<string>();
   const candidates: Array<{ url: string; categoryHint: string }> = [];
 
-  const categoryDefs = [
+  // Increment 14 fix: Shophive ignores ?product_list_order=newest AND hard-caps page size at 16/page.
+  // Paginate cleanly via ?p=1..N and include dedicated flagship brand/model subcategories (e.g. /apple/iphone/18-pro).
+  const categoryDefs: Array<{ url: string; categoryHint: string; maxPages: number }> = [
     ...SHOPHIVE_DISCOVERY_CATEGORIES,
     ...(STORE_CATEGORY_MAP.shophive || []).map((c) => ({
       url: c.url.split('#')[0].split('?')[0].replace(/\/+$/, ''),
       categoryHint: c.categorySlug,
+      maxPages: 8,
     })),
   ];
   const seenCats = new Set<string>();
@@ -533,43 +563,59 @@ async function discoverShophive(params: {
     if (seenCats.has(cleanCat)) continue;
     seenCats.add(cleanCat);
 
-    try {
-      const newestUrl = `${cleanCat}?product_list_order=newest`;
-      const res = await fetchWithBackoff<string>(newestUrl, {
-        headers: { 'User-Agent': BULK_BROWSER_USER_AGENT, Accept: 'text/html,application/xhtml+xml' },
-        timeout: 20000,
-        maxRetries: 3,
-      });
-      const $ = cheerio.load(String(res.data || ''));
-      $('li.product-item, .product-item').each((_, el) => {
-        const cardText = $(el).text();
-        // Skip explicitly unpriced / Coming Soon cards up front
-        if (/\bcoming\s*soon\b/i.test(cardText) && !parsePrice($(el).find('.price').first().text())) {
-          return;
-        }
-        const rawHref =
-          $(el).find('a.product-item-link').first().attr('href') ||
-          $(el).find('a.product-item-photo').first().attr('href') ||
-          '';
-        if (!rawHref) return;
-        const cleanUrl = rawHref.split('#')[0].split('?')[0].trim();
-        if (
-          !cleanUrl.startsWith('https://www.shophive.com/') ||
-          /\/(checkout|customer|wishlist|contact|catalogsearch)\b/i.test(cleanUrl)
-        ) {
-          return;
-        }
-        const key = normalizeCanonicalUrlKey(cleanUrl);
-        if (seenQueue.has(key)) return;
-        if (isUrlAlreadyInStoreIndex('shophive', cleanUrl, index)) return;
-        seenQueue.add(key);
-        candidates.push({ url: cleanUrl, categoryHint: cat.categoryHint });
-      });
-      await delay(200);
-    } catch (err: any) {
-      console.warn(`[Discover Shophive] Category ${cleanCat} warning: ${err?.message || err}`);
+    const pagesToCrawl = shophiveMaxPages ? Math.min(cat.maxPages, shophiveMaxPages) : cat.maxPages;
+    let prevSig = '';
+    for (let page = 1; page <= pagesToCrawl; page++) {
+      const pageUrl = page === 1 ? cleanCat : `${cleanCat}?p=${page}`;
+      try {
+        const res = await fetchWithBackoff<string>(pageUrl, {
+          headers: { 'User-Agent': BULK_BROWSER_USER_AGENT, Accept: 'text/html,application/xhtml+xml' },
+          timeout: 20000,
+          maxRetries: 2,
+        });
+        const $ = cheerio.load(String(res.data || ''));
+        const pageHrefs: string[] = [];
+        $('li.product-item, .product-item').each((_, el) => {
+          const cardText = $(el).text();
+          // Skip explicitly unpriced / Coming Soon cards up front
+          if (/\bcoming\s*soon\b/i.test(cardText) && !parsePrice($(el).find('.price').first().text())) {
+            return;
+          }
+          const rawHref =
+            $(el).find('a.product-item-link').first().attr('href') ||
+            $(el).find('a.product-item-photo').first().attr('href') ||
+            '';
+          if (!rawHref) return;
+          const cleanUrl = rawHref.split('#')[0].split('?')[0].trim();
+          if (
+            !cleanUrl.startsWith('https://www.shophive.com/') ||
+            /\/(checkout|customer|wishlist|contact|catalogsearch)\b/i.test(cleanUrl)
+          ) {
+            return;
+          }
+          pageHrefs.push(cleanUrl);
+          const key = normalizeCanonicalUrlKey(cleanUrl);
+          if (seenQueue.has(key)) return;
+          if (isUrlAlreadyInStoreIndex('shophive', cleanUrl, index)) return;
+          seenQueue.add(key);
+          candidates.push({ url: cleanUrl, categoryHint: cat.categoryHint });
+        });
+
+        if (pageHrefs.length === 0) break;
+        const sig = pageHrefs.slice(0, 5).join('|');
+        if (sig === prevSig) break;
+        prevSig = sig;
+        // Stop early when last page had fewer than 16 items (Shophive fixed page size)
+        const totalCardsOnPage = $('li.product-item, .product-item').length;
+        if (totalCardsOnPage < 16) break;
+        await delay(160);
+      } catch (err: any) {
+        console.warn(`[Discover Shophive] Page ${pageUrl} warning: ${err?.message || err}`);
+        break;
+      }
     }
   }
+  console.log(`[Discover Shophive] Swept ${seenCats.size} paginated categories/subcategories; ${candidates.length} unseen candidates queued.`);
 
   stats.candidatesDiscovered = candidates.length;
   const maxProbes = Math.min(candidates.length, Math.max(maxPerStore * 3, 60));
@@ -646,7 +692,7 @@ async function discoverNaheed(params: {
   const candidates: any[] = [];
 
   const filterBy = 'product_status:=1 && price:>0 && stock_status:=true';
-  for (let page = 1; page <= 4; page++) {
+  for (let page = 1; page <= 6; page++) {
     const qs = new URLSearchParams({
       q: '*',
       query_by: 'name',
@@ -759,7 +805,7 @@ async function ensureAllCreatedCategorized(supabase: any, productIds: Set<string
 }
 
 async function main() {
-  const { stores, maxPerStore, dryRun, skipRefresh } = parseDiscoverArgs(process.argv.slice(2));
+  const { stores, maxPerStore, shophiveMaxPages, shopifyMaxPages, dryRun, skipRefresh } = parseDiscoverArgs(process.argv.slice(2));
   if (stores.length === 0) {
     console.log(`[Discover New Products] No valid stores requested from [${CORE_STORES.join(', ')}].`);
     return;
@@ -826,6 +872,7 @@ async function main() {
         index,
         ingestion,
         maxPerStore,
+        maxPages: shopifyMaxPages,
         dryRun,
         createdProductIds,
       });
@@ -837,11 +884,12 @@ async function main() {
         index,
         ingestion,
         maxPerStore,
+        maxPages: shopifyMaxPages,
         dryRun,
         createdProductIds,
       });
     } else if (storeSlug === 'shophive') {
-      stats = await discoverShophive({ storeId, index, ingestion, maxPerStore, dryRun, createdProductIds });
+      stats = await discoverShophive({ storeId, index, ingestion, maxPerStore, shophiveMaxPages, dryRun, createdProductIds });
     } else {
       stats = await discoverNaheed({ storeId, index, ingestion, maxPerStore, dryRun, createdProductIds });
     }
