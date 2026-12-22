@@ -33,6 +33,20 @@ const CATEGORY_TABS: CategoryTab[] = [
   { id: 'appliances', label: 'Appliances', slugs: ['home-appliances', 'appliances'], fallbackQuery: 'Microwave' },
 ];
 
+function hasValidLiveImage(p: ProductWithRelations): boolean {
+  const u = (p.image_url || '').trim();
+  if (!u || !/^https?:\/\//i.test(u)) return false;
+  if (/\/wp-content\/uploads\//i.test(u)) return false;
+  if (/telemart\.pk\/media\//i.test(u)) return false;
+  if (/^data:/i.test(u) || /\.svg(?:[?#]|$)/i.test(u)) return false;
+  if (/\b(?:placeholder|no[-_]?image|default[-_]?image)\b/i.test(u)) return false;
+  return true;
+}
+
+function filterLiveImageCards(list: ProductWithRelations[], maxCount = 8): ProductWithRelations[] {
+  return list.filter(hasValidLiveImage).slice(0, maxCount);
+}
+
 interface PersonalizedDealsSectionProps {
   initialDeals: ProductWithRelations[];
   categories: Category[];
@@ -101,12 +115,13 @@ export default function PersonalizedDealsSection({
             q: latestQuery,
             minStores: 2,
             sort: 'store_count_desc',
-            limit: 8,
+            limit: 16,
           });
           if (cancelled) return;
 
-          if (multiRes.data.length >= 4) {
-            setProducts(multiRes.data);
+          const multiClean = filterLiveImageCards(multiRes.data, 8);
+          if (multiClean.length >= 4) {
+            setProducts(multiClean);
             setPersonalization({
               kind: 'query',
               pillText: `Based on your search: "${latestQuery}"`,
@@ -118,12 +133,13 @@ export default function PersonalizedDealsSection({
 
           const broadRes = await productService.getProducts({
             q: latestQuery,
-            limit: 8,
+            limit: 16,
           });
           if (cancelled) return;
 
-          if (broadRes.data.length > 0) {
-            setProducts(broadRes.data);
+          const broadClean = filterLiveImageCards(broadRes.data, 8);
+          if (broadClean.length > 0) {
+            setProducts(broadClean);
             setPersonalization({
               kind: 'query',
               pillText: `Based on your search: "${latestQuery}"`,
@@ -145,14 +161,15 @@ export default function PersonalizedDealsSection({
             latestProduct.brandName ||
             latestProduct.name.split(/\s+/).slice(0, 3).join(' ');
           const params = latestProduct.categorySlug
-            ? { category: latestProduct.categorySlug, minStores: 2, sort: 'store_count_desc' as const, limit: 8 }
-            : { q: searchTerm, minStores: 2, sort: 'store_count_desc' as const, limit: 8 };
+            ? { category: latestProduct.categorySlug, minStores: 2, sort: 'store_count_desc' as const, limit: 16 }
+            : { q: searchTerm, minStores: 2, sort: 'store_count_desc' as const, limit: 16 };
 
           const multiRes = await productService.getProducts(params);
           if (cancelled) return;
 
-          if (multiRes.data.length >= 4) {
-            setProducts(multiRes.data);
+          const multiClean = filterLiveImageCards(multiRes.data, 8);
+          if (multiClean.length >= 4) {
+            setProducts(multiClean);
             setPersonalization({
               kind: 'product',
               pillText: `Based on your visit: "${latestProduct.name}"`,
@@ -166,13 +183,14 @@ export default function PersonalizedDealsSection({
 
           const broadRes = await productService.getProducts(
             latestProduct.categorySlug
-              ? { category: latestProduct.categorySlug, limit: 8 }
-              : { q: searchTerm, limit: 8 }
+              ? { category: latestProduct.categorySlug, limit: 16 }
+              : { q: searchTerm, limit: 16 }
           );
           if (cancelled) return;
 
-          if (broadRes.data.length > 0) {
-            setProducts(broadRes.data);
+          const broadClean = filterLiveImageCards(broadRes.data, 8);
+          if (broadClean.length > 0) {
+            setProducts(broadClean);
             setPersonalization({
               kind: 'product',
               pillText: `Based on your visit: "${latestProduct.name}"`,
@@ -201,10 +219,10 @@ export default function PersonalizedDealsSection({
         const res = await productService.getProducts({
           minStores: 2,
           sort: 'store_count_desc',
-          limit: 8,
+          limit: 16,
         });
         if (!cancelled) {
-          setProducts(res.data);
+          setProducts(filterLiveImageCards(res.data, 8));
         }
       } catch {
         if (!cancelled) setProducts([]);
@@ -222,30 +240,31 @@ export default function PersonalizedDealsSection({
             category: matchedCategory.slug,
             minStores: 2,
             sort: 'store_count_desc',
-            limit: 8,
+            limit: 16,
           });
-          if (!cancelled && res.data.length >= 4) {
-            setProducts(res.data);
+          const resClean = filterLiveImageCards(res.data, 8);
+          if (!cancelled && resClean.length >= 4) {
+            setProducts(resClean);
             setLoading(false);
             return;
           }
           const broader = await productService.getProducts({
             category: matchedCategory.slug,
             sort: 'store_count_desc',
-            limit: 8,
+            limit: 16,
           });
           if (!cancelled) {
-            setProducts(broader.data);
+            setProducts(filterLiveImageCards(broader.data, 8));
             setLoading(false);
             return;
           }
         } else if (activeTab.fallbackQuery) {
           const res = await productService.search(
-            { q: activeTab.fallbackQuery, sort: 'store_count_desc', limit: 8 },
+            { q: activeTab.fallbackQuery, sort: 'store_count_desc', limit: 16 },
             controller.signal
           );
           if (!cancelled) {
-            setProducts(res.data);
+            setProducts(filterLiveImageCards(res.data, 8));
           }
         }
       } catch {

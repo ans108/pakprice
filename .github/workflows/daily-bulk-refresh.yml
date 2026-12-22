@@ -174,3 +174,10 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: npx tsx apps/scraper/src/scripts/audit-and-heal-catalog.ts --check-only
+
+      - name: Self-heal any missing or legacy product images (Increment 13/15)
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: npx tsx apps/scraper/src/scripts/backfill-missing-images.ts --apply

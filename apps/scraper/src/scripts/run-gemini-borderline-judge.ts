@@ -23,6 +23,8 @@
 
 import dotenv from 'dotenv';
 import path from 'path';
+import axios from 'axios';
+import * as cheerio from 'cheerio';
 import {
   cleanCanonicalTitle,
   extractBaseModelKey,
@@ -35,6 +37,9 @@ import {
   canOffersMatch,
   normalizeProductName,
   generateProductSlug,
+  extractShopifyPrimaryImageUrl,
+  sanitizeShopifyImageUrl,
+  isDeadOrLegacyImageUrl,
 } from '@pakprice/shared';
 import { createBulkSupabaseClient, finalizeBulkRun } from '../utils/bulkRefreshHelpers';
 import { judgeBorderlinePairs, BorderlinePairInput } from '../utils/aiEntityJudge';
@@ -119,6 +124,39 @@ function titleFromUrl(url: string): string {
     .split(/\s+/)
     .map((w) => (/\d/.test(w) && /[a-z]/i.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
     .join(' ');
+}
+
+async function fetchLiveOfferImage(url: string, storeSlug: string): Promise<string | null> {
+  if (!url) return null;
+  const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  try {
+    if (storeSlug === 'al-fatah' || storeSlug === 'telemart') {
+      const u = new URL(url);
+      const m = u.pathname.match(/\/products\/([^/?#]+)/i);
+      if (m?.[1]) {
+        const jsRes = await axios.get(`${u.origin}/products/${encodeURIComponent(m[1])}.js`, {
+          headers: { 'User-Agent': ua },
+          timeout: 8000,
+        });
+        const img = extractShopifyPrimaryImageUrl(jsRes.data);
+        if (img && !isDeadOrLegacyImageUrl(img)) return img;
+      }
+    }
+    const res = await axios.get(url, {
+      headers: { 'User-Agent': ua },
+      timeout: 8000,
+      maxRedirects: 4,
+    });
+    if (res.status === 200 && typeof res.data === 'string') {
+      const $ = cheerio.load(res.data);
+      const og = $('meta[property="og:image"]').attr('content') || $('meta[name="twitter:image"]').attr('content');
+      const clean = sanitizeShopifyImageUrl(og);
+      if (clean && !isDeadOrLegacyImageUrl(clean)) return clean;
+    }
+  } catch {
+    // Non-fatal; nightly backfill-missing-images.ts catches transient timeouts
+  }
+  return null;
 }
 
 async function main() {
@@ -378,6 +416,10 @@ async function main() {
     const splitTitle = cleanCanonicalTitle(titleFromUrl(offerToSplit.product_url)) || `${d.item.prod.brand_name || ''} Product`.trim();
     if (!splitTitle || splitTitle.length < 4) continue;
 
+    const liveImageUrl =
+      (await fetchLiveOfferImage(offerToSplit.product_url, offerToSplit.store_slug)) ||
+      (d.item.prod.image_url && !isDeadOrLegacyImageUrl(d.item.prod.image_url) ? d.item.prod.image_url : null);
+
     const { data: newProd, error: npErr } = await supabase
       .from('products')
       .insert({
@@ -385,7 +427,7 @@ async function main() {
         slug: `${generateProductSlug(d.item.prod.brand_name || 'item', splitTitle)}-${Math.random().toString(36).slice(2, 6)}`,
         brand_id: d.item.prod.brand_id,
         category_id: d.item.prod.category_id,
-        image_url: null,
+        image_url: liveImageUrl,
         normalized_name: normalizeProductName(splitTitle),
         is_active: true,
       })
@@ -402,6 +444,7 @@ async function main() {
         name: cvk.displayLabel || 'Default',
         ram_gb: sig.ramGb,
         storage_gb: sig.storageGb,
+        image_url: liveImageUrl,
         is_active: true,
       })
       .select('id')

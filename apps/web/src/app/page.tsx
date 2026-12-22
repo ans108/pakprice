@@ -27,25 +27,30 @@ async function getHomeData(): Promise<{
     productService.getProducts({
       minStores: 2,
       sort: 'store_count_desc',
-      limit: 16,
+      limit: 32,
     }),
     productService.getProducts({
       sort: 'newest',
-      limit: 16,
+      limit: 32,
     }),
     productService.getCategories(),
   ]);
 
-  const hasLiveImage = (p: ProductWithRelations) => {
+  const hasValidLiveImage = (p: ProductWithRelations) => {
     const u = (p.image_url || '').trim();
-    return Boolean(u && !/\/wp-content\/uploads\//i.test(u) && !/^data:/i.test(u) && !/\.svg(?:[?#]|$)/i.test(u));
+    if (!u || !/^https?:\/\//i.test(u)) return false;
+    if (/\/wp-content\/uploads\//i.test(u)) return false;
+    if (/telemart\.pk\/media\//i.test(u)) return false;
+    if (/^data:/i.test(u) || /\.svg(?:[?#]|$)/i.test(u)) return false;
+    if (/\b(?:placeholder|no[-_]?image|default[-_]?image)\b/i.test(u)) return false;
+    return true;
   };
-  const sortImagesFirst = (list: ProductWithRelations[]) =>
-    [...list].sort((a, b) => (hasLiveImage(a) ? 0 : 1) - (hasLiveImage(b) ? 0 : 1)).slice(0, 8);
+  const filterWithLiveImages = (list: ProductWithRelations[], maxCount = 8) =>
+    list.filter(hasValidLiveImage).slice(0, maxCount);
 
   return {
-    multiStoreDeals: dealsRes.status === 'fulfilled' ? sortImagesFirst(dealsRes.value.data) : [],
-    trendingProducts: trendingRes.status === 'fulfilled' ? sortImagesFirst(trendingRes.value.data) : [],
+    multiStoreDeals: dealsRes.status === 'fulfilled' ? filterWithLiveImages(dealsRes.value.data, 8) : [],
+    trendingProducts: trendingRes.status === 'fulfilled' ? filterWithLiveImages(trendingRes.value.data, 8) : [],
     categories: catRes.status === 'fulfilled' ? catRes.value : [],
   };
 }
