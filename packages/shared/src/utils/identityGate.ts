@@ -15,6 +15,7 @@ import {
   PackSizeSpec,
 } from './normalize';
 import { isAccessoryTitle, PtaStatus } from './canonicalTitle';
+import { normalizeSemanticText, extractLaptopSpecs } from './semanticNormalize';
 
 export interface StructuredApplianceModel {
   /** Family prefix (e.g., 'hrf', 'hsu', 'hwm', 'dpm', 'ref', 'gd') */
@@ -48,6 +49,9 @@ export interface IdentitySignature {
   screenInches: number | null;
   ramGb: number | null;
   storageGb: number | null;
+  gpuTier: string | null;
+  cpuTier: string | null;
+  cpuModel: string | null;
   packSize: PackSizeSpec;
   ptaStatus: PtaStatus;
   tierModifiers: string[];
@@ -97,6 +101,7 @@ const GENERIC_NON_MODEL_CODES = new Set([
   '2020', '2021', '2022', '2023', '2024', '2025', '2026', '2027',
   '2in1', '3in1', '4in1', '5in1', '6in1', '7in1', '8in1',
   'm1', 'm2', 'm3', 'm4', 'm5', 'a14', 'a15', 'a16', 'a17', 'a18', 'a19',
+  'a4tech',
 ]);
 
 const UNIT_ONLY_CODE_RE =
@@ -330,10 +335,12 @@ export function extractIdentitySignature(
   const rawTitle = (title || '').replace(/\s+/g, ' ').trim();
   const rawUrl = (url || '').trim();
   const urlText = extractUrlSlugText(rawUrl);
-  const combined = [rawTitle, urlText].filter(Boolean).join(' ');
+  const rawCombined = [rawTitle, urlText].filter(Boolean).join(' ');
+  const combined = normalizeSemanticText(rawCombined);
 
   const applianceModels = extractApplianceModels(combined);
   const { codes, numbers, fullCodes } = extractGenericModelCodes(combined);
+  const laptopSpecs = extractLaptopSpecs(rawCombined);
 
   // Add normalized appliance codes to modelCodes & fullCodes
   for (const am of applianceModels) {
@@ -359,6 +366,9 @@ export function extractIdentitySignature(
     screenInches: extractScreenSizeInches(combined),
     ramGb: extractRamFromTitle(combined),
     storageGb: extractStorageFromTitle(combined),
+    gpuTier: laptopSpecs.gpuTier,
+    cpuTier: laptopSpecs.cpuTier,
+    cpuModel: laptopSpecs.cpuModel,
     packSize: extractPackAndSizeSpec(combined),
     ptaStatus: extractPtaStatus(combined),
     tierModifiers: extractTierModifiers(combined),
@@ -487,6 +497,18 @@ export function canOffersMatch(
     vetoes.push('spec_mismatch');
     details.push(`storage=${a.storageGb} vs ${b.storageGb}`);
   }
+  // Laptop GPU / CPU tier isolation (e.g. RTX 5050 vs RTX 5060, i5-13450HX vs i7-13650HX)
+  if (a.gpuTier !== null && b.gpuTier !== null && a.gpuTier !== b.gpuTier) {
+    vetoes.push('spec_mismatch');
+    details.push(`gpu=${a.gpuTier} vs ${b.gpuTier}`);
+  }
+  if (a.cpuTier !== null && b.cpuTier !== null && a.cpuTier !== b.cpuTier) {
+    vetoes.push('spec_mismatch');
+    details.push(`cpu=${a.cpuTier} vs ${b.cpuTier}`);
+  } else if (a.cpuModel !== null && b.cpuModel !== null && a.cpuModel !== b.cpuModel) {
+    vetoes.push('spec_mismatch');
+    details.push(`cpuModel=${a.cpuModel} vs ${b.cpuModel}`);
+  }
   if (
     numericDiffers(a.packSize.volumeMl, b.packSize.volumeMl) ||
     numericDiffers(a.packSize.weightG, b.packSize.weightG) ||
@@ -543,7 +565,11 @@ export function canOffersMatch(
     details.push(`tier=${tierConflict}`);
   }
 
-  // ── Veto 4: Price-Outlier Circuit Breaker (> 45% spread) ─────────────
+  // ── Veto 4: Smart Tiered Price-Outlier Circuit Breaker (Increment 15) ──
+  //   - Exact full alphanumeric model code (e.g. HSU-19HFAB === HSU-19HFAB): exempt from spread veto.
+  //   - Exact deviceLineKey + identical tierModifiers (e.g. qcy-t13 + anc) on budget items (< Rs. 15,000):
+  //     allow up to 1.85x (covers normal Rs. 4,499 vs Rs. 6,999 retail spread on earbuds/gadgets).
+  //   - All other cases (>= Rs. 15,000 or non-exact model): strict 1.45x spread.
   const pA = options?.priceA;
   const pB = options?.priceB;
   if (
@@ -553,10 +579,18 @@ export function canOffersMatch(
     pA > 0 &&
     pB > 0
   ) {
-    const ratio = Math.max(pA, pB) / Math.min(pA, pB);
-    if (ratio > 1.45 && !hasExactFullModelCode) {
+    const minP = Math.min(pA, pB);
+    const maxP = Math.max(pA, pB);
+    const ratio = maxP / minP;
+    const sameExactDeviceAndTiers = Boolean(
+      a.deviceLineKey &&
+      a.deviceLineKey === b.deviceLineKey &&
+      a.tierModifiers.join('|') === b.tierModifiers.join('|')
+    );
+    const maxAllowedRatio = sameExactDeviceAndTiers && minP < 15_000 ? 1.85 : 1.45;
+    if (ratio > maxAllowedRatio && !hasExactFullModelCode) {
       vetoes.push('price_outlier_spread');
-      details.push(`priceRatio=${ratio.toFixed(2)} (${pA} vs ${pB})`);
+      details.push(`priceRatio=${ratio.toFixed(2)} > ${maxAllowedRatio.toFixed(2)} (${pA} vs ${pB})`);
     }
   }
 
@@ -576,6 +610,76 @@ export function canOffersMatch(
     allVetoReasons: [],
     hasExactFullModelCode,
   };
+}
+
+/**
+ * Map a granular category slug into a compatible Cross-Category Family so
+ * store-level category drift never blocks genuine matches (Increment 15).
+ */
+export function resolveCategoryFamily(categorySlug: string | null | undefined, title?: string): string {
+  const cat = (categorySlug || '').toLowerCase().trim();
+  const low = (title || '').toLowerCase();
+  if (cat === 'mobiles' || cat === 'smartphones') return 'mobile';
+  if (cat === 'smart-watches' || cat === 'smartwatches' || cat === 'wearables' || cat === 'watches') return 'wearables';
+  if (cat === 'headphones-audio' || cat === 'earbuds' || cat === 'speakers' || cat === 'audio' || cat === 'mobile-accessories') {
+    return 'audio';
+  }
+  if (cat === 'laptops' || cat === 'gaming-laptops' || cat === 'tablets' || cat === 'monitors' || cat === 'computer-accessories' || cat === 'desktops') {
+    return 'computing';
+  }
+  if (
+    cat === 'refrigerators' ||
+    cat === 'air-conditioners' ||
+    cat === 'washing-machines' ||
+    cat === 'kitchen-appliances' ||
+    cat === 'kitchen' ||
+    cat === 'microwave-ovens' ||
+    cat === 'iron-steamers' ||
+    cat === 'vacuum-cleaners' ||
+    cat === 'water-dispensers' ||
+    cat === 'home-appliances' ||
+    cat === 'appliances' ||
+    cat === 'tvs'
+  ) {
+    return 'appliances';
+  }
+  if (cat === 'electronics' && /\b(?:led\s*tv|qled|oled|smart\s*tv|google\s*tv|uhd\s*tv)\b/.test(low)) {
+    return 'appliances';
+  }
+  if (cat === 'electronics' && /\b(?:earbuds?|earphones?|airbuds?|headphones?|speaker|soundbar)\b/.test(low)) {
+    return 'audio';
+  }
+  return cat || 'other';
+}
+
+/**
+ * Build a deterministic semantic entity blocking key shared by the Cross-Store
+ * Recall Linker and unit tests (e.g. "qcy|audio|t13-anc").
+ */
+export function buildSemanticBlockingKey(
+  brandSlug: string,
+  categorySlug: string | null | undefined,
+  title: string,
+  url?: string | null
+): string | null {
+  const brand = (brandSlug || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!brand) return null;
+  const sig = extractIdentitySignature(title, url, categorySlug);
+  if (sig.isAccessory) return null;
+  const family = resolveCategoryFamily(categorySlug, title);
+
+  if (sig.deviceLineKey) {
+    // Strip redundant brand prefix inside deviceLineKey (e.g. "qcy-t13" -> "t13")
+    const coreLine = sig.deviceLineKey.startsWith(`${brand}-`)
+      ? sig.deviceLineKey.slice(brand.length + 1)
+      : sig.deviceLineKey;
+    const modSuffix = sig.tierModifiers.filter((m) =>
+      ['pro_max', 'pro_plus', 'pro', 'plus', 'ultra', 'lite', 'mini', 'fe', 'se', 'air', 'fold', 'flip', 'duo', 'note', '5g', 'anc', 't_suffix', 'e_suffix', 's_suffix'].includes(m)
+    );
+    const keyPart = [coreLine, ...modSuffix].join('-');
+    return `${brand}|${family}|${keyPart}`;
+  }
+  return null;
 }
 
 /**

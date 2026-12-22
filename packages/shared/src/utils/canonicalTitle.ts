@@ -7,6 +7,7 @@
  */
 
 import { extractRamFromTitle, extractStorageFromTitle } from './normalize';
+import { normalizeSemanticText } from './semanticNormalize';
 
 export type PtaStatus = 'pta' | 'non-pta' | 'jv' | 'cpid' | null;
 
@@ -453,8 +454,9 @@ export function extractBaseModelKey(
     }
   }
 
-  // Build strict normalized key — PRESERVES 5g, 4g, pro, pro+, ultra, plus, max, lite, mini, note, fe, se, t-suffix (17t != 17!)
-  const keyCore = stem
+  // Build strict normalized key — applies semantic synonyms (ANC/ENC/TWS/Earbuds/Smartwatch) while
+  // PRESERVING 5g, 4g, pro, pro+, ultra, plus, max, lite, mini, note, fe, se, t-suffix (17t != 17!)
+  const keyCore = normalizeSemanticText(stem)
     .toLowerCase()
     .replace(/\bpro\s*\+/g, 'proplus')
     .replace(/[^a-z0-9\s]/g, ' ')

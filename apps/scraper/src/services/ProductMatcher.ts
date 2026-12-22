@@ -1,10 +1,11 @@
 import { ScrapedProductSchemaType } from '../types/scraperTypes';
 import { ProductRepository } from '../repositories/ProductRepository';
-import { 
-  normalizeProductName, 
-  normalizeModelNumber, 
-  normalizeGtin,
+import {
   cleanCanonicalTitle,
+  normalizeProductName,
+  normalizeModelNumber,
+  normalizeGtin,
+  normalizeSemanticText,
   calculateStringSimilarity,
   isConflictingProductFamily,
   hasPackSizeConflict,
@@ -376,7 +377,10 @@ export class ProductMatcher {
 
     const filteredProducts = products.filter((p) => {
       const candidateNormName = normalizeProductName(p.normalized_name || p.name);
-      const similarity = calculateStringSimilarity(normalizedName, candidateNormName);
+      const similarity = Math.max(
+        calculateStringSimilarity(normalizedName, candidateNormName),
+        calculateStringSimilarity(normalizeSemanticText(normalizedName), normalizeSemanticText(candidateNormName))
+      );
       if (similarity < 0.75) return false;
       if (isConflictingProductFamily(normalizedName, candidateNormName)) return false;
       if (!this.passesIdentityGate(scraped, p)) return false;

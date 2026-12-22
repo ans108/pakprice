@@ -26,6 +26,9 @@ import {
   cleanCanonicalTitle,
   extractBaseModelKey,
   extractIdentitySignature,
+  extractLeadingBrand,
+  resolveCategoryFamily,
+  buildSemanticBlockingKey,
   normalizeProductName,
   canOffersMatch,
   buildCanonicalVariantKey,
@@ -33,6 +36,7 @@ import {
   PtaStatus,
 } from '@pakprice/shared';
 import { createBulkSupabaseClient, finalizeBulkRun } from '../utils/bulkRefreshHelpers';
+import { judgeBorderlinePairs, BorderlinePairInput } from '../utils/aiEntityJudge';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 dotenv.config({ path: path.resolve(process.cwd(), 'apps/api/.env') });
@@ -100,14 +104,14 @@ async function loadFullCatalog(supabase: any): Promise<{
   products: LoadedProduct[];
   multiStoreCount: number;
 }> {
-  const [catRes, brandRes, storeRes] = await Promise.all([
+  const [catRes, storeRes] = await Promise.all([
     supabase.from('categories').select('id, slug'),
-    supabase.from('brands').select('id, name, slug'),
     supabase.from('stores').select('id, slug'),
   ]);
+  const allBrands = await fetchPaged<{ id: string; name: string; slug: string }>(supabase, 'brands', 'id, name, slug');
   const catSlugById = new Map<string, string>((catRes.data || []).map((c: any) => [c.id, c.slug]));
   const brandById = new Map<string, { name: string; slug: string }>(
-    (brandRes.data || []).map((b: any) => [b.id, { name: b.name, slug: b.slug }])
+    allBrands.map((b) => [b.id, { name: b.name, slug: b.slug }])
   );
   const storeSlugById = new Map<string, string>((storeRes.data || []).map((s: any) => [s.id, s.slug]));
 
@@ -191,36 +195,25 @@ function getDistinctStoreSlugs(p: LoadedProduct): string[] {
   return Array.from(s).sort();
 }
 
-function normalizeBrandGroup(p: LoadedProduct, cleanTitle: string): string {
-  const raw = (p.brand_slug || p.brand_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function normalizeBrandGroup(p: LoadedProduct, cleanTitle: string, knownBrandSlugs: Set<string>): string {
+  const lead = extractLeadingBrand(cleanTitle, knownBrandSlugs, p.brand_slug || p.brand_name);
+  const raw = (lead.brandSlug || p.brand_slug || p.brand_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (raw === 'redmi' || raw === 'poco' || raw === 'mi') return 'xiaomi';
-  if (raw && raw !== 'unknown' && raw !== 'generic' && raw !== 'unbranded' && raw !== 'max') return raw;
-
-  const first = cleanTitle.toLowerCase().split(/\s+/)[0] || '';
-  if (first === 'redmi' || first === 'poco') return 'xiaomi';
-  if (['iphone', 'ipad', 'macbook', 'apple'].includes(first)) return 'apple';
-  if (['galaxy', 'samsung'].includes(first)) return 'samsung';
-  if (['haier', 'dawlance', 'pel', 'orient', 'gree', 'kenwood', 'tcl', 'qcy', 'soundpeats', 'infinix', 'tecno', 'vivo', 'oppo', 'realme', 'honor', 'oneplus', 'google', 'itel', 'nokia', 'motorola', 'huawei', 'hp', 'dell', 'lenovo', 'asus', 'acer', 'sony', 'lg', 'philips', 'braun', 'anker', 'ugreen', 'baseus', 'audionic', 'ronin', 'zero'].includes(first)) {
-    return first;
-  }
+  if (raw && raw !== 'unknown' && raw !== 'generic' && raw !== 'unbranded') return raw;
   return '';
 }
 
 function normalizeCategoryGroup(catSlug: string, cleanTitle: string): string {
-  const low = cleanTitle.toLowerCase();
-  if (catSlug === 'mobiles' || catSlug === 'smartphones') return 'mobile';
-  if (catSlug === 'tablets') return 'tablet';
-  if (catSlug === 'laptops' || catSlug === 'gaming-laptops') return 'laptop';
-  if (catSlug === 'refrigerators' || (catSlug === 'home-appliances' && /\b(?:hrf|refrigerator|fridge|freezer|deep\s*freezer)\b/.test(low))) {
-    return 'appliance_fridge';
+  const family = resolveCategoryFamily(catSlug, cleanTitle);
+  if (family === 'computing') {
+    const low = cleanTitle.toLowerCase();
+    if (catSlug === 'tablets') return 'tablet';
+    if (catSlug === 'laptops' || catSlug === 'gaming-laptops' || /\b(?:macbook|laptop|thinkpad|ideapad|vivobook|zenbook|victus|loq)\b/.test(low)) {
+      return 'laptop';
+    }
+    return 'computing';
   }
-  if (catSlug === 'air-conditioners' || (catSlug === 'home-appliances' && /\b(?:hsu|air\s*conditioner|inverter\s*ac|split\s*ac|\b\d(?:\.\d)?\s*ton\b)\b/.test(low))) {
-    return 'appliance_ac';
-  }
-  if (catSlug === 'tvs' || (catSlug === 'electronics' && /\b(?:led\s*tv|qled|oled|smart\s*tv|google\s*tv|uhd\s*tv)\b/.test(low))) {
-    return 'tv';
-  }
-  return catSlug;
+  return family;
 }
 
 interface IndexedProduct {
@@ -246,17 +239,21 @@ const NON_MODEL_CODE_CATEGORIES = new Set([
   'baby-toys',
 ]);
 
-function indexProductForBlocking(p: LoadedProduct): IndexedProduct {
+function indexProductForBlocking(p: LoadedProduct, knownBrandSlugs: Set<string>): IndexedProduct {
   const cleanTitle = cleanCanonicalTitle(p.name, p.category_slug);
   const firstUrl = p.variants[0]?.prices[0]?.product_url || null;
   const sig = extractIdentitySignature(cleanTitle, firstUrl, p.category_slug);
-  const bmk = extractBaseModelKey(cleanTitle, p.brand_name, p.category_slug);
-  const brandGroup = normalizeBrandGroup(p, cleanTitle);
+  const brandGroup = normalizeBrandGroup(p, cleanTitle, knownBrandSlugs);
+  const bmk = extractBaseModelKey(cleanTitle, brandGroup || p.brand_name, p.category_slug);
   const catGroup = normalizeCategoryGroup(p.category_slug, cleanTitle);
 
   let blockKey: string | null = null;
   if (!sig.isAccessory && brandGroup) {
-    if (bmk.baseKey) {
+    // 1. Semantic device/audio blocking key (e.g. "qcy|audio|t13-anc") handles ANC <-> Active Noise Cancelling!
+    const semanticKey = buildSemanticBlockingKey(brandGroup, p.category_slug, cleanTitle, firstUrl);
+    if (semanticKey && (catGroup === 'audio' || catGroup === 'wearables')) {
+      blockKey = `sem:${semanticKey}`;
+    } else if (bmk.baseKey) {
       // bmk.baseKey format:
       //   Devices   -> "mobile|apple|apple iphone 18 pro" (drop prefix+brand -> slice(2))
       //   Appliance -> "haier|hsu-19hfab|1.5 ton|ac" or "haier|hrf-316ep|11 cft|refrigerator" (drop brand only -> slice(1))
@@ -283,9 +280,11 @@ function indexProductForBlocking(p: LoadedProduct): IndexedProduct {
     } else if (
       sig.exactFullModelCodes.length === 1 &&
       !NON_MODEL_CODE_CATEGORIES.has(catGroup) &&
-      !DIMENSION_CODE_RE.test(sig.exactFullModelCodes[0])
+      !DIMENSION_CODE_RE.test(sig.exactFullModelCodes[0]) &&
+      sig.exactFullModelCodes[0] !== brandGroup &&
+      !knownBrandSlugs.has(sig.exactFullModelCodes[0])
     ) {
-      // Exact >=6-char mixed alphanumeric model code (e.g., AG-9031, TCL 65C6K, QCY T13ANC, Braun AIO7540)
+      // Exact >=6-char mixed alphanumeric model code (e.g., AG-9031, TCL 65C6K, WF-2431, C320WS, Braun AIO7540)
       blockKey = `code:${catGroup}|${brandGroup}|${sig.exactFullModelCodes[0]}`;
     }
   }
@@ -433,12 +432,15 @@ function getRepPrice(v: LoadedVariant): number | null {
 async function main() {
   const apply = process.argv.includes('--apply');
   const supabase = createBulkSupabaseClient();
-  console.log(`=== Increment 14 Full-Catalog Cross-Store Recall Linker | mode=${apply ? 'APPLY' : 'DRY-RUN'} ===\n`);
+  console.log(`=== Increment 15 Cross-Category Intelligent Recall Linker | mode=${apply ? 'APPLY' : 'DRY-RUN'} ===\n`);
+
+  const brandRows = await fetchPaged<{ id: string; slug: string }>(supabase, 'brands', 'id, slug');
+  const knownBrandSlugs = new Set<string>(brandRows.map((b) => String(b.slug || '').toLowerCase()).filter(Boolean));
 
   const { products, multiStoreCount: multiStoreBefore } = await loadFullCatalog(supabase);
   console.log(`Loaded ${products.length.toLocaleString()} active products | Multi-store BEFORE: ${multiStoreBefore.toLocaleString()}`);
 
-  // 1. O(N) Deterministic Blocking Index
+  // 1. O(N) Cross-Category Semantic Blocking Index
   const blocks = new Map<string, IndexedProduct[]>();
   const ptaSpamToClean: Array<{ id: string; name: string; normalized_name: string }> = [];
 
@@ -454,7 +456,7 @@ async function main() {
       }
     }
 
-    const idx = indexProductForBlocking(p);
+    const idx = indexProductForBlocking(p, knownBrandSlugs);
     if (!idx.blockKey) continue;
     const list = blocks.get(idx.blockKey);
     if (list) list.push(idx);
@@ -473,6 +475,7 @@ async function main() {
   }
 
   const approvedMerges: ApprovedMerge[] = [];
+  const borderlinePairs: BorderlinePairInput[] = [];
   const vetoCounts: Record<string, number> = {};
   const bumpVeto = (r: string) => {
     vetoCounts[r] = (vetoCounts[r] || 0) + 1;
@@ -538,6 +541,8 @@ async function main() {
         canonical.catGroup === 'mobile' ||
         canonical.catGroup === 'tablet' ||
         canonical.catGroup === 'laptop' ||
+        canonical.catGroup === 'audio' ||
+        canonical.catGroup === 'wearables' ||
         canonical.bmk.baseKey.includes('hrf-');
       if (!addsNewStore && !isTechOrHrf) {
         continue;
@@ -619,9 +624,44 @@ async function main() {
       }
 
       if (!allVarsAllowed || variantDecisions.length === 0) continue;
+      // Track borderline pairs (1.45x–1.85x spread) for optional free Gemini AI judge
+      for (const vd of variantDecisions) {
+        if (!vd.targetVar) continue;
+        const pA = getRepPrice(vd.targetVar);
+        const pB = getRepPrice(vd.dv);
+        if (pA && pB && pA > 0 && pB > 0) {
+          const ratio = Math.max(pA, pB) / Math.min(pA, pB);
+          if (ratio > 1.45 && ratio <= 1.85) {
+            borderlinePairs.push({
+              id: `${canonical.product.id}|${dup.product.id}`,
+              titleA: canonical.product.name,
+              priceA: pA,
+              storeA: getDistinctStoreSlugs(canonical.product).join(','),
+              titleB: dup.product.name,
+              priceB: pB,
+              storeB: getDistinctStoreSlugs(dup.product).join(','),
+              categoryFamily: canonical.catGroup,
+            });
+            break;
+          }
+        }
+      }
       approvedMerges.push({ blockKey, canonical, dup, variantDecisions });
     }
   }
+
+  // Optional Free Gemini AI Semantic Judge on borderline pairs (gracefully skips if GEMINI_API_KEY unset)
+  const aiResult = await judgeBorderlinePairs(borderlinePairs);
+  const filteredApprovedMerges = approvedMerges.filter((m) => {
+    const v = aiResult.verdicts.get(`${m.canonical.product.id}|${m.dup.product.id}`);
+    if (v && (v.verdict === 'DIFFERENT_PRODUCT' || v.verdict === 'SAME_PRODUCT_DIFF_VARIANT')) {
+      bumpVeto(`ai_judge_${v.verdict.toLowerCase()}`);
+      return false;
+    }
+    return true;
+  });
+  approvedMerges.length = 0;
+  approvedMerges.push(...filteredApprovedMerges);
 
   console.log(`Approved precision-gated merges: ${approvedMerges.length}`);
   console.log('Veto breakdown (blocked unsafe merges):', vetoCounts);
@@ -632,7 +672,7 @@ async function main() {
     return getDistinctStoreSlugs(m.dup.product).some((s) => !b.has(s));
   });
   console.log(`Approved cross-store merges (adds >=1 new store): ${crossStoreMerges.length}`);
-  for (const m of approvedMerges.slice(0, 30)) {
+  for (const m of crossStoreMerges.slice(0, 35)) {
     const beforeStores = getDistinctStoreSlugs(m.canonical.product);
     const dupStores = getDistinctStoreSlugs(m.dup.product);
     const union = Array.from(new Set([...beforeStores, ...dupStores])).sort();
@@ -642,6 +682,11 @@ async function main() {
     if (beforeStores.length === 1 && union.length >= 2) {
       unlockedPreview.push(`${m.canonical.cleanTitle} (${union.join(', ')})`);
     }
+  }
+  const qcyMerges = approvedMerges.filter((m) => /qcy/i.test(m.canonical.product.name) || /qcy/i.test(m.dup.product.name));
+  console.log(`QCY merges (${qcyMerges.length}):`);
+  for (const m of qcyMerges) {
+    console.log(`  [${m.blockKey}] "${m.dup.product.name}" -> "${m.canonical.product.name}"`);
   }
 
   if (!apply) {

@@ -3,6 +3,8 @@
  */
 export * from './types/index';
 export * from './utils/normalize';
+export * from './utils/semanticNormalize';
+export * from './utils/brandExtractor';
 export * from './utils/canonicalTitle';
 export * from './utils/identityGate';
 export * from './utils/canonicalVariantKey';

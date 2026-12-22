@@ -16,6 +16,7 @@ import {
   extractBaseModelKey,
   canOffersMatch,
   buildCanonicalVariantKey,
+  hasNoiseOnlyInAcousticContext,
 } from '@pakprice/shared';
 
 export interface IngestionOptions {
@@ -192,16 +193,39 @@ export class PriceIngestionService {
         const cleanedTitle = cleanCanonicalTitle(scraped.name, categorySlug);
         const normalizedName = normalizeProductName(cleanedTitle || scraped.name);
 
-        // Infer brand from scraped.brand (creating clean new brand rows when supported) or words in product name
-        let brand = scraped.brand ? await this.productRepo.getBrandByName(scraped.brand) : null;
-        if (!brand && scraped.brand && typeof (this.productRepo as any).getOrCreateBrand === 'function') {
-          brand = await (this.productRepo as any).getOrCreateBrand(scraped.brand);
+        // Increment 15: Leading-token-first brand resolution with Collision Guardlist protection.
+        // Prevents generic words mid-title (e.g. "Noise" inside "Active Noise Cancelling") from hijacking QCY/Sony/etc.
+        let brand: any = null;
+        const titleWords = cleanedTitle
+          .replace(/^[\s"'“”([{\-–—•|]+/, '')
+          .replace(/[,:;()[\]{}|•–—/]+/g, ' ')
+          .split(/\s+/)
+          .filter(Boolean);
+        // Check leading bigram then leading unigram (token 0) BEFORE structured brand
+        for (const candidateLead of [
+          titleWords.length >= 2 ? `${titleWords[0]} ${titleWords[1]}` : '',
+          titleWords[0] || '',
+        ].filter(Boolean)) {
+          if (/^noise$/i.test(candidateLead) && titleWords.length >= 2 && /^cancell?(?:ing|ation)$/i.test(titleWords[1])) {
+            continue;
+          }
+          const foundLead = await this.productRepo.getBrandByName(candidateLead);
+          if (foundLead) {
+            brand = foundLead;
+            break;
+          }
         }
-        if (!brand) {
-          const words = cleanedTitle.split(/\s+/);
-          for (const word of words.slice(0, 3)) {
-            brand = await this.productRepo.getBrandByName(word);
-            if (brand) break;
+        // Only fall back to retailer structured brand when title did NOT start with a different known brand
+        if (!brand && scraped.brand) {
+          const skipAcousticNoise =
+            /^noise$/i.test(scraped.brand.trim()) &&
+            hasNoiseOnlyInAcousticContext(cleanedTitle) &&
+            /\bnoise\b/i.test(cleanedTitle);
+          if (!skipAcousticNoise) {
+            brand = await this.productRepo.getBrandByName(scraped.brand);
+            if (!brand && typeof (this.productRepo as any).getOrCreateBrand === 'function') {
+              brand = await (this.productRepo as any).getOrCreateBrand(scraped.brand);
+            }
           }
         }
 
