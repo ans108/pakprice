@@ -27,7 +27,7 @@ export interface BaseModelKeyResult {
 }
 
 const ACCESSORY_TITLE_RE =
-  /\b(?:cases?|covers?|back\s*covers?|pouches?|pouch|bumpers?|protectors?|tempered\s*glass|screen\s*guards?|lens\s*guards?|phone\s*skins?|laptop\s*skins?|vinyl\s*skins?|device\s*skins?|straps?|watch\s*bands?|stands?|holders?|phone\s*mounts?|car\s*mounts?|monitor\s*mounts?|cables?|data\s*cables?|charging\s*cords?|adapters?|chargers?|power\s*banks?|remotes?|stabilizers?|backpacks?|sleeves?|tripods?|gimbals?|stylus|pen\s*tips?|keyboards?|mice|mouse)\b/i;
+  /\b(?:cases?|covers?|back\s*covers?|pouches?|pouch|bumpers?|protectors?|tempered\s*glass|screen\s*guards?|lens\s*guards?|phone\s*skins?|laptop\s*skins?|vinyl\s*skins?|device\s*skins?|straps?|watch\s*bands?|stands?|holders?|phone\s*mounts?|car\s*mounts?|monitor\s*mounts?|cables?|data\s*cables?|charging\s*cords?|adapters?|chargers?|power\s*banks?|remotes?|stabilizers?|backpacks?|sleeves?|tripods?|gimbals?|stylus|pen\s*tips?|keyboards?|mice|mouse|mouse\s*pads?|mousepads?|replacement\s*filters?|purifier\s*filters?|air\s*purifier\s*filters?)\b/i;
 
 export function isAccessoryTitle(rawTitle: string): boolean {
   if (!rawTitle) return false;

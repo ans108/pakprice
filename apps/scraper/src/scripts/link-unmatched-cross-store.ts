@@ -24,11 +24,14 @@ import dotenv from 'dotenv';
 import path from 'path';
 import {
   cleanCanonicalTitle,
+  classifyDeviceType,
+  classifySpecificCategory,
+  isCatchAllCategory,
   extractBaseModelKey,
   extractIdentitySignature,
   extractLeadingBrand,
   resolveCategoryFamily,
-  buildSemanticBlockingKey,
+  buildGlobalBlockingKey,
   normalizeProductName,
   canOffersMatch,
   buildCanonicalVariantKey,
@@ -221,6 +224,8 @@ interface IndexedProduct {
   cleanTitle: string;
   brandGroup: string;
   catGroup: string;
+  devType: string;
+  isAccessory: boolean;
   bmk: ReturnType<typeof extractBaseModelKey>;
   sig: ReturnType<typeof extractIdentitySignature>;
   blockKey: string | null;
@@ -229,7 +234,6 @@ interface IndexedProduct {
 const DIMENSION_CODE_RE = /^\d{1,4}x\d{1,4}(?:x\d{1,4})?(?:cm|mm|in|m|ft)?$/i;
 const STRICT_APPLIANCE_PREFIXES = new Set(['hrf', 'hsu', 'hpu', 'hcf', 'prgd', 'prgf', 'prin', 'dwf', 'dwd', 'dpm']);
 const NON_MODEL_CODE_CATEGORIES = new Set([
-  'electronics',
   'groceries-pantry',
   'beauty-personal-care',
   'health-pharmacy',
@@ -239,48 +243,55 @@ const NON_MODEL_CODE_CATEGORIES = new Set([
   'baby-toys',
 ]);
 
+/**
+ * Increment 16: Category-Agnostic Global Blocking Index.
+ * Ignores category_slug as a matching boundary so catch-all `electronics` / `other`
+ * items ALWAYS collide with specific-category listings (`mobiles`, `tvs`, `headphones-audio`).
+ * Uses `isAccessory` parity + `classifyDeviceType()` so cases/filters/chargers/soundbars
+ * never share buckets with phones/purifiers/TVs.
+ */
 function indexProductForBlocking(p: LoadedProduct, knownBrandSlugs: Set<string>): IndexedProduct {
   const cleanTitle = cleanCanonicalTitle(p.name, p.category_slug);
   const firstUrl = p.variants[0]?.prices[0]?.product_url || null;
   const sig = extractIdentitySignature(cleanTitle, firstUrl, p.category_slug);
   const brandGroup = normalizeBrandGroup(p, cleanTitle, knownBrandSlugs);
-  const bmk = extractBaseModelKey(cleanTitle, brandGroup || p.brand_name, p.category_slug);
-  const catGroup = normalizeCategoryGroup(p.category_slug, cleanTitle);
+  const inferredSpecificCat = isCatchAllCategory(p.category_slug)
+    ? classifySpecificCategory(cleanTitle, firstUrl, p.category_slug) || p.category_slug
+    : p.category_slug;
+  const bmk = extractBaseModelKey(cleanTitle, brandGroup || p.brand_name, inferredSpecificCat);
+  const catGroup = normalizeCategoryGroup(inferredSpecificCat, cleanTitle);
+  const devType = classifyDeviceType(cleanTitle, firstUrl);
+  const accFlag = sig.isAccessory ? '1' : '0';
+  const typePrefix = devType !== 'device' && devType !== 'buds' ? `${devType}|` : '';
 
   let blockKey: string | null = null;
   if (!sig.isAccessory && brandGroup) {
-    // 1. Semantic device/audio blocking key handles:
-    //      - ANC <-> Active Noise Cancelling ("qcy|audio|t13-anc")
-    //      - Dropped optional marketing sub-brand words ("Samsung S26 Ultra" === "Samsung Galaxy S26 Ultra" -> "samsung|mobiles|s26-ultra")
-    const semanticKey = buildSemanticBlockingKey(brandGroup, p.category_slug, cleanTitle, firstUrl);
-    if (semanticKey && (catGroup === 'audio' || catGroup === 'wearables' || catGroup === 'mobile')) {
-      blockKey = `sem:${semanticKey}`;
+    // 1. Primary Category-Agnostic Global Key: (true_brand, is_accessory, canonical_model_core)
+    //    e.g. "vivo|0|v80", "samsung|0|s26-ultra", "qcy|0|t13-anc", "samsung|0|tv|q70t"
+    const globalKey = buildGlobalBlockingKey(brandGroup, cleanTitle, firstUrl, p.category_slug);
+    if (globalKey) {
+      blockKey = globalKey;
     } else if (bmk.baseKey) {
-      // bmk.baseKey format:
-      //   Devices   -> "mobile|apple|apple iphone 18 pro" (drop prefix+brand -> slice(2))
-      //   Appliance -> "haier|hsu-19hfab|1.5 ton|ac" or "haier|hrf-316ep|11 cft|refrigerator" (drop brand only -> slice(1))
       const parts = bmk.baseKey.split('|');
       const isDeviceKey = parts[0] === 'mobile' || parts[0] === 'tablet' || parts[0] === 'laptop';
       let rest = (isDeviceKey ? parts.slice(2) : parts.slice(1)).join('|');
-      if (isDeviceKey && catGroup === 'mobile') {
+      if (isDeviceKey) {
         rest = rest.replace(/\bgalaxy\b/g, ' ').replace(/\s+/g, ' ').trim();
       }
       if (rest) {
-        blockKey = `bmk:${catGroup}|${brandGroup}|${rest}`;
+        blockKey = `bmk:${brandGroup}|${accFlag}|${typePrefix}${rest}`;
       }
     } else if (sig.applianceModels.length === 1) {
       const am = sig.applianceModels[0];
-      // Exclude generic prefix codes like "gd-225" (Glass Door 225L) and "hwm-90" (9kg washer capacity)
-      // so Orient Crystal != Orient Marvel and Haier HWM 90-826 != HWM 90-1789!
       if (am.family === 'hwm') {
         const hwmFull = cleanTitle.toLowerCase().match(/\bhwm[\s-]*(\d{2,3})[\s-]+([a-z0-9]{2,8})\b/i);
         if (hwmFull) {
-          blockKey = `app:${catGroup}|${brandGroup}|hwm-${hwmFull[1]}-${hwmFull[2].toLowerCase()}`;
+          blockKey = `app:${brandGroup}|${accFlag}|${typePrefix}hwm-${hwmFull[1]}-${hwmFull[2].toLowerCase()}`;
         }
       } else if (STRICT_APPLIANCE_PREFIXES.has(am.family) && am.number.length >= 2) {
-        blockKey = `app:${catGroup}|${brandGroup}|${am.family}-${am.number}${am.series2 ? `-${am.series2}` : ''}`;
+        blockKey = `app:${brandGroup}|${accFlag}|${typePrefix}${am.family}-${am.number}${am.series2 ? `-${am.series2}` : ''}`;
       } else if (am.suffix.length >= 3 && !DIMENSION_CODE_RE.test(am.fullCode.replace(/-/g, ''))) {
-        blockKey = `app:${catGroup}|${brandGroup}|${am.fullCode}`;
+        blockKey = `app:${brandGroup}|${accFlag}|${typePrefix}${am.fullCode}`;
       }
     } else if (
       sig.exactFullModelCodes.length === 1 &&
@@ -289,21 +300,22 @@ function indexProductForBlocking(p: LoadedProduct, knownBrandSlugs: Set<string>)
       sig.exactFullModelCodes[0] !== brandGroup &&
       !knownBrandSlugs.has(sig.exactFullModelCodes[0])
     ) {
-      // Exact >=6-char mixed alphanumeric model code (e.g., AG-9031, TCL 65C6K, WF-2431, C320WS, Braun AIO7540)
-      blockKey = `code:${catGroup}|${brandGroup}|${sig.exactFullModelCodes[0]}`;
+      blockKey = `code:${brandGroup}|${accFlag}|${typePrefix}${sig.exactFullModelCodes[0]}`;
     }
   }
 
-  return { product: p, cleanTitle, brandGroup, catGroup, bmk, sig, blockKey };
+  return { product: p, cleanTitle, brandGroup, catGroup, devType, isAccessory: sig.isAccessory, bmk, sig, blockKey };
 }
 
 function scoreCanonicalWinner(item: IndexedProduct): number {
   const p = item.product;
+  const isSpecificCat = !isCatchAllCategory(p.category_slug) ? 1 : 0;
   const stores = countDistinctStores(p);
   const offers = p.variants.reduce((acc, v) => acc + v.prices.length, 0);
   const hasGoodImg = p.image_url && !isDeadOrLegacyImageUrl(p.image_url) ? 1 : 0;
-  const hasNoPtaSpam = /\bpta\s+approved\b/i.test(p.name) ? 0 : 1;
-  return stores * 10000 + offers * 1000 + hasGoodImg * 100 + hasNoPtaSpam * 20 - item.cleanTitle.length;
+  const hasNoSpam = !/\b(?:dual\s+sim|with\s+official\s+warranty|pta\s+approved|mobile\s+set)\b/i.test(p.name) ? 1 : 0;
+  // Specific category ALWAYS beats catch-all electronics/other!
+  return isSpecificCat * 50000 + stores * 10000 + offers * 1000 + hasGoodImg * 100 + hasNoSpam * 50 - item.cleanTitle.length;
 }
 
 function getEffectivePta(parentName: string, variantName: string, url?: string | null): PtaStatus {
@@ -537,11 +549,12 @@ async function main() {
         }
       }
 
-      // Skip same-store color-only duplicate merges for non-mobile appliances/towels
-      // (unless canonical & dup are genuinely cross-store OR phones/tablets/laptops/HRF color codes!)
+      // Check if duplicate adds a new store OR promotes/cleans a catch-all duplicate (e.g., Vivo V80 in electronics)
       const beforeS = new Set(getDistinctStoreSlugs(canonical.product));
       const dupS = getDistinctStoreSlugs(dup.product);
       const addsNewStore = dupS.some((s) => !beforeS.has(s));
+      const isCrossCategoryCatchAll =
+        isCatchAllCategory(dup.product.category_slug) !== isCatchAllCategory(canonical.product.category_slug);
       const isTechOrHrf =
         canonical.catGroup === 'mobile' ||
         canonical.catGroup === 'tablet' ||
@@ -549,7 +562,12 @@ async function main() {
         canonical.catGroup === 'audio' ||
         canonical.catGroup === 'wearables' ||
         canonical.bmk.baseKey.includes('hrf-');
-      if (!addsNewStore && !isTechOrHrf) {
+      if (!addsNewStore && !isTechOrHrf && !isCrossCategoryCatchAll) {
+        continue;
+      }
+      // Guard: never cross-merge mismatched non-generic device types (TV vs Soundbar, Purifier vs Filter)
+      if (canonical.devType !== dup.devType) {
+        bumpVeto('device_type_mismatch');
         continue;
       }
 
@@ -565,8 +583,8 @@ async function main() {
 
       // Parent-level Hard-Veto Identity Gate (skip price outlier across distinct storage variants)
       const parentGate = canOffersMatch(
-        { title: canonical.cleanTitle, categorySlug: canonical.product.category_slug },
-        { title: dup.cleanTitle, categorySlug: dup.product.category_slug },
+        { title: canonical.cleanTitle, categorySlug: isCatchAllCategory(canonical.product.category_slug) ? dup.product.category_slug : canonical.product.category_slug },
+        { title: dup.cleanTitle, categorySlug: isCatchAllCategory(dup.product.category_slug) ? canonical.product.category_slug : dup.product.category_slug },
         { skipPriceOutlier: true }
       );
       if (!parentGate.allowed) {
@@ -796,13 +814,27 @@ async function main() {
       }
     }
 
+    // Taxonomy Promotion + Clean Title Guarantee on surviving canonical product:
+    const canonicalUpdates: Record<string, any> = {};
+    if (isCatchAllCategory(can.category_slug) && !isCatchAllCategory(dup.category_slug) && dup.category_id) {
+      canonicalUpdates.category_id = dup.category_id;
+      can.category_id = dup.category_id;
+      can.category_slug = dup.category_slug;
+    }
+    const cleanedWinnerTitle = cleanCanonicalTitle(can.name, can.category_slug);
+    if (cleanedWinnerTitle && cleanedWinnerTitle !== can.name && cleanedWinnerTitle.length >= 3) {
+      canonicalUpdates.name = cleanedWinnerTitle;
+      canonicalUpdates.normalized_name = normalizeProductName(cleanedWinnerTitle);
+      can.name = cleanedWinnerTitle;
+    }
     // Fill canonical image if missing/dead and duplicate has a clean HTTPS image
     if ((!can.image_url || isDeadOrLegacyImageUrl(can.image_url)) && dup.image_url && !isDeadOrLegacyImageUrl(dup.image_url)) {
-      await supabase
-        .from('products')
-        .update({ image_url: dup.image_url, updated_at: new Date().toISOString() })
-        .eq('id', can.id);
+      canonicalUpdates.image_url = dup.image_url;
       can.image_url = dup.image_url;
+    }
+    if (Object.keys(canonicalUpdates).length > 0) {
+      canonicalUpdates.updated_at = new Date().toISOString();
+      await supabase.from('products').update(canonicalUpdates).eq('id', can.id);
     }
 
     // Record 301 redirect old_slug -> canonical.slug

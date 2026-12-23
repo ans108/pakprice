@@ -13,6 +13,7 @@ import {
   buildNormalizedVariantName,
   normalizeModelNumber,
   cleanCanonicalTitle,
+  classifySpecificCategory,
   extractBaseModelKey,
   canOffersMatch,
   buildCanonicalVariantKey,
@@ -113,6 +114,10 @@ function inferCanonicalCategorySlug(
   }
   if (/\b(?:tea|coffee|oil|ghee|flour|rice|pasta|noodle|sauce|ketchup|honey|jam|biscuit|cookie|chocolate|chips|spice|masala|cereal|oats|milk|cheese|butter|juice|sugar|salt)\b/i.test(nameLower)) {
     return 'groceries-pantry';
+  }
+  const classified = classifySpecificCategory(scraped.name, scraped.sourceUrl, hint ?? 'electronics', { force: true });
+  if (classified) {
+    return classified;
   }
   if (hint && /^[a-z0-9-]+$/.test(hint)) {
     return hint;

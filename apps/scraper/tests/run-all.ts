@@ -33,6 +33,8 @@ const suites = [
   { name: 'image-and-promo', file: 'src/__tests__/imageAndPromo.test.ts' },
   // Increment 15 test suites
   { name: 'brand-and-semantic', file: 'src/__tests__/brandAndSemantic.test.ts' },
+  // Increment 16 test suites
+  { name: 'taxonomy-global', file: 'src/__tests__/taxonomyAndGlobalBlocking.test.ts' },
 ];
 
 console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');

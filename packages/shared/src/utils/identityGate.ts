@@ -102,6 +102,9 @@ const GENERIC_NON_MODEL_CODES = new Set([
   '2in1', '3in1', '4in1', '5in1', '6in1', '7in1', '8in1',
   'm1', 'm2', 'm3', 'm4', 'm5', 'a14', 'a15', 'a16', 'a17', 'a18', 'a19',
   'a4tech',
+  'ax1500', 'ax1800', 'ax3000', 'ax3600', 'ax5400', 'ax6000', 'ax11000',
+  'ac1200', 'ac1350', 'ac1750', 'ac1900', 'ac2100', 'ac2600', 'ac3000',
+  'be3600', 'be5000', 'be6500', 'be9300', 'be11000',
 ]);
 
 const UNIT_ONLY_CODE_RE =
@@ -238,6 +241,50 @@ function extractDeviceLineKey(text: string): string | null {
   }
   const poco = s.match(/\bpoco\s+([xmfc]\d{1,2})\b/i);
   if (poco) return `poco-${poco[1].toLowerCase()}`;
+
+  // Vivo V/Y/X/T series (e.g. "Vivo V80 Dual Sim With Official Warranty" -> "vivo-v80")
+  const vivo = s.match(/\bvivo\s+([vyxt]\d{1,3}[a-z]?)\b/i);
+  if (vivo) return `vivo-${vivo[1].toLowerCase()}`;
+
+  // Oppo A/Reno/Find/F/K series
+  const oppo = s.match(/\boppo\s+(reno|find\s*[xn]|a|f|k)[\s-]*(\d{1,3}[a-z]?)\b/i);
+  if (oppo) return `oppo-${oppo[1].replace(/\s+/g, '').toLowerCase()}${oppo[2].toLowerCase()}`;
+
+  // Infinix Hot/Note/Smart/Zero/GT
+  const infinix = s.match(/\binfinix\s+(hot|note|smart|zero|gt)[\s-]*(\d{1,2}[a-z]?)\b/i);
+  if (infinix) return `infinix-${infinix[1].toLowerCase()}${infinix[2].toLowerCase()}`;
+
+  // Tecno Spark/Camon/Pova/Pop/Phantom
+  const tecno = s.match(/\btecno\s+(spark|camon|pova|pop|phantom)[\s-]*(\d{1,2}[a-z]?)\b/i);
+  if (tecno) return `tecno-${tecno[1].toLowerCase()}${tecno[2].toLowerCase()}`;
+
+  // Realme C/Note/GT/Narzo/num
+  const realme = s.match(/\brealme\s+(c|note|gt|narzo)?[\s-]*(\d{1,3}[a-z]?)\b/i);
+  if (realme) return `realme-${(realme[1] || '').toLowerCase()}${realme[2].toLowerCase()}`;
+
+  // Honor X/Magic/num
+  const honor = s.match(/\bhonor\s+(magic|x)?[\s-]*(\d{1,3}[a-z]?)\b/i);
+  if (honor) return `honor-${(honor[1] || '').toLowerCase()}${honor[2].toLowerCase()}`;
+
+  // OnePlus Nord / num
+  const oneplus = s.match(/\boneplus\s+(nord[\s-]*ce|nord)?[\s-]*(\d{1,2}[rt]?)\b/i);
+  if (oneplus) return `oneplus-${(oneplus[1] || '').replace(/\s+/g, '').toLowerCase()}${oneplus[2].toLowerCase()}`;
+
+  // Google Pixel
+  const pixel = s.match(/\bpixel\s+(\d{1,2}[a]?)\b/i);
+  if (pixel) return `pixel-${pixel[1].toLowerCase()}`;
+
+  // Itel A/S/P/Super S
+  const itel = s.match(/\bitel\s+(?:super\s+)?([asp]\d{1,3}[a-z]?)\b/i);
+  if (itel) return `itel-${itel[1].toLowerCase()}`;
+
+  // ZTE Nubia / Blade
+  const zte = s.match(/\bzte\s+(?:nubia|blade)\s+([va]\d{1,3}[a-z]?)\b/i);
+  if (zte) return `zte-${zte[1].toLowerCase()}`;
+
+  // Nothing Phone
+  const nothing = s.match(/\bnothing\s+phone\s*\(?(\d{1,2}[a]?)\)?/i);
+  if (nothing) return `nothing-phone${nothing[1].toLowerCase()}`;
 
   // QCY / earbuds (e.g., QCY T13, T13 Pro, T20)
   const qcy = s.match(/\bqcy\s+([a-z]{1,2}\d{1,3})\b/i);
@@ -692,6 +739,92 @@ export function buildSemanticBlockingKey(
     const keyPart = [coreLine, ...modSuffix].join('-');
     return `${brand}|${blockCategory}|${keyPart}`;
   }
+  return null;
+}
+
+/**
+ * Increment 16: Deterministic device-type discriminator used inside the
+ * category-agnostic global product graph so a TV never shares a bucket with a
+ * Soundbar/Home Theater, and a Galaxy Tab/Watch/Buds never collides with a phone.
+ */
+export function classifyDeviceType(title: string, url?: string | null): string {
+  const combined = `${title || ''} ${extractUrlSlugText(url)}`.toLowerCase();
+  if (
+    /\b(?:replacement\s+filter|hepa\s+filter)\b|\bpurifier\b.{0,40}\bfilters?\b/.test(
+      combined
+    )
+  ) {
+    return 'filter';
+  }
+  if (/\b(?:soundbar|home\s+theat(?:er|re)|cinema\s+package)\b/.test(combined)) return 'soundbar';
+  if (/\b(?:remote\s+control|tv\s+remote|smart\s+remote|voice\s+remote)\b/.test(combined)) return 'remote';
+  if (/\b(?:wall\s+mount|tv\s+bracket|wall\s+bracket)\b/.test(combined)) return 'mount';
+  if (/\b(?:mouse\s*pad|mousepad)\b/.test(combined)) return 'mousepad';
+  if (/\b(?:power\s*adapter|wall\s*charger|charging\s*adapter|gan\s*\d+w\s*charger)\b/.test(combined)) return 'charger';
+  if (/\b(?:usb[\s-]*c\s*cable|data\s*cable|charge\s*cable|charging\s*cable|lightning\s*cable)\b/.test(combined)) return 'cable';
+  if (/\b(?:power\s*bank|powerbank)\b/.test(combined)) return 'powerbank';
+  if (/\b(?:galaxy\s+tab|redmi\s+pad|xiaomi\s+pad|mi\s+pad|matepad|lenovo\s+tab|ipad)\b/.test(combined)) return 'tab';
+  if (/\b(?:apple\s+watch|galaxy\s+watch|smart\s*watch|smartwatch|watch\s+ultra|watch\s+series)\b/.test(combined)) return 'watch';
+  if (/\b(?:galaxy\s+buds|airpods|earbuds|earphones|headphones|headset|neckband)\b/.test(combined)) return 'buds';
+  if (/\b(?:galaxy\s+book|macbook|thinkpad|ideapad|vivobook|zenbook|victus|laptop|notebook)\b/.test(combined)) return 'laptop';
+  if (/\b(?:led\s*tv|smart\s*tv|qled|oled|google\s*tv|android\s*tv|uhd\s*tv|mini\s*led\s*tv|television)\b/.test(combined)) return 'tv';
+  if (/\b(?:refrigerator|fridge|deep\s*freezer|hrf[\s-]*\d{3})\b/.test(combined)) return 'fridge';
+  if (/\b(?:air\s*conditioner|inverter\s*ac|split\s*ac|hsu[\s-]*\d{2})\b/.test(combined)) return 'ac';
+  if (/\b(?:washing\s*machine|spin\s*dryer|hwm[\s-]*\d{2,3})\b/.test(combined)) return 'washer';
+  if (/\b(?:bluetooth\s+speaker|portable\s+speaker|party\s+speaker|speaker)\b/.test(combined)) return 'speaker';
+  if (/\b(?:air\s+purifier)\b/.test(combined)) return 'purifier';
+  return 'device';
+}
+
+const GLOBAL_MOD_TOKENS = [
+  'pro_max', 'pro_plus', 'pro', 'plus', 'ultra', 'lite', 'mini',
+  'fe', 'se', 'air', 'fold', 'flip', 'duo', 'note', '5g', 'anc',
+  't_suffix', 'e_suffix', 's_suffix',
+];
+
+/**
+ * Increment 16: Category-Agnostic Global Blocking Key.
+ *
+ * Completely ignores `category_slug` as a matching boundary so products dumped
+ * into catch-all `electronics` / `other` ALWAYS collide with their canonical
+ * listing in `mobiles` / `tvs` / `headphones-audio` / etc.:
+ *   `${brand}|${isAccessory ? '1' : '0'}|${coreKey}`
+ *
+ * Examples:
+ *   "Vivo V80 Dual Sim With Official Warranty" (electronics) -> "vivo|0|v80"
+ *   "Vivo V80" (mobiles)                                      -> "vivo|0|v80"
+ *   "Vivo V80 Silicone Case" (electronics)                    -> "vivo|1|v80"
+ *   "Samsung S26 Ultra 12 256GB Cobalt Violet Mobile Set"     -> "samsung|0|s26-ultra"
+ *   "Samsung Galaxy S26 Ultra"                                -> "samsung|0|s26-ultra"
+ *   "Samsung Q70T 75 Inch QLED TV"                            -> "samsung|0|tv|q70t"
+ *   "Samsung Q70T 3.1.2 Home Theater Soundbar"                -> "samsung|0|soundbar|q70t"
+ */
+export function buildGlobalBlockingKey(
+  brandSlug: string,
+  title: string,
+  url?: string | null,
+  categorySlug?: string | null
+): string | null {
+  const brand = (brandSlug || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!brand || brand === 'unknown' || brand === 'generic' || brand === 'unbranded') return null;
+
+  const sig = extractIdentitySignature(title, url, categorySlug);
+  const accFlag = sig.isAccessory ? '1' : '0';
+  const devType = classifyDeviceType(title, url);
+  // Keep non-generic non-phone device types isolated so TV != Soundbar, Purifier != Filter, Watch != Phone
+  const typePrefix = devType !== 'device' && devType !== 'buds' ? `${devType}|` : '';
+
+  if (sig.deviceLineKey) {
+    let coreLine = sig.deviceLineKey.startsWith(`${brand}-`)
+      ? sig.deviceLineKey.slice(brand.length + 1)
+      : sig.deviceLineKey;
+    coreLine = coreLine.replace(OPTIONAL_MOBILE_SUBBRAND_PREFIXES, '');
+    const modSuffix = sig.tierModifiers.filter((m) => GLOBAL_MOD_TOKENS.includes(m));
+    const keyPart = [coreLine, ...modSuffix].join('-');
+    // For phones (device) / earbuds (buds), omit prefix -> "vivo|0|v80", "samsung|0|s26-ultra", "qcy|0|t13-anc"
+    return `${brand}|${accFlag}|${typePrefix}${keyPart}`;
+  }
+
   return null;
 }
 
