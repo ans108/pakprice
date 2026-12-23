@@ -16,6 +16,7 @@ import {
   extractIdentitySignature,
   canOffersMatch,
   buildCanonicalVariantKey,
+  buildSemanticBlockingKey,
   cleanCanonicalTitle,
   extractBaseModelKey,
   extractStorageFromTitle,
@@ -393,6 +394,50 @@ console.log('Running Increment 12 Identity Gate & Canonical Variant Key Tests...
     'Rs. 10,000,000 typo price rejected by PriceValidator',
     JSON.stringify(typoRejected)
   );
+}
+
+// 14. Sub-brand-agnostic mobile blocking keys ("Samsung S26 Ultra" === "Samsung Galaxy S26 Ultra")
+{
+  const kNaheed = buildSemanticBlockingKey(
+    'samsung',
+    'mobiles',
+    'Samsung S26 Ultra 12 256GB Cobalt Violet Mobile Set',
+    'https://www.naheed.pk/samsung-s26-ultra-12-256gb-cobalt-violet-mobile-set'
+  );
+  const kCan = buildSemanticBlockingKey(
+    'samsung',
+    'mobiles',
+    'Samsung Galaxy S26 Ultra',
+    'https://priceoye.pk/mobiles/samsung/samsung-galaxy-s26-ultra'
+  );
+  assert(
+    kNaheed === 'samsung|mobiles|s26-ultra' && kCan === 'samsung|mobiles|s26-ultra',
+    `Both S26 Ultra forms hash identically to "samsung|mobiles|s26-ultra" (got ${kNaheed} vs ${kCan})`
+  );
+
+  const s26Match = canOffersMatch(
+    {
+      title: 'Samsung S26 Ultra 12 256GB Cobalt Violet Mobile Set',
+      url: 'https://www.naheed.pk/samsung-s26-ultra-12-256gb-cobalt-violet-mobile-set',
+      categorySlug: 'mobiles',
+    },
+    {
+      title: 'Samsung Galaxy S26 Ultra 12GB / 256GB',
+      url: 'https://www.shophive.com/samsung-galaxy-s26-ultra-12gb-256gb/',
+      categorySlug: 'mobiles',
+    },
+    { priceA: 474999, priceB: 379999 }
+  );
+  assert(s26Match.allowed, 'Samsung S26 Ultra Naheed 12 256GB matches Shophive 12GB/256GB', JSON.stringify(s26Match));
+
+  const s26Key = buildCanonicalVariantKey(
+    { name: 'Samsung S26 Ultra 12 256GB Cobalt Violet Mobile Set' },
+    'mobiles'
+  );
+  assert(s26Key.key === '12gb-256gb', `Variant key for "12 256GB" is "12gb-256gb" (got ${s26Key.key})`);
+
+  const tabSig = extractIdentitySignature('Samsung Galaxy Tab S10 Ultra', null, 'tablets');
+  assert(tabSig.deviceLineKey === null, `Galaxy Tab S10 does not collide with phone deviceLineKey (got ${tabSig.deviceLineKey})`);
 }
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);

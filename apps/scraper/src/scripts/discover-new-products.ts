@@ -496,28 +496,44 @@ async function discoverShopifyStore(params: {
     if (ingestedCount >= maxPerStore || Date.now() > deadline) break;
     stats.probed++;
     try {
-      const extracted = shopifyParser.extractFromShopifyProduct(raw, activeOrigin);
-      if (!extracted || !extracted.price || extracted.price <= 0) {
+      const variantsToIngest =
+        storeSlug === 'telemart'
+          ? shopifyParser.extractAllVariantsFromShopifyProduct(raw, activeOrigin)
+          : (() => {
+              const single = shopifyParser.extractFromShopifyProduct(raw, activeOrigin);
+              return single ? [single] : [];
+            })();
+
+      if (variantsToIngest.length === 0) {
         stats.skippedUnpricedOrInvalid++;
         continue;
       }
 
-      extracted.storeSlug = storeSlug;
-      extracted.description = cleanPlainDescription(extracted.description);
       const shopifyImg = extractShopifyPrimaryImageUrl(raw);
-      if (shopifyImg) {
-        extracted.imageUrl = shopifyImg;
-      }
-
       const validator = storeSlug === 'al-fatah' ? alFatahValidator : shopifyParser;
-      const validated = (validator as any).validateProduct(extracted);
-      if (!validated) {
-        stats.skippedUnpricedOrInvalid++;
-        continue;
-      }
+      let anyIngested = false;
 
-      const ingRes = await ingestion.ingest(validated, storeId, dryRun, { allowCreate: true });
-      if (recordIngestionResult(ingRes, stats, createdProductIds)) {
+      for (const extracted of variantsToIngest) {
+        if (!extracted || !extracted.price || extracted.price <= 0) {
+          stats.skippedUnpricedOrInvalid++;
+          continue;
+        }
+        extracted.storeSlug = storeSlug;
+        extracted.description = cleanPlainDescription(extracted.description);
+        if (shopifyImg) {
+          extracted.imageUrl = shopifyImg;
+        }
+        const validated = (validator as any).validateProduct(extracted);
+        if (!validated) {
+          stats.skippedUnpricedOrInvalid++;
+          continue;
+        }
+        const ingRes = await ingestion.ingest(validated, storeId, dryRun, { allowCreate: true });
+        if (recordIngestionResult(ingRes, stats, createdProductIds)) {
+          anyIngested = true;
+        }
+      }
+      if (anyIngested) {
         ingestedCount++;
       }
     } catch (err: any) {

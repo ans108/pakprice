@@ -19,7 +19,7 @@
 
 import dotenv from 'dotenv';
 import path from 'path';
-import { extractShopifyPrimaryImageUrl } from '@pakprice/shared';
+import { extractRamFromTitle, extractShopifyPrimaryImageUrl, extractStorageFromTitle } from '@pakprice/shared';
 import { AlFatahScraper } from '../scrapers/stores/AlFatahScraper';
 import { TelemartScraper } from '../scrapers/stores/TelemartScraper';
 import { NaheedScraper } from '../scrapers/stores/NaheedScraper';
@@ -278,11 +278,43 @@ export async function sweepTelemart(
           variants.filter((v) => v?.id !== undefined && v?.id !== null).map((v) => [String(v.id), v])
         );
         const defaultExtracted = scraper.extractFromShopifyProduct(raw, activeOrigin);
+        const tierVariants = scraper.extractAllVariantsFromShopifyProduct(raw, activeOrigin);
+        const isMultiTier = tierVariants.length >= 2;
+        const shopifyImg = extractShopifyPrimaryImageUrl(raw) || defaultExtracted?.imageUrl || null;
 
         for (const existing of matchedRows) {
           const { variantId } = extractTelemartHandleAndVariant(existing.product_url);
           if (variantId && variantById.has(variantId)) {
             const matchedVar = variantById.get(variantId);
+            if (isMultiTier) {
+              // Collapse colors in the same canonical RAM/storage tier:
+              // inStock = anyVariantInTierAvailable, picking the lowest in-stock price (or lowest OOS price).
+              const optText = [matchedVar.option1, matchedVar.option2, matchedVar.option3, matchedVar.title]
+                .filter((x) => typeof x === 'string' && x.trim() && !/^default title$/i.test(x.trim()))
+                .join(' ');
+              const mRam = extractRamFromTitle(optText) ?? defaultExtracted?.ramGb ?? null;
+              const mSto = extractStorageFromTitle(optText) ?? defaultExtracted?.storageGb ?? null;
+              const matchedTier = tierVariants.find(
+                (tv) => (tv.ramGb ?? null) === mRam && (tv.storageGb ?? null) === mSto
+              );
+              if (matchedTier) {
+                const vDisc = matchedTier.originalPrice && matchedTier.originalPrice > matchedTier.price
+                  ? Math.round(((matchedTier.originalPrice - matchedTier.price) / matchedTier.originalPrice) * 100)
+                  : null;
+                candidates.push({
+                  existing,
+                  newPrice: matchedTier.price,
+                  newOriginalPrice: matchedTier.originalPrice ?? null,
+                  newDiscountPercent: vDisc,
+                  newInStock: Boolean(matchedTier.inStock),
+                  verifiedUrl: matchedTier.sourceUrl || `${activeOrigin}/products/${rawHandle}?variant=${variantId}`,
+                  scrapedIdentifier: matchedTier.sourceIdentifier,
+                  candidateProductImageUrl: shopifyImg,
+                });
+                continue;
+              }
+            }
+
             const vPrice = parsePrice(String(matchedVar.price));
             if (!vPrice || vPrice <= 0) continue;
             const vCompare = matchedVar.compare_at_price ? parsePrice(String(matchedVar.compare_at_price)) : null;
@@ -293,7 +325,6 @@ export async function sweepTelemart(
                 ? matchedVar.available === true
                 : Number(matchedVar.inventory_quantity) > 0;
             const verifiedUrl = `${activeOrigin}/products/${rawHandle}?variant=${variantId}`;
-            const shopifyImg = extractShopifyPrimaryImageUrl(raw) || defaultExtracted?.imageUrl || null;
             candidates.push({
               existing,
               newPrice: vPrice,
@@ -308,7 +339,6 @@ export async function sweepTelemart(
             const verifiedUrl = variantId
               ? `${activeOrigin}/products/${rawHandle}?variant=${variantId}`
               : `${activeOrigin}/products/${rawHandle}`;
-            const shopifyImg = extractShopifyPrimaryImageUrl(raw) || defaultExtracted.imageUrl || null;
             candidates.push({
               existing,
               newPrice: defaultExtracted.price,

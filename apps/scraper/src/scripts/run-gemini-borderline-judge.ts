@@ -255,12 +255,15 @@ async function main() {
 
     let key: string | null = null;
     const semKey = buildSemanticBlockingKey(brand, p.category_slug, clean, firstUrl);
-    if (semKey && (family === 'audio' || family === 'wearables')) {
+    if (semKey && (family === 'audio' || family === 'wearables' || family === 'mobile')) {
       key = `sem:${semKey}`;
     } else if (bmk.baseKey) {
       const parts = bmk.baseKey.split('|');
       const isDev = parts[0] === 'mobile' || parts[0] === 'tablet' || parts[0] === 'laptop';
-      const rest = (isDev ? parts.slice(2) : parts.slice(1)).join('|');
+      let rest = (isDev ? parts.slice(2) : parts.slice(1)).join('|');
+      if (isDev && family === 'mobile') {
+        rest = rest.replace(/\bgalaxy\b/g, ' ').replace(/\s+/g, ' ').trim();
+      }
       if (rest) key = `bmk:${family}|${brand}|${rest}`;
     } else if (sig.applianceModels.length === 1 && STRICT_APPLIANCE_PREFIXES.has(sig.applianceModels[0].family)) {
       const am = sig.applianceModels[0];

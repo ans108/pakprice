@@ -6,7 +6,7 @@
  * variant separation across scrapers, live matching, API search, and catalog backfill.
  */
 
-import { extractRamFromTitle, extractStorageFromTitle } from './normalize';
+import { extractRamFromTitle, extractStorageFromTitle, extractSpaceRamStoragePair } from './normalize';
 import { normalizeSemanticText } from './semanticNormalize';
 
 export type PtaStatus = 'pta' | 'non-pta' | 'jv' | 'cpid' | null;
@@ -52,6 +52,10 @@ const SPAM_PHRASES: ReadonlyArray<RegExp> = [
   /\b(?:genuine|authentic)\s+(?:product|item)\b/gi,
   /\b(?<!guess\s)original\s+(?:product|warranty|box)\b/gi,
   /\b100%\s*original\b/gi,
+  /\bmobile\s+sets?\b/gi,
+  /\bmobile\s+phones?\b/gi,
+  /\bsmart\s*phones?\b/gi,
+  /\bhandsets?\b/gi,
 ];
 
 const KNOWN_COLOR_NAMES: ReadonlyArray<{ re: RegExp; label: string }> = [
@@ -59,16 +63,21 @@ const KNOWN_COLOR_NAMES: ReadonlyArray<{ re: RegExp; label: string }> = [
   { re: /\bdesert\s+titanium\b/i, label: 'Desert Titanium' },
   { re: /\bblack\s+titanium\b/i, label: 'Black Titanium' },
   { re: /\bwhite\s+titanium\b/i, label: 'White Titanium' },
+  { re: /\btitanium\s+(?:black|gr[ae]y|silver|violet|yellow|blue|green|orange|white|gold|whitesilver|pinkgold)\b/i, label: '' },
   { re: /\bspace\s+gr[ae]y\b/i, label: 'Space Gray' },
   { re: /\bspace\s+black\b/i, label: 'Space Black' },
-  { re: /\bmidnight\s+black\b/i, label: 'Midnight Black' },
-  { re: /\bsky\s+teal\b/i, label: 'Sky Teal' },
+  { re: /\bmidnight\s+(?:black|blue|green|purple)\b/i, label: '' },
+  { re: /\bcobalt\s+violet\b/i, label: 'Cobalt Violet' },
+  { re: /\bice\s+blue\b/i, label: 'Ice Blue' },
+  { re: /\bsky\s+(?:teal|blue)\b/i, label: '' },
   { re: /\bcelestial\s+purple\b/i, label: 'Celestial Purple' },
   { re: /\blight\s+violet\b/i, label: 'Light Violet' },
   { re: /\bobsidian\s+black\b/i, label: 'Obsidian Black' },
+  { re: /\b(?:navy|arctic|pacific|sierra|alpine|cosmic|forest|sage|mint|emerald|coral|pearl|frost|charcoal|marble|amber|olive|pastel|deep|rose|champagne|graphite|aurora)\s+(?:blue|green|red|gold|white|silver|black|gr[ae]y|orange|purple|violet|pink|yellow)\b/i, label: '' },
   { re: /\bawesome\s+(?:navy|iceblue|lilac|lemon|graphite|charcoal|olive|pink|black|white)\b/i, label: '' },
   { re: /\bphantom\s+(?:black|silver|white|green|violet)\b/i, label: '' },
   { re: /\bmystic\s+(?:black|silver|bronze|green|white)\b/i, label: '' },
+  { re: /\bblueberry\b/i, label: 'Blueberry' },
   { re: /\bgraphite\b/i, label: 'Graphite' },
   { re: /\btitanium\b/i, label: 'Titanium' },
   { re: /\bmidnight\b/i, label: 'Midnight' },
@@ -392,11 +401,11 @@ export function extractBaseModelKey(
 
   let stem = cleaned;
 
-  // Strip long spec essays after comma (e.g. Naheed: "Samsung A07 Smartphone, 6.7 Inches PLS LCD Display, 6 + 128GB...")
+  // Strip noisy mobile descriptors & long spec essays after comma (e.g. Naheed: "Samsung A07 Smartphone, 6.7 Inches...", "Mobile Set", "Handset")
   stem = stem.replace(/,\s*\d+(?:\.\d+)?\s*(?:inch|in\b).*$/i, ' ');
   stem = stem.replace(/\b\d{4,5}\s*mah\b.*$/i, ' ');
   stem = stem.replace(/\bip\d{2}\b.*$/i, ' ');
-  stem = stem.replace(/\bsmart\s*phone\b|\bmobile\s*phone\b/gi, ' ');
+  stem = stem.replace(/\b(?:smart\s*phones?|mobile\s*sets?|mobile\s*phones?|handsets?)\b/gi, ' ');
 
   // Strip PTA / CPID / JV / SIM / warranty suffixes
   stem = stem
@@ -405,7 +414,12 @@ export function extractBaseModelKey(
     .replace(/\bpta\s*approved\b/gi, ' ')
     .replace(/\bpta\b/gi, ' ');
 
-  // Strip RAM/storage combinations and standalone storage/RAM tokens (including 1TB/2TB/4TB/8TB + SSD)
+  // Strip RAM/storage combinations and standalone storage/RAM tokens (including "12 256GB" & 1TB/2TB/4TB/8TB + SSD)
+  let spacePair = extractSpaceRamStoragePair(stem);
+  while (spacePair) {
+    stem = `${stem.slice(0, spacePair.index)} ${stem.slice(spacePair.index + spacePair.matchText.length)}`.replace(/\s+/g, ' ').trim();
+    spacePair = extractSpaceRamStoragePair(stem);
+  }
   stem = stem
     .replace(/\(\s*\d{1,4}\s*(?:gb|tb)(?:\s*[-–,/+\s]\s*\d{1,3}\s*gb(?:\s*ram)?)?\s*\)/gi, ' ')
     .replace(/\(\s*\d{1,3}\s*(?:gb)?\s*[-–,/+\s]\s*\d{1,4}\s*(?:gb|tb)\s*\)/gi, ' ')

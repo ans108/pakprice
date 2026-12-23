@@ -6,6 +6,8 @@
 import {
   cleanCanonicalTitle,
   extractBaseModelKey,
+  extractRamFromTitle,
+  extractStorageFromTitle,
   expandPakistaniSearchQuery,
   hasAccessoryIntent,
   isAccessoryTitle,
@@ -140,6 +142,48 @@ assert(hasAccessoryIntent('usb-c charger') === true, 'hasAccessoryIntent true fo
 // 6. Relative freshness formatter
 assert(formatRelativeFreshness(new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()) === 'Updated 3h ago', 'Formats 3h ago cleanly');
 assert(formatRelativeFreshness(new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString()) === 'Updated yesterday', 'Formats yesterday cleanly');
+
+// 7. Space-separated RAM + "Mobile Set" + Compound Colors + Dropped "Galaxy"
+assert(
+  cleanCanonicalTitle('Samsung S26 Ultra 12 256GB Cobalt Violet Mobile Set', 'mobiles') ===
+    'Samsung S26 Ultra 12 256GB Cobalt Violet',
+  'Strips "Mobile Set" suffix cleanly'
+);
+assert(
+  cleanCanonicalTitle('Vivo Y28 8 128GB Smart Phone Handset', 'mobiles') === 'Vivo Y28 8 128GB',
+  'Strips "Smart Phone" and "Handset" suffixes cleanly'
+);
+
+const s26Naheed = extractBaseModelKey(
+  'Samsung S26 Ultra 12 256GB Cobalt Violet Mobile Set',
+  'Samsung',
+  'mobiles'
+);
+const s26Can = extractBaseModelKey('Samsung Galaxy S26 Ultra', 'Samsung', 'mobiles');
+assert(
+  s26Naheed.baseKey !== '' &&
+    s26Naheed.baseKey === s26Can.baseKey &&
+    s26Naheed.parentDisplayName === 'Samsung Galaxy S26 Ultra',
+  'Samsung S26 Ultra 12 256GB Cobalt Violet Mobile Set maps to Samsung Galaxy S26 Ultra',
+  { s26Naheed, s26Can }
+);
+assert(
+  s26Naheed.extractedRamGb === 12 &&
+    s26Naheed.extractedStorageGb === 256 &&
+    s26Naheed.extractedColor === 'Cobalt Violet',
+  'Extracts RAM=12GB, Storage=256GB, and Color=Cobalt Violet cleanly',
+  s26Naheed
+);
+
+// Space-separated RAM guard against model numbers
+assert(extractRamFromTitle('Samsung S26 Ultra 12 256GB Cobalt Violet Mobile Set') === 12, 'Extracts 12 from "12 256GB"');
+assert(extractStorageFromTitle('Samsung S26 Ultra 12 256GB Cobalt Violet Mobile Set') === 256, 'Extracts 256 from "12 256GB"');
+assert(extractRamFromTitle('Vivo Y28 8 128GB') === 8, 'Extracts 8 from "8 128GB"');
+assert(extractRamFromTitle('Samsung A07 4 64GB') === 4, 'Extracts 4 from "4 64GB"');
+assert(extractRamFromTitle('Apple iPhone 16 256GB') === null, 'Does NOT misparse iPhone 16 as 16GB RAM');
+assert(extractRamFromTitle('Xiaomi Redmi Note 12 256GB') === null, 'Does NOT misparse Redmi Note 12 as 12GB RAM');
+assert(extractRamFromTitle('Xiaomi Redmi 12 128GB') === null, 'Does NOT misparse Redmi 12 as 12GB RAM');
+assert(extractRamFromTitle('Xiaomi 12 256GB') === null, 'Does NOT misparse Xiaomi 12 as 12GB RAM');
 
 console.log(`\n══════════════════════════════════════════════════`);
 console.log(`  RESULTS: ${passed} passed, ${failed} failed`);

@@ -220,9 +220,13 @@ function extractDeviceLineKey(text: string): string | null {
   const iphoneNum = s.match(/\biphone\s*(\d{1,2})([es])?\b/i);
   if (iphoneNum) return `iphone-${iphoneNum[1]}${(iphoneNum[2] || '').toLowerCase()}`;
 
-  // Samsung Galaxy A/S/M/F/Z series (with optional "Galaxy")
+  // Samsung Galaxy A/S/M/F/Z series (with optional "Galaxy", excluding Tab/Watch/Buds/Book)
   const samsung = s.match(/\b(?:samsung\s+)?(?:galaxy\s+)?([asmfz]\d{1,2})([se]|fe)?\b/i);
-  if (samsung && /\b(?:samsung|galaxy)\b/i.test(s)) {
+  if (
+    samsung &&
+    /\b(?:samsung|galaxy)\b/i.test(s) &&
+    !/\b(?:tab|watch|buds|book)\s+[asmfz]\d/i.test(s)
+  ) {
     return `galaxy-${samsung[1].toLowerCase()}${(samsung[2] || '').toLowerCase()}`;
   }
 
@@ -652,9 +656,14 @@ export function resolveCategoryFamily(categorySlug: string | null | undefined, t
   return cat || 'other';
 }
 
+const OPTIONAL_MOBILE_SUBBRAND_PREFIXES = /^(?:galaxy)-/;
+
 /**
  * Build a deterministic semantic entity blocking key shared by the Cross-Store
- * Recall Linker and unit tests (e.g. "qcy|audio|t13-anc").
+ * Recall Linker and unit tests:
+ *   - "QCY T13 ANC Wireless Earphones"      -> "qcy|audio|t13-anc"
+ *   - "Samsung S26 Ultra"                   -> "samsung|mobiles|s26-ultra"
+ *   - "Samsung Galaxy S26 Ultra 12 256GB"   -> "samsung|mobiles|s26-ultra"
  */
 export function buildSemanticBlockingKey(
   brandSlug: string,
@@ -667,17 +676,21 @@ export function buildSemanticBlockingKey(
   const sig = extractIdentitySignature(title, url, categorySlug);
   if (sig.isAccessory) return null;
   const family = resolveCategoryFamily(categorySlug, title);
+  const blockCategory = family === 'mobile' ? 'mobiles' : family;
 
   if (sig.deviceLineKey) {
-    // Strip redundant brand prefix inside deviceLineKey (e.g. "qcy-t13" -> "t13")
-    const coreLine = sig.deviceLineKey.startsWith(`${brand}-`)
+    // Strip redundant brand prefix and optional marketing sub-brand words (e.g. "galaxy-s26" -> "s26", "qcy-t13" -> "t13")
+    let coreLine = sig.deviceLineKey.startsWith(`${brand}-`)
       ? sig.deviceLineKey.slice(brand.length + 1)
       : sig.deviceLineKey;
+    if (family === 'mobile') {
+      coreLine = coreLine.replace(OPTIONAL_MOBILE_SUBBRAND_PREFIXES, '');
+    }
     const modSuffix = sig.tierModifiers.filter((m) =>
       ['pro_max', 'pro_plus', 'pro', 'plus', 'ultra', 'lite', 'mini', 'fe', 'se', 'air', 'fold', 'flip', 'duo', 'note', '5g', 'anc', 't_suffix', 'e_suffix', 's_suffix'].includes(m)
     );
     const keyPart = [coreLine, ...modSuffix].join('-');
-    return `${brand}|${family}|${keyPart}`;
+    return `${brand}|${blockCategory}|${keyPart}`;
   }
   return null;
 }

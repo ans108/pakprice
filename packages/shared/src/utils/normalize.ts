@@ -389,11 +389,52 @@ export function extractRamFromTitle(title: string): number | null {
   const compactPair = extractCompactRamStoragePair(s);
   if (compactPair) return compactPair.ram;
 
+  // Space-separated RAM without trailing "GB", e.g. "12 256GB", "8 128GB", "4 64GB"
+  const spacePair = extractSpaceRamStoragePair(s);
+  if (spacePair) return spacePair.ram;
+
   return null;
 }
 
 const COMPACT_SLASH_RAMS = new Set([2, 3, 4, 6, 8, 12, 16, 24, 32]);
 const COMPACT_SLASH_STORAGES = new Set([16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192]);
+
+const MODEL_SERIES_PREFIXES = new Set([
+  'iphone', 'ipad', 'macbook', 'redmi', 'note', 'poco', 'pixel', 'galaxy', 'series',
+  'watch', 'tab', 'pad', 'mi', 'oneplus', 'realme', 'honor', 'reno', 'find',
+  'camon', 'spark', 'pova', 'hot', 'zero', 'pop', 'smart', 'magic', 'gt', 'edge',
+  'razr', 'nord', 'xperia', 'aquos', 'surface', 'gen', 'model', 'version', 'v',
+  'mark', 'mk', 'xiaomi', 'samsung', 'oppo', 'vivo', 'tecno', 'infinix', 'itel',
+  'huawei', 'nokia', 'motorola', 'apple', 'sony', 'google', 'nothing',
+]);
+
+/**
+ * Extract space-separated RAM+storage pairs where RAM omits "GB" (e.g. "12 256GB",
+ * "8 128GB", "4 64GB", "12 1TB"), while guarding against model numbers like
+ * "iPhone 16 256GB", "Redmi 12 128GB", or "Redmi Note 12 256GB".
+ */
+export function extractSpaceRamStoragePair(
+  s: string
+): { ram: number; storage: number; matchText: string; index: number } | null {
+  const re = /(?<![\d/+.-])\b(\d{1,2})\s+(\d{2,4})\s*(GB|TB)\b(?!\s*RAM\b)/gi;
+  for (const m of s.matchAll(re)) {
+    const ram = parseInt(m[1], 10);
+    const unit = m[3].toUpperCase();
+    const storage = parseInt(m[2], 10) * (unit === 'TB' ? 1024 : 1);
+    if (!COMPACT_SLASH_RAMS.has(ram) || !COMPACT_SLASH_STORAGES.has(storage) || storage <= ram) {
+      continue;
+    }
+    const idx = m.index ?? 0;
+    const prefix = s.slice(0, idx).trim();
+    const prevWordMatch = prefix.match(/([a-z0-9]+)\s*$/i);
+    const prevWord = prevWordMatch ? prevWordMatch[1].toLowerCase() : '';
+    if (!prevWord || MODEL_SERIES_PREFIXES.has(prevWord)) {
+      continue;
+    }
+    return { ram, storage, matchText: m[0], index: idx };
+  }
+  return null;
+}
 
 function extractCompactRamStoragePair(s: string): { ram: number; storage: number } | null {
   const matches = [
@@ -461,6 +502,9 @@ export function extractStorageFromTitle(title: string): number | null {
 
   const compactPair = extractCompactRamStoragePair(s);
   if (compactPair) return compactPair.storage;
+
+  const spacePair = extractSpaceRamStoragePair(s);
+  if (spacePair) return spacePair.storage;
 
   return null;
 }

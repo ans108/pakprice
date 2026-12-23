@@ -1244,6 +1244,87 @@ section('Increment 10C — PriceOye DISCONTINUED, All-Sold-Out & Shopify availab
   );
 }
 
+// ============================================================
+// 16. Telemart Multi-Storage Shopify Variant Grouping Tests
+// ============================================================
+section('Telemart Multi-Storage Shopify Variant Grouping');
+{
+  const s26UltraShopifyJs = {
+    id: 9428460000000,
+    title: 'Samsung Galaxy S26 Ultra Dual Sim With Official Warranty',
+    handle: 'samsung-galaxy-s26-ultra-dual-sim-with-official-warranty',
+    vendor: 'Samsung',
+    type: 'Smart Phone',
+    options: [
+      { name: 'Storage', position: 1, values: ['12GB/256GB', '12GB/512GB'] },
+      { name: 'Color', position: 2, values: ['Black', 'Ice Blue', 'White', 'Voilet'] },
+    ],
+    images: [{ src: 'https://cdn.shopify.com/s/files/1/0830/0897/9164/files/s26u.png?v=1' }],
+    variants: [
+      { id: 51110448398556, title: '12GB/256GB / Black', option1: '12GB/256GB', option2: 'Black', price: 38944900, compare_at_price: 48431100, available: true, sku: 'TM-S26U12/256-BK' },
+      { id: 51110448431324, title: '12GB/256GB / Ice Blue', option1: '12GB/256GB', option2: 'Ice Blue', price: 38944900, compare_at_price: 48431100, available: true, sku: 'TM-S26U12/256-BL' },
+      { id: 51110448496860, title: '12GB/256GB / Voilet', option1: '12GB/256GB', option2: 'Voilet', price: 38944900, compare_at_price: 48431100, available: false, sku: 'TM-S26U12/256-VLT' },
+      { id: 51110448529628, title: '12GB/512GB / Black', option1: '12GB/512GB', option2: 'Black', price: 43944900, compare_at_price: 55806100, available: false, sku: 'TM-S26U12/512-BK' },
+      { id: 51110448562396, title: '12GB/512GB / Ice Blue', option1: '12GB/512GB', option2: 'Ice Blue', price: 43944900, compare_at_price: 55806100, available: false, sku: 'TM-S26U12/512-BL' },
+    ],
+  };
+
+  const allSoldTiers = telemartScraper.extractAllVariantsFromShopifyProduct(
+    s26UltraShopifyJs,
+    'https://www.telex.pk',
+    { pricesInMinorUnits: true }
+  );
+  assert(allSoldTiers.length === 2, 'Collapses 5 color variants into 2 canonical storage tiers', allSoldTiers.length);
+  const t256 = allSoldTiers.find((t) => t.ramGb === 12 && t.storageGb === 256);
+  const t512 = allSoldTiers.find((t) => t.ramGb === 12 && t.storageGb === 512);
+  assert(
+    t256?.price === 389449 && t256?.originalPrice === 484311 && t256?.inStock === true && t256?.sourceUrl.includes('variant=51110448398556'),
+    'Telemart 12GB/256GB converts minor units once (389449, never 3894) and reports In Stock',
+    t256
+  );
+  assert(
+    t512?.price === 439449 && t512?.originalPrice === 558061 && t512?.inStock === false && t512?.sourceIdentifier === '9428460000000:12gb:512gb',
+    'Telemart 12GB/512GB with all colors unavailable reports Out of Stock at Rs. 439,449',
+    t512
+  );
+
+  // Mixed color availability inside 12GB/512GB: Black OOS, Ice Blue In Stock -> inStock=true picking Ice Blue
+  const mixedJs = {
+    ...s26UltraShopifyJs,
+    variants: [
+      ...s26UltraShopifyJs.variants.slice(0, 4),
+      { id: 51110448562396, title: '12GB/512GB / Ice Blue', option1: '12GB/512GB', option2: 'Ice Blue', price: 43944900, compare_at_price: 55806100, available: true, sku: 'TM-S26U12/512-BL' },
+    ],
+  };
+  const mixedTiers = telemartScraper.extractAllVariantsFromShopifyProduct(
+    mixedJs,
+    'https://www.telex.pk',
+    { pricesInMinorUnits: true }
+  );
+  const mixed512 = mixedTiers.find((t) => t.ramGb === 12 && t.storageGb === 512);
+  assert(
+    mixed512?.inStock === true && mixed512?.sourceUrl.includes('variant=51110448562396'),
+    'Telemart collapses colors using anyVariantInTierAvailable and picks available Ice Blue variant',
+    mixed512
+  );
+
+  // Decimal string /products.json payload (pricesInMinorUnits: false)
+  const decimalJson = {
+    ...s26UltraShopifyJs,
+    variants: s26UltraShopifyJs.variants.map((v) => ({
+      ...v,
+      price: (v.price / 100).toFixed(2),
+      compare_at_price: (v.compare_at_price / 100).toFixed(2),
+    })),
+  };
+  const decTiers = telemartScraper.extractAllVariantsFromShopifyProduct(decimalJson, 'https://www.telex.pk');
+  assert(
+    decTiers.length === 2 && decTiers[0].price === 389449 && decTiers[1].price === 439449,
+    'Telemart /products.json decimal string payload parses identical PKR prices',
+    decTiers.map((t) => t.price)
+  );
+}
+
 console.log('\n══════════════════════════════════════════════════');
 console.log(`  RESULTS: ${passed} passed, ${failed} failed`);
 console.log('══════════════════════════════════════════════════\n');

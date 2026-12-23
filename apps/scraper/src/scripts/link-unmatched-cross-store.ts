@@ -249,9 +249,11 @@ function indexProductForBlocking(p: LoadedProduct, knownBrandSlugs: Set<string>)
 
   let blockKey: string | null = null;
   if (!sig.isAccessory && brandGroup) {
-    // 1. Semantic device/audio blocking key (e.g. "qcy|audio|t13-anc") handles ANC <-> Active Noise Cancelling!
+    // 1. Semantic device/audio blocking key handles:
+    //      - ANC <-> Active Noise Cancelling ("qcy|audio|t13-anc")
+    //      - Dropped optional marketing sub-brand words ("Samsung S26 Ultra" === "Samsung Galaxy S26 Ultra" -> "samsung|mobiles|s26-ultra")
     const semanticKey = buildSemanticBlockingKey(brandGroup, p.category_slug, cleanTitle, firstUrl);
-    if (semanticKey && (catGroup === 'audio' || catGroup === 'wearables')) {
+    if (semanticKey && (catGroup === 'audio' || catGroup === 'wearables' || catGroup === 'mobile')) {
       blockKey = `sem:${semanticKey}`;
     } else if (bmk.baseKey) {
       // bmk.baseKey format:
@@ -259,7 +261,10 @@ function indexProductForBlocking(p: LoadedProduct, knownBrandSlugs: Set<string>)
       //   Appliance -> "haier|hsu-19hfab|1.5 ton|ac" or "haier|hrf-316ep|11 cft|refrigerator" (drop brand only -> slice(1))
       const parts = bmk.baseKey.split('|');
       const isDeviceKey = parts[0] === 'mobile' || parts[0] === 'tablet' || parts[0] === 'laptop';
-      const rest = (isDeviceKey ? parts.slice(2) : parts.slice(1)).join('|');
+      let rest = (isDeviceKey ? parts.slice(2) : parts.slice(1)).join('|');
+      if (isDeviceKey && catGroup === 'mobile') {
+        rest = rest.replace(/\bgalaxy\b/g, ' ').replace(/\s+/g, ' ').trim();
+      }
       if (rest) {
         blockKey = `bmk:${catGroup}|${brandGroup}|${rest}`;
       }

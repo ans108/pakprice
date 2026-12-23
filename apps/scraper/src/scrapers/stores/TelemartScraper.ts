@@ -9,7 +9,12 @@ import {
   normalizeWhitespace,
   normalizeImageUrl,
 } from '../../utils/scraperUtils';
-import { extractRamFromTitle, extractStorageFromTitle } from '@pakprice/shared';
+import {
+  cleanCanonicalTitle,
+  extractRamFromTitle,
+  extractStorageFromTitle,
+  extractSpaceRamStoragePair,
+} from '@pakprice/shared';
 
 /** Safety bounds for Telemart collection traversal */
 const MAX_PAGES_PER_COLLECTION = 20;
@@ -228,6 +233,201 @@ export class TelemartScraper extends BaseScraper {
       storageGb,
       color: null,
     };
+  }
+
+  /**
+   * Multi-variant storage/RAM extraction for Telemart Shopify mobile & tablet products.
+   * Groups color variants (Black / Ice Blue / White / Violet) into ONE offer per canonical
+   * (ramGb, storageGb) tier where `inStock = anyVariantInTierAvailable`, selecting the
+   * lowest in-stock price (or lowest OOS price if every color in that tier is sold out).
+   *
+   * Returns `[defaultOffer]` when `< 2` distinct storage/RAM tiers exist so non-tiered
+   * products preserve 100% backward-compatible behavior.
+   */
+  public extractAllVariantsFromShopifyProduct(
+    raw: any,
+    baseUrl: string = 'https://www.telemart.pk',
+    options?: { pricesInMinorUnits?: boolean }
+  ): ScrapedProductSchemaType[] {
+    const parseNormalizedMoney = (val: unknown): number | null => {
+      if (val === null || val === undefined || val === '') return null;
+      const num = typeof val === 'string' ? parseFloat(val) : Number(val);
+      if (!Number.isFinite(num) || num <= 0) return null;
+      return Math.round(num);
+    };
+
+    const parseRawMoney = (val: unknown): number | null => {
+      if (val === null || val === undefined || val === '') return null;
+      const num = typeof val === 'string' ? parseFloat(val) : Number(val);
+      if (!Number.isFinite(num) || num <= 0) return null;
+      return options?.pricesInMinorUnits ? Math.round(num / 100) : Math.round(num);
+    };
+
+    const normalizeRawForBase = () => {
+      if (!options?.pricesInMinorUnits || !raw || !Array.isArray(raw.variants)) return raw;
+      return {
+        ...raw,
+        variants: raw.variants.map((v: any) => ({
+          ...v,
+          price: parseRawMoney(v?.price) ?? 0,
+          compare_at_price: parseRawMoney(v?.compare_at_price),
+        })),
+      };
+    };
+
+    const normalizedRaw = normalizeRawForBase();
+    const base = this.extractFromShopifyProduct(normalizedRaw, baseUrl);
+    if (!base) return [];
+
+    const variants: any[] = Array.isArray(normalizedRaw?.variants) ? normalizedRaw.variants : [];
+    if (variants.length < 2) return [base];
+
+    const productType = String(normalizedRaw?.product_type || normalizedRaw?.type || '').toLowerCase();
+    const optionNames = Array.isArray(normalizedRaw?.options)
+      ? normalizedRaw.options.map((o: any) => String(typeof o === 'string' ? o : o?.name || '').toLowerCase())
+      : [];
+    const hasStorageOption = optionNames.some((n: string) =>
+      /\b(?:storage|memory|ram|capacity|rom|ssd|size|configuration)\b/.test(n)
+    );
+    const isMobileOrTablet =
+      /\b(?:smart\s*phones?|mobiles?|tablets?|ipads?|phones?|handsets?)\b/.test(productType) ||
+      /\b(?:iphone|galaxy\s*[aszmfe]\d|samsung\s+[aszmfe]\d|redmi|poco|infinix|tecno|vivo|oppo|realme|honor|oneplus|pixel|itel|ipad)\b/i.test(
+        base.name
+      );
+
+    if (!isMobileOrTablet && !hasStorageOption) {
+      return [base];
+    }
+
+    const titleRam = extractRamFromTitle(base.name);
+    const titleStorage = extractStorageFromTitle(base.name);
+
+    interface VariantCand {
+      variant: any;
+      ramGb: number | null;
+      storageGb: number | null;
+      price: number;
+      originalPrice: number | null;
+      inStock: boolean;
+      index: number;
+    }
+
+    const groups = new Map<string, { ramGb: number | null; storageGb: number | null; cands: VariantCand[] }>();
+    const hasBooleanAvail = variants.some((v: any) => typeof v?.available === 'boolean');
+
+    for (let idx = 0; idx < variants.length; idx++) {
+      const v = variants[idx];
+      if (!v || typeof v !== 'object') continue;
+      // Use parseNormalizedMoney because normalizedRaw already converted minor units once
+      const price = parseNormalizedMoney(v.price);
+      if (!price || price <= 0) continue;
+
+      const compare = parseNormalizedMoney(v.compare_at_price);
+      const originalPrice = compare && compare > price ? compare : null;
+      const inStock = hasBooleanAvail
+        ? v.available === true
+        : Number(v.inventory_quantity) > 0;
+
+      const optText = [v.option1, v.option2, v.option3, v.title]
+        .filter((x) => typeof x === 'string' && x.trim() && !/^default title$/i.test(x.trim()))
+        .join(' ');
+      const ramGb = extractRamFromTitle(optText) ?? titleRam;
+      const storageGb = extractStorageFromTitle(optText) ?? titleStorage;
+
+      if (ramGb === null && storageGb === null) continue;
+
+      const tierKey = `${ramGb ?? 'null'}:${storageGb ?? 'null'}`;
+      let grp = groups.get(tierKey);
+      if (!grp) {
+        grp = { ramGb, storageGb, cands: [] };
+        groups.set(tierKey, grp);
+      }
+      grp.cands.push({ variant: v, ramGb, storageGb, price, originalPrice, inStock, index: idx });
+    }
+
+    if (groups.size < 2) {
+      return [base];
+    }
+
+    // Build clean root name without marketing spam or embedded RAM/storage tokens
+    let rootName = cleanCanonicalTitle(base.name, 'mobiles');
+    let sp = extractSpaceRamStoragePair(rootName);
+    while (sp) {
+      rootName = `${rootName.slice(0, sp.index)} ${rootName.slice(sp.index + sp.matchText.length)}`
+        .replace(/\s+/g, ' ')
+        .trim();
+      sp = extractSpaceRamStoragePair(rootName);
+    }
+    rootName = rootName
+      .replace(/\(\s*\d{1,4}\s*(?:GB|TB)(?:\s*[-–,/+\s]\s*\d{1,3}\s*GB(?:\s*RAM)?)?\s*\)/gi, ' ')
+      .replace(/\b\d{1,4}\s*(?:GB|TB)\s*[-–]\s*\d{1,3}\s*GB\s*RAM\b/gi, ' ')
+      .replace(/\b\d{1,3}\s*GB\s*[\/+, ]\s*\d{1,4}\s*(?:GB|TB)\b/gi, ' ')
+      .replace(/\b\d{1,2}\s*(?:GB)?\s*[\/+]\s*\d{2,4}\s*(?:GB|TB)\b/gi, ' ')
+      .replace(/\b(?:16|32|64|128|256|512)\s*GB\b|\b[1248]\s*TB\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() || base.name;
+
+    const handle = String(normalizedRaw?.handle || '').trim();
+    const baseProductId = String(normalizedRaw?.id || base.sourceIdentifier || handle);
+    const firstVariantId = variants[0]?.id !== undefined && variants[0]?.id !== null ? String(variants[0].id) : null;
+
+    const results: ScrapedProductSchemaType[] = [];
+    for (const grp of groups.values()) {
+      const inStockCands = grp.cands.filter((c) => c.inStock);
+      const pool = inStockCands.length > 0 ? inStockCands : grp.cands;
+      pool.sort((a, b) => a.price - b.price || a.index - b.index);
+      const chosen = pool[0];
+
+      const isPrimaryTier =
+        (firstVariantId !== null && grp.cands.some((c) => String(c.variant?.id) === firstVariantId)) ||
+        chosen.index === 0;
+
+      const storageLabel =
+        grp.storageGb !== null
+          ? grp.storageGb >= 1024 && grp.storageGb % 1024 === 0
+            ? `${grp.storageGb / 1024}TB`
+            : `${grp.storageGb}GB`
+          : null;
+      const specSuffix = [grp.ramGb !== null ? `${grp.ramGb}GB` : null, storageLabel]
+        .filter(Boolean)
+        .join(' ');
+      const variantName = specSuffix ? `${rootName} ${specSuffix}` : rootName;
+
+      const vId = chosen.variant?.id !== undefined && chosen.variant?.id !== null ? String(chosen.variant.id) : null;
+      const sourceUrl = handle
+        ? vId
+          ? `${baseUrl}/products/${handle}?variant=${vId}`
+          : `${baseUrl}/products/${handle}`
+        : base.sourceUrl;
+
+      const sourceIdentifier = isPrimaryTier
+        ? baseProductId
+        : `${baseProductId}:${grp.ramGb ?? 0}gb:${grp.storageGb ?? 0}gb`;
+
+      results.push({
+        ...base,
+        name: variantName,
+        sourceUrl,
+        sourceIdentifier,
+        sourceIdentifierType: 'product_id',
+        modelNumber: chosen.variant?.sku || base.modelNumber,
+        sku: chosen.variant?.sku || base.sku,
+        gtin: chosen.variant?.barcode || base.gtin,
+        price: chosen.price,
+        originalPrice: chosen.originalPrice,
+        inStock: inStockCands.length > 0,
+        ramGb: grp.ramGb,
+        storageGb: grp.storageGb,
+        color: null,
+      });
+    }
+
+    results.sort(
+      (a, b) =>
+        (a.storageGb ?? 0) - (b.storageGb ?? 0) ||
+        (a.ramGb ?? 0) - (b.ramGb ?? 0)
+    );
+    return results;
   }
 
   /**
