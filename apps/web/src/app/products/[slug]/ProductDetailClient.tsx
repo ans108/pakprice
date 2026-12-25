@@ -659,7 +659,7 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
               <h2 className="font-display text-sm font-bold text-[#111111] mb-3">
                 {variantsState.some((v) => v.ram_gb || v.storage_gb)
                   ? 'Select Storage / Configuration'
-                  : 'Select Finish / Option'}
+                  : 'Select Finish / Color'}
               </h2>
               <VariantSelector
                 variants={variantsState}

@@ -440,5 +440,64 @@ console.log('Running Increment 12 Identity Gate & Canonical Variant Key Tests...
   assert(tabSig.deviceLineKey === null, `Galaxy Tab S10 does not collide with phone deviceLineKey (got ${tabSig.deviceLineKey})`);
 }
 
+// 15. Increment 17 — Smart CFT rounding, Non-Inverter vs unmarked EP, and appliance finish keys
+{
+  const epRvsW = canOffersMatch(
+    { title: 'Haier 15 CFT E-Star Series (HRF-438EPB-R)', categorySlug: 'refrigerators' },
+    { title: 'Haier HRF-438EPB-W E-STAR Non Inverter Refrigerator', categorySlug: 'refrigerators' },
+    { priceA: 92000, priceB: 94500 }
+  );
+  assert(epRvsW.allowed, 'HRF-438EPB-R matches HRF-438EPB-W Non Inverter cleanly', JSON.stringify(epRvsW));
+
+  const epWvsUnmarked = canOffersMatch(
+    { title: 'Haier HRF-438EPB-W E-STAR Non Inverter Refrigerator', categorySlug: 'refrigerators' },
+    { title: 'Haier HRF-438EP Refrigerator', categorySlug: 'refrigerators' },
+    { priceA: 94500, priceB: 92000 }
+  );
+  assert(epWvsUnmarked.allowed, 'HRF-438EPB-W Non Inverter matches unmarked HRF-438EP', JSON.stringify(epWvsUnmarked));
+
+  const epVsIfVeto = canOffersMatch(
+    { title: 'Haier HRF-438EP Refrigerator', categorySlug: 'refrigerators' },
+    { title: 'Haier HRF-438 IFGA / IFPA / IFRA Digital Inverter 16 CFT Double Door Refrigerator', categorySlug: 'refrigerators' },
+    { priceA: 92000, priceB: 121399 }
+  );
+  assert(!epVsIfVeto.allowed, 'HRF-438EP MUST stay vetoed against HRF-438IF Inverter', JSON.stringify(epVsIfVeto));
+
+  const cft538Ep = canOffersMatch(
+    { title: 'Haier HRF-538 EPB EPC EPG EPR E Star 19 CFT Double Door Refrigerator', categorySlug: 'refrigerators' },
+    { title: 'Haier 18CFT Top Mount Refrigerator HRF-538EPR', categorySlug: 'refrigerators' },
+    { priceA: 113999, priceB: 107999 }
+  );
+  assert(cft538Ep.allowed, 'HRF-538EP 19 CFT matches HRF-538EPR 18 CFT (1-CFT rounding allowed)', JSON.stringify(cft538Ep));
+
+  const cft538Ia = canOffersMatch(
+    { title: 'Haier HRF-538IA 18 CFT Inverter Refrigerator', categorySlug: 'refrigerators' },
+    { title: 'Haier 19 CFT Inverter Anti-bacterial Series (HRF-538IARA+)', categorySlug: 'refrigerators' },
+    { priceA: 123999, priceB: 123999 }
+  );
+  assert(cft538Ia.allowed, 'HRF-538IA 18 CFT matches HRF-538IARA+ 19 CFT (1-CFT rounding allowed)', JSON.stringify(cft538Ia));
+
+  const iaVsEpVeto = canOffersMatch(
+    { title: 'Haier 19 CFT Inverter Anti-bacterial Series (HRF-538IARA+)', categorySlug: 'refrigerators' },
+    { title: 'Haier 18CFT Top Mount Refrigerator HRF-538EPR', categorySlug: 'refrigerators' },
+    { priceA: 123999, priceB: 107999 }
+  );
+  assert(!iaVsEpVeto.allowed, 'HRF-538IARA+ Inverter MUST stay vetoed against HRF-538EPR Non-Inverter', JSON.stringify(iaVsEpVeto));
+
+  const cftTooWide = canOffersMatch(
+    { title: 'Haier HRF-538EP 17 CFT Refrigerator', categorySlug: 'refrigerators' },
+    { title: 'Haier HRF-538EP 20 CFT Refrigerator', categorySlug: 'refrigerators' }
+  );
+  assert(!cftTooWide.allowed && cftTooWide.vetoReason === 'spec_mismatch', '3-CFT difference still strictly vetoed', JSON.stringify(cftTooWide));
+
+  const kEpbr = buildCanonicalVariantKey({ name: 'EPB-R (Red)' }, 'refrigerators');
+  const kEpbrRaw = buildCanonicalVariantKey({ name: 'EPB-R' }, 'refrigerators');
+  assert(kEpbr.key === 'epb-r' && kEpbr.key === kEpbrRaw.key, `EPB-R finish pills unify (${kEpbr.key})`);
+
+  const kIaraPlus = buildCanonicalVariantKey({ name: 'IARA+ (Red)' }, 'refrigerators');
+  const kIaraRaw = buildCanonicalVariantKey({ name: 'IARA - Red' }, 'refrigerators');
+  assert(kIaraPlus.key === 'iara' && kIaraPlus.key === kIaraRaw.key, `IARA+ and IARA pills unify cleanly (${kIaraPlus.key})`);
+}
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

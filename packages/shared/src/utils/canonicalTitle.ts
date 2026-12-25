@@ -175,6 +175,8 @@ const APPLIANCE_FINISH_LABELS: Record<string, string> = {
   SA: 'Silver',
   WA: 'White',
   GA: 'Grey',
+  PA: 'Purple',
+  CG: 'Grey',
   BK: 'Black',
   WH: 'White',
   SL: 'Silver',
@@ -183,6 +185,57 @@ const APPLIANCE_FINISH_LABELS: Record<string, string> = {
   BL: 'Blue',
   GD: 'Gold',
 };
+
+const SINGLE_COLOR_MAP: Record<string, string> = {
+  R: 'Red',
+  W: 'White',
+  B: 'Black',
+  G: 'Grey',
+  S: 'Silver',
+  P: 'Purple',
+  BL: 'Blue',
+  RD: 'Red',
+  WH: 'White',
+  GR: 'Grey',
+  SL: 'Silver',
+  GD: 'Gold',
+  BK: 'Black',
+  RT: 'Red',
+};
+
+function formatApplianceSubCodeLabel(rawCode: string): { label: string; color: string | null } {
+  const code = rawCode.replace(/\s+/g, '').toUpperCase();
+  if (!code) return { label: code, color: null };
+
+  // Hyphenated color suffix: EPB-R -> "EPB-R (Red)", EPB-W -> "EPB-W (White)", IDB-RT -> "IDB-RT (Red)"
+  const hyphMatch = code.match(/^([A-Z0-9]+)-([A-Z]{1,2})(\+?)$/);
+  if (hyphMatch && SINGLE_COLOR_MAP[hyphMatch[2]]) {
+    const color = SINGLE_COLOR_MAP[hyphMatch[2]];
+    return { label: `${code} (${color})`, color };
+  }
+
+  // Trailing '+' finish code: IARA+ -> "IARA+ (Red)", IAPA+ -> "IAPA+ (Purple)"
+  if (code.endsWith('+')) {
+    const core = code.slice(0, -1);
+    const suf2 = core.slice(-2);
+    const color = APPLIANCE_FINISH_LABELS[suf2] || SINGLE_COLOR_MAP[core.slice(-1)] || null;
+    return { label: color ? `${code} (${color})` : code, color };
+  }
+
+  // Classic 4-char Haier finish code (preserves existing "EPBA - Black", "EPRA - Red" convention)
+  if (code.length >= 4 && APPLIANCE_FINISH_LABELS[code.slice(-2)]) {
+    const color = APPLIANCE_FINISH_LABELS[code.slice(-2)];
+    return { label: `${code} - ${color}`, color };
+  }
+
+  // 3-char finish code (e.g., EPR -> "EPR (Red)", EPG -> "EPG (Grey)", EPB -> "EPB (Black)")
+  if (code.length === 3 && SINGLE_COLOR_MAP[code.slice(-1)]) {
+    const color = SINGLE_COLOR_MAP[code.slice(-1)];
+    return { label: `${code} (${color})`, color };
+  }
+
+  return { label: code, color: null };
+}
 
 const APPLIANCE_CATEGORIES = new Set([
   'refrigerators',
@@ -290,74 +343,132 @@ export function extractBaseModelKey(
     );
 
   if (looksLikeAppliance) {
-    // Pattern A: Haier refrigerator multi-code slash or single suffix, e.g.:
+    // Pattern A: Haier refrigerator multi-code slash/space list OR single suffix (including -R, -W, +, TIF/TID 3-letter series):
     //   "HRF-316 EPB / EPC / EPG / EPR"
-    //   "HRF-316EPBA"
-    //   "HRF-316EPRA"
-    //   "HRF-316IFGA"
-    //   "HRF-316IPRA"
+    //   "HRF-538 EPB EPC EPG EPR E Star 19 CFT"
+    //   "HRF-438EPB-R", "HRF-438EPB-W", "HRF-438EP", "HRF-438EPR"
+    //   "HRF-538IARA+", "HRF-538IAPA", "HRF-538IA"
+    //   "HRF-438 IFGA / IFPA / IFRA", "HRF438IDB-RT"
     const hrfMatch = cleaned.match(
-      /\b(HRF)[\s-]*(\d{3,4})[\s-]*([A-Z]{2})([A-Z]{1,2})(?:\s*(?:\/|,)\s*([A-Z]{2,4}))*\b/i
+      /\b(HRF)[\s-]*(\d{3,4})[\s-]*(TI[A-Z]|[A-Z]{2})([A-Z]{0,3}(?:-[A-Z]{1,2})?\+?)((?:\s*(?:\/|,)\s*[A-Z0-9+-]+|\s+(?:EP|EB|IF|IP|IA|ID|TIF|TID)[A-Z]{1,3}(?:-[A-Z]{1,2})?\+?)*)/i
     );
     if (hrfMatch) {
       const prefix = hrfMatch[1].toUpperCase();
       const digits = hrfMatch[2];
       const series = hrfMatch[3].toUpperCase();
-      const fullMatchedToken = hrfMatch[0];
+      const firstSubTail = (hrfMatch[4] || '').toUpperCase();
+      const extraListRaw = (hrfMatch[5] || '').trim();
       const baseCode = `${prefix}-${digits}${series}`;
 
-      // Extract exact sub-code(s) preserved as variant label
-      const subCodes = fullMatchedToken
-        .replace(/HRF[\s-]*\d{3,4}[\s-]*/i, '')
-        .split(/\s*[\/,]\s*/)
-        .map((c) => c.replace(/\s+/g, '').toUpperCase())
-        .filter(Boolean);
+      // Collect clean finish sub-codes (e.g. ["EPB-R"], ["EPB","EPC","EPG","EPR"], ["IARA+"], or ["EP"])
+      const rawSubTokens: string[] = [];
+      const firstFullSub = `${series}${firstSubTail}`.trim();
+      if (firstFullSub) rawSubTokens.push(firstFullSub);
+      if (extraListRaw) {
+        for (const tok of extraListRaw.split(/[\s/,]+/)) {
+          const t = tok.trim().toUpperCase();
+          if (
+            t &&
+            /^(?:TI[A-Z]|EP|EB|IF|IP|IA|ID)[A-Z]{0,3}(?:-[A-Z]{1,2})?\+?$/.test(t)
+          ) {
+            rawSubTokens.push(t);
+          }
+        }
+      }
+      const subCodes = Array.from(new Set(rawSubTokens));
 
       let subLabel = subCodes.join('/');
-      if (subCodes.length === 1 && subCodes[0].length >= 4) {
-        const suffix2 = subCodes[0].slice(-2);
-        const finish = APPLIANCE_FINISH_LABELS[suffix2];
-        if (finish) subLabel = `${subCodes[0]} - ${finish}`;
+      let extractedColor: string | null = null;
+      if (subCodes.length === 1 && subCodes[0].length > series.length) {
+        const formatted = formatApplianceSubCodeLabel(subCodes[0]);
+        subLabel = formatted.label;
+        extractedColor = formatted.color;
+      } else if (subCodes.length === 1) {
+        subLabel = series;
       }
 
       const cftMatch = cleaned.match(/\b(\d{1,2}(?:\.\d)?)\s*CFT\b/i);
       const cftToken = cftMatch ? `${cftMatch[1]} CFT` : '';
-      const isInverter = /\binverter\b/i.test(cleaned);
-      const inferredBrand = brandClean || 'Haier';
-      const parentName = [
-        inferredBrand,
-        baseCode,
-        cftToken,
-        isInverter ? 'Inverter' : '',
-        'Refrigerator',
-      ]
+      const isTwinInverter = /\btwin\s+inverter\b/i.test(cleaned) || series === 'TIF';
+      const isDigitalInverter = /\bdigital\s+inverter\b/i.test(cleaned) || series === 'IF' || series === 'ID' || series === 'TID';
+      const isNonInverterSeries = series === 'EP' || series === 'EB';
+      const isExplicitInverter =
+        !isNonInverterSeries &&
+        !/\bnon[\s-]*inverter\b/i.test(cleaned) &&
+        (/\binverter\b/i.test(cleaned) || series === 'IA' || series === 'IP' || series === 'IF' || series === 'ID' || series === 'TIF' || series === 'TID');
+      const isEStar = /\be[\s-]*star\b/i.test(cleaned) || isNonInverterSeries;
+
+      const rawBrand = brandClean || 'Haier';
+      const inferredBrand = rawBrand === rawBrand.toLowerCase() ? rawBrand.replace(/\b\w/g, (c) => c.toUpperCase()) : rawBrand;
+      const typeLabel = isTwinInverter
+        ? 'Twin Inverter'
+        : isDigitalInverter && isExplicitInverter
+          ? 'Digital Inverter'
+          : isExplicitInverter
+            ? 'Inverter'
+            : isEStar
+              ? 'E-Star'
+              : '';
+      const parentName = [inferredBrand, baseCode, cftToken, typeLabel, 'Refrigerator']
         .filter(Boolean)
         .join(' ')
         .replace(/\s+/g, ' ')
         .trim();
 
-      const keyParts = [
-        inferredBrand.toLowerCase(),
-        baseCode.toLowerCase(),
-        cftToken.toLowerCase(),
-        isInverter ? 'inverter' : '',
-        'refrigerator',
-      ].filter(Boolean);
+      // Base key omits exact CFT so 18 CFT vs 19 CFT (or 15 CFT vs 16 CFT) on the SAME model+series
+      // ALWAYS enter the same bucket — identityGate enforces the <= 1.5 CFT safety bound!
+      const keyParts = [inferredBrand.toLowerCase(), baseCode.toLowerCase(), 'refrigerator'];
 
       return {
         baseKey: keyParts.join('|'),
         parentDisplayName: parentName,
         variantLabel: subLabel || null,
-        extractedColor:
-          subCodes.length === 1 && subCodes[0].length >= 4
-            ? APPLIANCE_FINISH_LABELS[subCodes[0].slice(-2)] || null
-            : null,
+        extractedColor,
         extractedRamGb: null,
         extractedStorageGb: null,
         extractedPtaStatus: null,
-        applianceSubCode: subCodes.join('/') || null,
+        applianceSubCode: subCodes.join('/') || series,
         isAccessory: false,
       };
+    }
+
+    // Pattern A2: Dawlance / PEL / Orient Refrigerator Series Color-Variant Unification
+    if (cat === 'refrigerators' || /\b(?:refrigerator|fridge)\b/i.test(cleaned)) {
+      const dawMatch = cleaned.match(/\b(?:REF[\s-]*)?(9\d{4})(?:\s*(WB|LF))?\b/i);
+      if (dawMatch && /\bdawlance\b/i.test(cleaned)) {
+        const num = dawMatch[1];
+        const variantSuffix = (dawMatch[2] || '').toUpperCase();
+        const isIot = /\biot\b/i.test(cleaned);
+        const seriesMatch = cleaned.match(
+          /\b(avante\s*\+|avante\s+plus|avante|digital\s+pro|chrome\s+pro|m[\s-]*chrome|chrome|acce\s+pro|acce|graze\s*\+|graze\s+plus|graze|nature\s+lock|lvs)\b/i
+        );
+        const rawSeries = seriesMatch ? seriesMatch[1].replace(/\s+/g, ' ').replace(/\s+plus\b/i, '+').trim() : '';
+        if (rawSeries) {
+          const normSeries = `${rawSeries.toLowerCase().replace(/[^a-z0-9+]+/g, '-')}${isIot ? '-iot' : ''}`;
+          const colorMatch =
+            cleaned.match(
+              /\b(cloud\s+white|platinum\s+silver|magnetic\s+red|hairline\s+black|hairline\s+silver|pearl\s+copper|gem\s+black|obsidian\s+black|noir|crimson|coral|diamond|maroon|purple|silver|black|red|white|grey|gray)\b/i
+            )?.[1] ||
+            extractColorFromTitle(
+              cleaned.replace(/\bseries\b|\(\d{4,5}\w*\)|\bdouble\s+door\b|\btop\s+mount\b|\brefrigerator\b/gi, ' ').trim()
+            ).color ||
+            null;
+          const cftMatch = cleaned.match(/\b(\d{1,2}(?:\.\d)?)\s*CFT\b/i);
+          const cftToken = cftMatch ? `${cftMatch[1]} CFT` : '';
+          const displaySeries = rawSeries.replace(/\b\w/g, (c) => c.toUpperCase()) + (isIot ? ' IoT' : '');
+          return {
+            baseKey: ['dawlance', `${num}${variantSuffix.toLowerCase()}`, normSeries, 'refrigerator'].join('|'),
+            parentDisplayName: ['Dawlance', `${num}${variantSuffix}`, cftToken, displaySeries, 'Refrigerator'].filter(Boolean).join(' '),
+            variantLabel: colorMatch ? colorMatch.replace(/\b\w/g, (c) => c.toUpperCase()) : null,
+            extractedColor: colorMatch,
+            extractedRamGb: null,
+            extractedStorageGb: null,
+            extractedPtaStatus: null,
+            applianceSubCode: `${num}${variantSuffix}`,
+            isAccessory: false,
+          };
+        }
+      }
     }
 
     // Pattern B: General AC / Appliance model codes with trailing slash color list or single color letter
@@ -367,7 +478,8 @@ export function extractBaseModelKey(
       const tonM = cleaned.match(/\b(\d+(?:\.\d)?)\s*(?:ton|t)\b/i);
       const tonStr = tonM ? `${tonM[1]} Ton` : '';
       const normCode = `${acMatch[1].toUpperCase()}-${acMatch[2].toUpperCase()}`;
-      const inferredBrand = brandClean || cleaned.split(' ')[0];
+      const rawBrand = brandClean || cleaned.split(' ')[0];
+      const inferredBrand = rawBrand === rawBrand.toLowerCase() ? rawBrand.replace(/\b\w/g, (c) => c.toUpperCase()) : rawBrand;
       return {
         baseKey: [inferredBrand.toLowerCase(), normCode.toLowerCase(), tonStr.toLowerCase(), 'ac'].filter(Boolean).join('|'),
         parentDisplayName: [inferredBrand, normCode, tonStr, 'Inverter AC'].filter(Boolean).join(' '),

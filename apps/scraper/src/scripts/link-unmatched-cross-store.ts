@@ -571,14 +571,21 @@ async function main() {
         continue;
       }
 
-      // Strict CFT check EVEN when exact model code matches (blocks Dawlance DTM-7650 14 vs 24 CFT, 9160LF 8 vs 10 CFT)
-      if (
-        canonical.sig.capacityCft !== null &&
-        dup.sig.capacityCft !== null &&
-        Math.abs(canonical.sig.capacityCft - dup.sig.capacityCft) > 0.5
-      ) {
-        bumpVeto('cft_mismatch_strict');
-        continue;
+      // Smart CFT Rounding Rule (Increment 17): allow <= 1.5 CFT rounding ONLY when
+      // appliance family + model number + series match identically (e.g., HRF-538EP 18 vs 19 CFT,
+      // HRF-538IA 18 vs 19 CFT, HRF-438IF 15 vs 16 CFT). Keep strict veto on > 1.5 or different series.
+      if (canonical.sig.capacityCft !== null && dup.sig.capacityCft !== null) {
+        const pairA = new Set(
+          canonical.sig.applianceModels.filter((m) => m.series2).map((m) => `${m.family}:${m.number}:${m.series2}`)
+        );
+        const sameApplianceSeries =
+          pairA.size > 0 &&
+          dup.sig.applianceModels.some((m) => m.series2 && pairA.has(`${m.family}:${m.number}:${m.series2}`));
+        const maxCftDiff = sameApplianceSeries ? 1.5 : 0.5;
+        if (Math.abs(canonical.sig.capacityCft - dup.sig.capacityCft) > maxCftDiff) {
+          bumpVeto('cft_mismatch_strict');
+          continue;
+        }
       }
 
       // Parent-level Hard-Veto Identity Gate (skip price outlier across distinct storage variants)
@@ -821,11 +828,20 @@ async function main() {
       can.category_id = dup.category_id;
       can.category_slug = dup.category_slug;
     }
-    const cleanedWinnerTitle = cleanCanonicalTitle(can.name, can.category_slug);
-    if (cleanedWinnerTitle && cleanedWinnerTitle !== can.name && cleanedWinnerTitle.length >= 3) {
-      canonicalUpdates.name = cleanedWinnerTitle;
-      canonicalUpdates.normalized_name = normalizeProductName(cleanedWinnerTitle);
-      can.name = cleanedWinnerTitle;
+    // Promote canonical HRF / Dawlance refrigerator title to clean series display name (preferring CFT when available)
+    const cleanCanonBmk = m.canonical.bmk;
+    const dupBmk = m.dup.bmk;
+    const hasCft = (s: string) => /\b\d{1,2}(?:\.\d)?\s*CFT\b/i.test(s);
+    const preferredTitle =
+      cleanCanonBmk.baseKey.includes('refrigerator') && cleanCanonBmk.parentDisplayName
+        ? !hasCft(cleanCanonBmk.parentDisplayName) && dupBmk.parentDisplayName && hasCft(dupBmk.parentDisplayName)
+          ? dupBmk.parentDisplayName
+          : cleanCanonBmk.parentDisplayName
+        : cleanCanonicalTitle(can.name, can.category_slug);
+    if (preferredTitle && preferredTitle !== can.name && preferredTitle.length >= 3) {
+      canonicalUpdates.name = preferredTitle;
+      canonicalUpdates.normalized_name = normalizeProductName(preferredTitle);
+      can.name = preferredTitle;
     }
     // Fill canonical image if missing/dead and duplicate has a clean HTTPS image
     if ((!can.image_url || isDeadOrLegacyImageUrl(can.image_url)) && dup.image_url && !isDeadOrLegacyImageUrl(dup.image_url)) {

@@ -193,20 +193,27 @@ function extractApplianceModels(rawText: string): StructuredApplianceModel[] {
   const seen = new Set<string>();
   const text = rawText.replace(/\b(?:tm|sh|po|nh|af)[\s-]/gi, ' ');
 
-  // Match patterns like: HRF-538TIDGA, HRF-246 EBS, HRF 316EPBA, HSU-19HFAB, HWM 120-1678
-  const re = /\b(hrf|hsu|hwm|hpu|hcf|prgd|prgf|prin|dwf|dwd|dpm|dw|df|hs|gd|gs|gc)[\s-]*(\d{2,4})(?:[\s-]*([a-z]{1,6}))?\b/gi;
+  // Match patterns like: HRF-538TIDGA, HRF-438EPB-R, HRF-438EPB-W, HRF-538IARA+, HRF438IDB-RT, HSU-19HFAB, HWM 120-1678
+  const re = /\b(hrf|hsu|hwm|hpu|hcf|prgd|prgf|prfg|prvcm|pgrd|prin|dwf|dwd|dpm|dw|df|hs|gd|gs|gc)[\s-]*(\d{2,4})(?:[\s-]*([a-z]{1,6}(?:-[a-z]{1,2})?\+?))?\b/gi;
   for (const m of text.matchAll(re)) {
     const family = m[1].toLowerCase();
     const number = m[2];
     const rawSuffix = (m[3] || '').toLowerCase();
     // Avoid swallowing English words like "inverter", "top", "mount", "ton", "cft", "door", "star", "smart"
     const suffix =
-      /^(?:inverter|top|mount|ton|tons|cft|cu|cubic|door|star|smart|digital|direct|cool|double|single|with|official|warranty|freezer|fridge|refrigerator|split|ac|air|conditioner|new|price|in|pakistan|pro|plus|max|mini|white|black|silver|grey|gray|red|blue|gold|green|glass|edition|series|model)$/i.test(
+      /^(?:inverter|top|mount|ton|tons|cft|cu|cubic|door|star|smart|digital|direct|cool|double|single|with|official|warranty|freezer|fridge|refrigerator|split|ac|air|conditioner|new|price|in|pakistan|pro|plus|max|mini|white|black|silver|grey|gray|red|blue|gold|green|glass|edition|series|model|non|e-star|io)$/i.test(
         rawSuffix
       )
         ? ''
         : rawSuffix;
-    const series2 = family === 'hrf' && suffix.length >= 2 ? suffix.slice(0, 2) : null;
+    // Preserve 3-letter Haier TI* series prefixes (TIF Twin Inverter vs TID Digital vs TIB)
+    const compactSuf = suffix.replace(/[^a-z]/g, '');
+    const series2 =
+      family === 'hrf' && compactSuf.length >= 2
+        ? /^ti[a-z]/.test(compactSuf)
+          ? compactSuf.slice(0, 3)
+          : compactSuf.slice(0, 2)
+        : null;
     const fullCode = `${family}-${number}${suffix}`;
     if (seen.has(fullCode)) continue;
     seen.add(fullCode);
@@ -475,6 +482,7 @@ export function canOffersMatch(
   }
 
   // ── Veto 1: Conflicting Model Numbers / Appliance Series ──────────────
+  let sameApplianceModelAndSeries = false;
   if (a.applianceModels.length > 0 && b.applianceModels.length > 0) {
     // Check shared families (e.g. both 'hrf', both 'hsu', both 'hwm')
     const famsA = new Set(a.applianceModels.map((m) => m.family));
@@ -488,8 +496,8 @@ export function canOffersMatch(
           `appliance_model=${a.applianceModels.map((m) => m.fullCode).join('/')} vs ${b.applianceModels.map((m) => m.fullCode).join('/')}`
         );
       } else {
-        // For Haier HRF refrigerators with explicit 2-letter series (EB, EP, IP, IF, ID, TI),
-        // forbid merging different cooling/inverter series (e.g., HRF-246EPG vs HRF-246IPGA)
+        // For Haier HRF refrigerators with explicit series (EP, EB, IA, IP, IF, ID, TIF, TID),
+        // forbid merging different cooling/inverter series (e.g., HRF-438EP vs HRF-438IF, HRF-246EPG vs HRF-246IPGA)
         const sA = new Set(
           a.applianceModels.filter((m) => m.series2).map((m) => `${m.family}:${m.number}:${m.series2}`)
         );
@@ -501,6 +509,8 @@ export function canOffersMatch(
           if (!overlap) {
             vetoes.push('model_series_mismatch');
             details.push(`series=${Array.from(sA).join('/')} vs ${Array.from(sB).join('/')}`);
+          } else {
+            sameApplianceModelAndSeries = true;
           }
         }
       }
@@ -518,9 +528,14 @@ export function canOffersMatch(
   }
 
   // ── Veto 2: Conflicting Physical Specs ────────────────────────────────
+  // Smart CFT Rounding Rule (Increment 17):
+  //   - When brand/model number + series match identically (e.g., HRF-538EP 18 vs 19 CFT,
+  //     HRF-538IA 18 vs 19 CFT, HRF-438IF 15 vs 16 CFT), allow <= 1.5 CFT retailer rounding.
+  //   - Strictly veto whenever |cftA - cftB| > 1.5 OR model/series differ (9 vs 11, 17 vs 20/24).
   if (a.capacityCft !== null && b.capacityCft !== null) {
     const diff = Math.abs(a.capacityCft - b.capacityCft);
-    if (diff > 0.5 && !hasExactFullModelCode) {
+    const maxTol = sameApplianceModelAndSeries || hasExactFullModelCode ? 1.5 : 0.5;
+    if (diff > maxTol) {
       vetoes.push('spec_mismatch');
       details.push(`cft=${a.capacityCft} vs ${b.capacityCft}`);
     }
@@ -601,13 +616,43 @@ export function canOffersMatch(
       tierConflict = '5g';
     }
   }
-  // Inverter vs non-Inverter (unless exact full alphanumeric model code matches)
+  // Inverter vs Non-Inverter (Increment 17 fix):
+  //   - Treat known Haier Non-Inverter series (EP, EB) as compatible with explicit `non_inverter`
+  //     AND unmarked E-Star listings (so HRF-438EPB-W Non Inverter === HRF-438EP).
+  //   - Strictly veto whenever one side is Inverter and the other is Non-Inverter (or EP/EB).
   if (!tierConflict && !hasExactFullModelCode) {
-    const explicitNonInv =
-      (tiersA.has('inverter') && tiersB.has('non_inverter')) ||
-      (tiersA.has('non_inverter') && tiersB.has('inverter'));
-    const oneSideInverter = tiersA.has('inverter') !== tiersB.has('inverter');
-    if (explicitNonInv || (oneSideInverter && (a.applianceModels.length > 0 || b.applianceModels.length > 0))) {
+    const NON_INVERTER_SERIES = new Set(['ep', 'eb']);
+    const INVERTER_SERIES = new Set(['ia', 'ip', 'if', 'id', 'tif', 'tid', 'tib']);
+    const isNonInvSeriesA = a.applianceModels.some((m) => m.series2 && NON_INVERTER_SERIES.has(m.series2));
+    const isNonInvSeriesB = b.applianceModels.some((m) => m.series2 && NON_INVERTER_SERIES.has(m.series2));
+    const isInvSeriesA = a.applianceModels.some((m) => m.series2 && INVERTER_SERIES.has(m.series2));
+    const isInvSeriesB = b.applianceModels.some((m) => m.series2 && INVERTER_SERIES.has(m.series2));
+
+    const effInvA = tiersA.has('inverter') || isInvSeriesA;
+    const effInvB = tiersB.has('inverter') || isInvSeriesB;
+    const effNonInvA = tiersA.has('non_inverter') || isNonInvSeriesA;
+    const effNonInvB = tiersB.has('non_inverter') || isNonInvSeriesB;
+
+    if ((effInvA && effNonInvB) || (effNonInvA && effInvB)) {
+      tierConflict = 'inverter';
+    } else if (
+      sameApplianceModelAndSeries &&
+      (effNonInvA || effNonInvB) &&
+      !effInvA &&
+      !effInvB
+    ) {
+      // Both sides are the exact same Non-Inverter series (e.g. HRF-438EPB-W Non Inverter vs HRF-438EP) -> COMPATIBLE!
+    } else if (
+      sameApplianceModelAndSeries &&
+      (effInvA || effInvB) &&
+      !effNonInvA &&
+      !effNonInvB
+    ) {
+      // Both sides are the exact same Inverter series (e.g. HRF-538IA vs HRF-538IARA+) -> COMPATIBLE!
+    } else if (
+      (effInvA !== effInvB) &&
+      (a.applianceModels.length > 0 || b.applianceModels.length > 0)
+    ) {
       tierConflict = 'inverter';
     }
   }

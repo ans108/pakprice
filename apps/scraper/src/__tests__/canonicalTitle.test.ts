@@ -185,6 +185,59 @@ assert(extractRamFromTitle('Xiaomi Redmi Note 12 256GB') === null, 'Does NOT mis
 assert(extractRamFromTitle('Xiaomi Redmi 12 128GB') === null, 'Does NOT misparse Redmi 12 as 12GB RAM');
 assert(extractRamFromTitle('Xiaomi 12 256GB') === null, 'Does NOT misparse Xiaomi 12 as 12GB RAM');
 
+// 8. Increment 17 — Haier 438 / 538 + Dawlance hyphenated & '+' appliance color suffixes
+const h438R = extractBaseModelKey('Haier 15 CFT E-Star Series (HRF-438EPB-R)', 'Haier', 'refrigerators');
+const h438W = extractBaseModelKey('Haier HRF-438EPB-W E-STAR Non Inverter Refrigerator', 'Haier', 'refrigerators');
+const h438Base = extractBaseModelKey('Haier HRF-438EP Refrigerator', 'Haier', 'refrigerators');
+const h438If = extractBaseModelKey('Haier HRF-438 IFGA / IFPA / IFRA Digital Inverter 16 CFT Double Door Refrigerator', 'Haier', 'refrigerators');
+assert(
+  h438R.baseKey === 'haier|hrf-438ep|refrigerator' &&
+    h438W.baseKey === 'haier|hrf-438ep|refrigerator' &&
+    h438Base.baseKey === 'haier|hrf-438ep|refrigerator',
+  'HRF-438EPB-R, HRF-438EPB-W Non Inverter, and HRF-438EP all map to haier|hrf-438ep|refrigerator',
+  { r: h438R.baseKey, w: h438W.baseKey, base: h438Base.baseKey }
+);
+assert(
+  h438R.variantLabel === 'EPB-R (Red)' && h438W.variantLabel === 'EPB-W (White)',
+  'Preserves hyphenated color labels EPB-R (Red) and EPB-W (White)',
+  { r: h438R.variantLabel, w: h438W.variantLabel }
+);
+assert(
+  h438If.baseKey === 'haier|hrf-438if|refrigerator' && h438If.baseKey !== h438Base.baseKey,
+  'HRF-438IF Inverter stays strictly distinct from HRF-438EP',
+  h438If.baseKey
+);
+
+const h538Multi = extractBaseModelKey('Haier HRF-538 EPB EPC EPG EPR E Star 19 CFT Double Door Refrigerator', 'Haier', 'refrigerators');
+const h538Epr = extractBaseModelKey('Haier 18CFT Top Mount Refrigerator HRF-538EPR', 'Haier', 'refrigerators');
+const h538Ia = extractBaseModelKey('Haier HRF-538IA 18 CFT Inverter Refrigerator', 'Haier', 'refrigerators');
+const h538IaraPlus = extractBaseModelKey('Haier 19 CFT Inverter Anti-bacterial Series (HRF-538IARA+)', 'Haier', 'refrigerators');
+assert(
+  h538Multi.baseKey === 'haier|hrf-538ep|refrigerator' && h538Epr.baseKey === 'haier|hrf-538ep|refrigerator',
+  'HRF-538 EPB EPC EPG EPR 19 CFT and HRF-538EPR 18 CFT both map to haier|hrf-538ep|refrigerator',
+  { multi: h538Multi.baseKey, epr: h538Epr.baseKey }
+);
+assert(
+  h538Ia.baseKey === 'haier|hrf-538ia|refrigerator' &&
+    h538IaraPlus.baseKey === 'haier|hrf-538ia|refrigerator' &&
+    h538Ia.baseKey !== h538Epr.baseKey,
+  'HRF-538IA 18 CFT and HRF-538IARA+ 19 CFT both map to haier|hrf-538ia|refrigerator (separate from EP)',
+  { ia: h538Ia.baseKey, iara: h538IaraPlus.baseKey }
+);
+assert(
+  h538IaraPlus.variantLabel === 'IARA+ (Red)',
+  'Preserves trailing + color label IARA+ (Red)',
+  h538IaraPlus.variantLabel
+);
+
+const d91999a = extractBaseModelKey('Dawlance 20 CFT Chrome Hairline Black Series (91999)', 'Dawlance', 'refrigerators');
+const d91999b = extractBaseModelKey('Dawlance 20 CFT Chrome Pearl Copper Series (91999)', 'Dawlance', 'refrigerators');
+assert(
+  d91999a.baseKey === d91999b.baseKey && d91999a.variantLabel === 'Hairline Black' && d91999b.variantLabel === 'Pearl Copper',
+  'Dawlance 91999 Chrome color finishes unify while preserving Hairline Black / Pearl Copper labels',
+  { a: d91999a, b: d91999b }
+);
+
 console.log(`\n══════════════════════════════════════════════════`);
 console.log(`  RESULTS: ${passed} passed, ${failed} failed`);
 console.log(`══════════════════════════════════════════════════\n`);

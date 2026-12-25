@@ -199,8 +199,12 @@ export function buildCanonicalVariantKey(
     if (nameIsDefault) {
       return { key: 'default', displayLabel: 'Standard', ramGb: null, storageGb: null, ptaStatus: null };
     }
-    // Strip trailing color label after hyphen in "EPBA - Black" -> key "epba"
-    const beforeDash = rawName.split(/\s+[-–—]\s+/)[0].trim();
+    // Strip trailing color labels: "EPBA - Black" -> "epba", "EPB-R (Red)" -> "epb-r", "IARA+ (Red)" -> "iara"
+    const beforeDash = rawName
+      .split(/\s+[-–—]\s+/)[0]
+      .replace(/\s*\([^)]*\)\s*$/, '')
+      .replace(/\++$/, '')
+      .trim();
     const cleanTok = beforeDash
       .toLowerCase()
       .replace(/\s*\/\s*/g, '-')
