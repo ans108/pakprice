@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Outfit, DM_Sans } from 'next/font/google';
+import { Analytics } from '@vercel/analytics/next';
 import { AppProviders } from '@/components/providers/AppProviders';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
@@ -73,6 +74,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Footer />
           </div>
         </AppProviders>
+        <Analytics />
       </body>
     </html>
   );
