@@ -2,98 +2,128 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { AlertCircle, ArrowLeft, Loader2, MailCheck } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
+import { AuthCardShell } from '@/components/auth/AuthCardShell';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanEmail = email.trim().toLowerCase();
+    if (!EMAIL_RE.test(cleanEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
       redirectTo: `${window.location.origin}/reset-password`,
     });
 
-    if (resetError) {
-      const msg = resetError.message.toLowerCase();
-      if (msg.includes('rate limit')) {
-        setError('Too many requests. Please wait a few moments before requesting another link.');
-      } else if (msg.includes('valid email')) {
-        setError('Please enter a valid email address.');
-      } else {
-        setError('Unable to send reset link. Please verify your email and try again.');
-      }
+    if (resetError && resetError.message.toLowerCase().includes('rate limit')) {
+      setError('Too many requests. Please wait a few minutes before trying again.');
       setLoading(false);
-    } else {
-      setSuccess(true);
-      setLoading(false);
+      return;
     }
+
+    // Neutral response prevents revealing whether an account exists for this email
+    setSubmitted(true);
+    setLoading(false);
   };
 
-  if (success) {
+  if (submitted) {
     return (
-      <div className="container-section py-20 flex items-center justify-center min-h-[70vh]">
-        <div className="w-full max-w-md bg-white p-8 rounded-2xl border border-[#E7E5E4] text-center">
-          <h1 className="font-display text-2xl font-extrabold text-[#111111] mb-4">Check your email</h1>
-          <p className="text-sm text-[#57534E] mb-6">
-            We sent a password reset link to <span className="font-medium text-[#111111]">{email}</span>.
+      <AuthCardShell
+        title="Check your inbox"
+        subtitle="If an account exists for that email, we've sent a password reset link."
+      >
+        <div className="text-center space-y-5">
+          <div className="w-12 h-12 rounded-2xl bg-[#F0FDF4] border border-[#BBF7D0] text-[#16A34A] flex items-center justify-center mx-auto">
+            <MailCheck className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <p className="text-sm text-[#57534E] leading-relaxed">
+            Follow the link sent to <strong className="text-[#111111]">{email.trim().toLowerCase()}</strong>.
+            If it doesn&apos;t arrive within a few minutes, check your spam folder.
           </p>
-          <Button asChild className="w-full rounded-full" variant="outline">
-            <Link href="/login">Return to Login</Link>
+          <Button
+            asChild
+            variant="outline"
+            className="w-full h-11 rounded-xl border-[#D6D3D1] font-semibold text-sm"
+          >
+            <Link href="/login">Back to Sign In</Link>
           </Button>
         </div>
-      </div>
+      </AuthCardShell>
     );
   }
 
   return (
-    <div className="container-section py-20 flex items-center justify-center min-h-[70vh]">
-      <div className="w-full max-w-md bg-white p-8 rounded-2xl border border-[#E7E5E4]">
-        <h1 className="font-display text-2xl font-extrabold text-[#111111] mb-2">Reset Password</h1>
-        <p className="text-sm text-[#57534E] mb-6">
-          Enter your email address and we&apos;ll send you a link to reset your password.
-        </p>
-
-        {error && (
-          <div className="p-3 mb-4 text-sm text-rose-600 bg-rose-50 rounded-xl border border-rose-200">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleReset} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-[#111111] mb-1.5" htmlFor="email">
-              Email Address
-            </label>
-            <input
-              id="email"
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-white border border-[#E7E5E4] rounded-xl text-sm text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all"
-              placeholder="you@example.com"
-            />
-          </div>
-
-          <Button type="submit" className="w-full rounded-full" disabled={loading}>
-            {loading ? 'Sending link...' : 'Send Reset Link'}
-          </Button>
-        </form>
-
-        <div className="mt-6 text-center text-sm text-[#57534E]">
-          Remember your password?{' '}
-          <Link href="/login" className="text-[#111111] hover:underline font-semibold">
-            Sign in
-          </Link>
+    <AuthCardShell
+      title="Forgot password?"
+      subtitle="Enter your email address and we'll send you a secure reset link."
+      footer={
+        <Link
+          href="/login"
+          className="inline-flex items-center gap-1.5 text-[#57534E] hover:text-[#111111] font-medium transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          Back to Sign In
+        </Link>
+      }
+    >
+      {error && (
+        <div
+          role="alert"
+          className="mb-5 p-3.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-sm text-[#DC2626] flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{error}</span>
         </div>
-      </div>
-    </div>
+      )}
+
+      <form onSubmit={handleReset} className="space-y-4" noValidate>
+        <div>
+          <label className="block text-sm font-medium text-[#111111] mb-1.5" htmlFor="forgot-email">
+            Email Address
+          </label>
+          <input
+            id="forgot-email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="w-full h-11 px-3.5 bg-white border border-[#D6D3D1] rounded-xl text-base sm:text-sm text-[#111111] placeholder:text-[#A8A29E] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all"
+            placeholder="you@example.com"
+          />
+        </div>
+
+        <Button
+          type="submit"
+          className="w-full h-11 rounded-xl bg-[#111111] text-white hover:bg-[#27272A] font-semibold text-sm"
+          disabled={loading}
+        >
+          {loading ? (
+            <span className="inline-flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              Sending link...
+            </span>
+          ) : (
+            'Send Reset Link'
+          )}
+        </Button>
+      </form>
+    </AuthCardShell>
   );
 }

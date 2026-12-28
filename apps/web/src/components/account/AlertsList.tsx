@@ -17,8 +17,8 @@ export function AlertsList() {
   const fetchAlerts = async () => {
     setLoading(true);
     try {
-      const res = await apiClient.get('/api/v1/price-alerts');
-      setAlerts(res.data.data);
+      const res = await apiClient.get('/api/v1/alerts/my');
+      setAlerts(res.data.data ?? []);
     } catch (err) {
       console.error(err);
     } finally {
@@ -74,7 +74,7 @@ export function AlertsList() {
           const currentLowest = prices.reduce((min: number | null, p: any) => 
             p.price != null && p.in_stock ? (min === null || p.price < min ? p.price : min) : min, null);
 
-          const isTriggered = !alert.is_active && alert.triggered_at != null;
+          const isTriggered = !alert.is_active && (alert.triggered_at != null || alert.notified_at != null);
 
           return (
             <div key={alert.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

@@ -79,3 +79,12 @@ export const onDemandRefreshRateLimitMiddleware = rateLimit({
   legacyHeaders: false,
   handler: buildRateLimitResponse('Too many refresh requests. Please wait a minute.'),
 });
+
+/** Strict rate limiter for creating price drop alerts (guest + authenticated) */
+export const alertCreateRateLimitMiddleware = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 10,                  // 10 alerts per hour per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: buildRateLimitResponse('Too many price alerts created. Please wait an hour and try again.'),
+});

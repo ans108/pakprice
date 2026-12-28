@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Bell, X, Check, Loader2, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import apiClient from '@/lib/axios';
-import Link from 'next/link';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 interface PriceAlertModalProps {
   isOpen: boolean;
@@ -25,48 +26,62 @@ export function PriceAlertModal({
   currentPrice,
 }: PriceAlertModalProps) {
   const { user } = useAuth();
-  const [targetPrice, setTargetPrice] = useState<string>(
-    currentPrice ? Math.round(currentPrice * 0.95).toString() : ''
-  );
+  const [email, setEmail] = useState<string>('');
+  const [targetPrice, setTargetPrice] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [savedTarget, setSavedTarget] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setError(null);
+    setSavedTarget(null);
+    setTargetPrice(currentPrice && currentPrice > 0 ? Math.round(currentPrice * 0.95).toString() : '');
+    setEmail(user?.email ?? '');
+  }, [isOpen, variantId, currentPrice, user?.email]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    setError(null);
 
-    const parsedPrice = Number(targetPrice);
-    if (isNaN(parsedPrice) || parsedPrice <= 0) {
-      setError('Please enter a valid target price greater than 0');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!EMAIL_RE.test(cleanEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
+    const parsedPrice = Math.round(Number(targetPrice));
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      setError('Please enter a valid target price greater than 0.');
       return;
     }
 
     if (currentPrice && parsedPrice >= currentPrice) {
-      setError(`Target price must be lower than current listed price (Rs. ${currentPrice.toLocaleString()})`);
+      setError(
+        `Target price must be lower than the current lowest price (Rs. ${currentPrice.toLocaleString('en-PK')}).`
+      );
       return;
     }
 
     setSubmitting(true);
-    setError(null);
-
     try {
-      const res = await apiClient.post('/api/v1/price-alerts', {
+      const res = await apiClient.post('/api/v1/alerts', {
+        email: cleanEmail,
         variantId,
-        targetPrice: parsedPrice,
+        targetPricePkr: parsedPrice,
       });
 
       if (res.data?.success) {
-        setSuccess(true);
-        setTimeout(() => {
-          setSuccess(false);
-          onClose();
-        }, 1500);
+        setSavedTarget(parsedPrice);
       }
     } catch (err: any) {
-      const msg = err.response?.data?.message || err.message || 'Failed to create price alert';
+      const msg =
+        err.response?.data?.message ||
+        err.response?.data?.error?.message ||
+        err.message ||
+        'Failed to create price alert.';
       setError(msg);
     } finally {
       setSubmitting(false);
@@ -74,78 +89,88 @@ export function PriceAlertModal({
   };
 
   const applyPreset = (discountPct: number) => {
-    if (!currentPrice) return;
+    if (!currentPrice || currentPrice <= 0) return;
     const discounted = Math.round(currentPrice * (1 - discountPct / 100));
     setTargetPrice(discounted.toString());
     setError(null);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[2px] animate-in fade-in">
-      <div className="relative w-full max-w-md p-5 sm:p-6 bg-white border border-[#E7E5E4] rounded-2xl shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-[2px] animate-in fade-in"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="price-alert-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting) onClose();
+      }}
+    >
+      <div className="relative w-full max-w-md p-6 bg-white border border-[#E7E5E4] rounded-2xl shadow-xl">
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 rounded-full text-[#78716C] hover:text-[#111111] hover:bg-[#F5F5F4] transition-colors"
+          className="absolute top-4 right-4 p-1.5 rounded-full text-[#78716C] hover:text-[#111111] hover:bg-[#F5F5F4] transition-colors cursor-pointer"
           aria-label="Close dialog"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-3 mb-5">
-          <div className="w-10 h-10 rounded-xl bg-[#F5F5F4] border border-[#E7E5E4] text-[#111111] flex items-center justify-center">
-            <Bell className="w-5 h-5" />
+        <div className="flex items-center gap-3 mb-5 pr-8">
+          <div className="w-10 h-10 rounded-xl bg-[#F5F5F4] border border-[#E7E5E4] text-[#111111] flex items-center justify-center shrink-0">
+            <Bell className="w-5 h-5" aria-hidden="true" />
           </div>
-          <div>
-            <h3 className="font-display text-lg font-bold text-[#111111]">Set Price Alert</h3>
-            <p className="text-xs text-[#78716C] truncate max-w-[260px]">
-              {productName} ({variantName})
+          <div className="min-w-0">
+            <h3 id="price-alert-modal-title" className="font-display text-lg font-bold text-[#111111]">
+              Set Price Alert
+            </h3>
+            <p className="text-xs text-[#78716C] truncate">
+              {productName}
+              {variantName && variantName !== 'Default' ? ` · ${variantName}` : ''}
             </p>
           </div>
         </div>
 
-        {!user ? (
-          <div className="py-6 text-center">
-            <AlertCircle className="w-10 h-10 text-[#78716C] mx-auto mb-3" />
-            <h4 className="font-display text-base font-bold text-[#111111] mb-1">Sign in required</h4>
-            <p className="text-xs text-[#57534E] mb-6">
-              You need a PakPrice account to receive instant notifications when prices drop.
-            </p>
-            <Button asChild className="w-full rounded-full">
-              <Link href={`/login?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname : '')}`}>
-                Sign In to Set Alert
-              </Link>
+        {savedTarget !== null ? (
+          <div className="py-6 text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-[#F0FDF4] border border-[#BBF7D0] text-[#16A34A] flex items-center justify-center mx-auto">
+              <Check className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <div>
+              <h4 className="font-display text-base font-bold text-[#111111]">Alert set!</h4>
+              <p className="text-sm text-[#57534E] mt-1 font-price tabular-nums leading-relaxed">
+                We&apos;ll email <strong className="font-sans text-[#111111]">{email.trim().toLowerCase()}</strong> when this drops to{' '}
+                <strong className="text-[#16A34A]">Rs. {savedTarget.toLocaleString('en-PK')}</strong> or below.
+              </p>
+            </div>
+            <Button
+              type="button"
+              onClick={onClose}
+              className="w-full h-11 rounded-xl bg-[#111111] text-white hover:bg-[#27272A] font-semibold text-sm"
+            >
+              Done
             </Button>
           </div>
-        ) : success ? (
-          <div className="py-8 text-center animate-in zoom-in-95">
-            <div className="w-12 h-12 rounded-full bg-[#F0FDF4] text-[#16A34A] flex items-center justify-center mx-auto mb-3">
-              <Check className="w-6 h-6" />
-            </div>
-            <h4 className="font-display text-base font-bold text-[#111111] mb-1">Price Alert Created!</h4>
-            <p className="text-xs text-[#57534E] font-price tabular-nums">
-              We will notify you the moment the listed price drops to Rs. {Number(targetPrice).toLocaleString('en-PK')}.
-            </p>
-          </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="p-3.5 bg-[#F5F5F4]/80 rounded-xl border border-[#E7E5E4] flex items-center justify-between text-xs">
-              <span className="text-[#57534E]">Current Lowest Listed Price:</span>
-              <span className="font-price font-bold text-[#111111] text-sm tabular-nums">
-                {currentPrice ? `Rs. ${currentPrice.toLocaleString('en-PK')}` : 'Unavailable'}
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <div className="p-3.5 bg-[#F5F5F4]/80 rounded-xl border border-[#E7E5E4] flex items-center justify-between gap-3 text-xs">
+              <span className="text-[#57534E]">Current lowest:</span>
+              <span className="font-price font-bold text-[#111111] text-sm tabular-nums whitespace-nowrap">
+                {currentPrice ? `Rs. ${currentPrice.toLocaleString('en-PK')}` : 'Out of stock'}
               </span>
             </div>
 
             <div>
-              <label htmlFor="targetPrice" className="block text-xs font-semibold text-[#111111] mb-1.5">
-                Notify me when price drops below (PKR):
+              <label htmlFor="alert-target-price" className="block text-xs font-semibold text-[#111111] mb-1.5">
+                Target Price (PKR)
               </label>
               <div className="relative">
                 <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#78716C]">
                   Rs.
                 </span>
                 <input
-                  id="targetPrice"
+                  id="alert-target-price"
                   type="number"
+                  inputMode="numeric"
                   required
                   min={1}
                   value={targetPrice}
@@ -153,52 +178,83 @@ export function PriceAlertModal({
                     setTargetPrice(e.target.value);
                     setError(null);
                   }}
-                  placeholder="e.g. 250000"
-                  className="w-full pl-10 pr-4 py-2.5 bg-white border border-[#E7E5E4] rounded-xl text-base sm:text-sm font-price font-medium text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all tabular-nums"
+                  placeholder="e.g. 145000"
+                  className="w-full h-11 pl-10 pr-4 bg-white border border-[#D6D3D1] rounded-xl text-base sm:text-sm font-price font-medium text-[#111111] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all tabular-nums"
                 />
               </div>
             </div>
 
             {currentPrice && currentPrice > 0 && (
-              <div>
-                <span className="block text-[11px] text-[#78716C] mb-1.5">Quick discount presets:</span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {[5, 10, 15].map((pct) => (
-                    <button
-                      key={pct}
-                      type="button"
-                      onClick={() => applyPreset(pct)}
-                      className="py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 px-3 text-xs font-medium rounded-full border border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111] hover:bg-[#F5F5F4] transition-colors font-price tabular-nums"
-                    >
-                      -{pct}% (Rs. {Math.round(currentPrice * (1 - pct / 100)).toLocaleString('en-PK')})
-                    </button>
-                  ))}
-                </div>
+              <div className="grid grid-cols-3 gap-2">
+                {[5, 10, 15].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => applyPreset(pct)}
+                    className="py-2 px-2 text-xs font-semibold rounded-xl border border-[#E7E5E4] bg-white text-[#111111] hover:border-[#111111] hover:bg-[#F5F5F4] transition-colors font-price tabular-nums cursor-pointer"
+                  >
+                    -{pct}%
+                  </button>
+                ))}
               </div>
             )}
 
-            <p className="text-[11px] text-[#78716C]">
-              Alerts evaluate strictly against the store&apos;s verified listed price and trigger once upon drop.
+            <div>
+              <label htmlFor="alert-email" className="block text-xs font-semibold text-[#111111] mb-1.5">
+                Email Address
+              </label>
+              <input
+                id="alert-email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setError(null);
+                }}
+                placeholder="you@example.com"
+                className="w-full h-11 px-3.5 bg-white border border-[#D6D3D1] rounded-xl text-base sm:text-sm text-[#111111] placeholder:text-[#A8A29E] focus:outline-none focus:border-[#111111] focus:ring-2 focus:ring-[#111111]/10 transition-all"
+              />
+            </div>
+
+            <p className="text-[11px] text-[#78716C] leading-relaxed">
+              We&apos;ll send one email when a live in-stock offer drops to your target price, with a 1-click unsubscribe link.
             </p>
 
             {error && (
-              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-xs flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{error}</span>
               </div>
             )}
 
-            <div className="flex gap-2.5 pt-2">
-              <Button type="button" variant="outline" className="w-1/2 rounded-full" onClick={onClose} disabled={submitting}>
+            <div className="flex gap-2.5 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-1/3 h-11 rounded-xl border-[#D6D3D1]"
+                onClick={onClose}
+                disabled={submitting}
+              >
                 Cancel
               </Button>
-              <Button type="submit" className="w-1/2 rounded-full" disabled={submitting || !targetPrice}>
+              <Button
+                type="submit"
+                className="w-2/3 h-11 rounded-xl bg-[#111111] text-white hover:bg-[#27272A] font-semibold text-sm"
+                disabled={submitting || !targetPrice || !email}
+              >
                 {submitting ? (
-                  <span className="flex items-center gap-1.5">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving...
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    Saving...
                   </span>
                 ) : (
-                  'Create Alert'
+                  'Create Price Alert'
                 )}
               </Button>
             </div>

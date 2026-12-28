@@ -181,3 +181,15 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           API_BASE_URL: ${{ secrets.API_BASE_URL }}
         run: npx tsx apps/scraper/src/scripts/log-freshness-summary.ts
+
+      - name: Dispatch Resend free-tier price drop alert emails (Increment 19)
+        continue-on-error: true
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERT_FROM_EMAIL: ${{ secrets.ALERT_FROM_EMAIL }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+        run: npx tsx apps/scraper/src/scripts/send-price-alerts.ts

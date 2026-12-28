@@ -29,7 +29,9 @@ const envSchema = z.object({
 
   // Email notifications (Resend)
   RESEND_API_KEY: z.string().optional(),
-  EMAIL_FROM: z.string().default('PakPrice Alerts <alerts@pakprice.pk>'),
+  EMAIL_FROM: z.string().default('PakPrice Alerts <alerts@pakprice.me>'),
+  ALERT_FROM_EMAIL: z.string().optional(),
+  SITE_URL: z.string().default('https://pakprice-lime.vercel.app'),
   CONTACT_INBOX_EMAIL: z.string().optional(),
 });
 

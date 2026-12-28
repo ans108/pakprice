@@ -15,4 +15,5 @@ export * from './utils/purgeDiscontinuedOffers';
 export * from './utils/freshness';
 export * from './utils/productImage';
 export * from './utils/promoParser';
+export * from './utils/emailTemplates';
 export * from './constants/stores';
