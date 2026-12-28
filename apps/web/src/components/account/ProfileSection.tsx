@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/lib/supabase';
 import apiClient from '@/lib/axios';
 import { Button } from '@/components/ui/button';
 import { Loader2, Check } from 'lucide-react';
@@ -36,8 +37,14 @@ export function ProfileSection() {
     setSuccess(false);
 
     try {
-      const res = await apiClient.patch('/api/v1/profile', { display_name: displayName });
+      const trimmedName = displayName.trim();
+      const res = await apiClient.patch('/api/v1/profile', { display_name: trimmedName });
       setProfile(res.data.data);
+      if (trimmedName) {
+        await supabase.auth.updateUser({
+          data: { full_name: trimmedName, name: trimmedName, display_name: trimmedName },
+        });
+      }
       setSuccess(true);
       setTimeout(() => setSuccess(false), 3000);
     } catch (err) {

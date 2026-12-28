@@ -82,6 +82,7 @@ function SignupForm() {
         data: {
           display_name: trimmedName,
           full_name: trimmedName,
+          name: trimmedName,
         },
       },
     });
