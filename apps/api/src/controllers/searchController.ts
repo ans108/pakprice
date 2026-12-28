@@ -67,7 +67,15 @@ export const searchController = {
       const inStockOnly = parseBooleanFilter(req.query.inStock);
       const minStores = parseIntFilter(req.query.minStores, 1, 50);
 
+      if (rawCategory && !categorySlug) {
+        res.status(200).json({ success: true, data: [], pagination: { page: 1, limit: pagination.limit, total: 0, totalPages: 0 } });
+        return;
+      }
       if (rawBrand && brandSlugs.length === 0) {
+        res.status(200).json({ success: true, data: [], pagination: { page: 1, limit: pagination.limit, total: 0, totalPages: 0 } });
+        return;
+      }
+      if (rawStore && !storeSlug) {
         res.status(200).json({ success: true, data: [], pagination: { page: 1, limit: pagination.limit, total: 0, totalPages: 0 } });
         return;
       }

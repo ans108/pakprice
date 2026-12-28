@@ -83,7 +83,14 @@ export function SearchHistoryList() {
                   {item.query}
                 </p>
                 <div className="flex items-center gap-2 text-[11px] text-[#78716C] mt-0.5 font-price tabular-nums">
-                  <span>{new Date(item.created_at).toLocaleDateString()}</span>
+                  <span>
+                    {new Date(item.created_at).toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                      timeZone: 'Asia/Karachi',
+                    })}
+                  </span>
                   {item.result_count !== null && (
                     <>
                       <span>&middot;</span>

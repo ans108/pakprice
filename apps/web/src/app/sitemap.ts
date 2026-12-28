@@ -45,9 +45,14 @@ export default async function sitemap({
       ? [
           { url: `${siteUrl}`, lastModified: now, changeFrequency: 'hourly', priority: 1.0 },
           { url: `${siteUrl}/search`, lastModified: now, changeFrequency: 'daily', priority: 0.9 },
+          { url: `${siteUrl}/stores`, lastModified: now, changeFrequency: 'weekly', priority: 0.8 },
           { url: `${siteUrl}/compare`, lastModified: now, changeFrequency: 'daily', priority: 0.8 },
-          { url: `${siteUrl}/bank-offers`, lastModified: now, changeFrequency: 'weekly', priority: 0.7 },
           { url: `${siteUrl}/coupons`, lastModified: now, changeFrequency: 'weekly', priority: 0.7 },
+          { url: `${siteUrl}/bank-offers`, lastModified: now, changeFrequency: 'weekly', priority: 0.7 },
+          { url: `${siteUrl}/about`, lastModified: now, changeFrequency: 'monthly', priority: 0.5 },
+          { url: `${siteUrl}/contact`, lastModified: now, changeFrequency: 'monthly', priority: 0.5 },
+          { url: `${siteUrl}/privacy`, lastModified: now, changeFrequency: 'yearly', priority: 0.3 },
+          { url: `${siteUrl}/terms`, lastModified: now, changeFrequency: 'yearly', priority: 0.3 },
         ]
       : [];
 

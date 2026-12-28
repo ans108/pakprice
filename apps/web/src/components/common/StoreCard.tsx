@@ -1,6 +1,7 @@
 import React from 'react';
 import { ExternalLink } from 'lucide-react';
 import { cn } from '@/utils/cn';
+import { safeExternalUrl } from '@/utils/url';
 import type { Store } from '@/types';
 
 interface StoreCardProps {
@@ -30,9 +31,10 @@ function StoreInitials({ name }: { name: string }) {
  * Per design rules: never display broken or empty image URLs.
  */
 export default function StoreCard({ store, className }: StoreCardProps) {
+  const safeHref = safeExternalUrl(store.base_url) || '#';
   return (
     <a
-      href={store.base_url}
+      href={safeHref}
       target="_blank"
       rel="noopener noreferrer"
       className={cn(

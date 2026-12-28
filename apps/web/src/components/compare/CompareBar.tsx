@@ -1,18 +1,30 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { X, Scale } from 'lucide-react';
 import { useCompare } from '@/contexts/CompareContext';
 import { Button } from '@/components/ui/button';
 import ProductImage from '@/components/products/ProductImage';
 
 export function CompareBar() {
+  const pathname = usePathname();
   const { compareList, removeFromCompare, clearCompare } = useCompare();
+  const isVisible = compareList.length > 0 && pathname !== '/compare';
 
-  if (compareList.length === 0) return null;
+  useEffect(() => {
+    if (!isVisible) return;
+    const prev = document.body.style.paddingBottom;
+    document.body.style.paddingBottom = '96px';
+    return () => {
+      document.body.style.paddingBottom = prev;
+    };
+  }, [isVisible]);
 
-  const compareUrl = `/compare?slugs=${compareList.map((p) => p.slug).join(',')}`;
+  if (!isVisible) return null;
+
+  const compareUrl = `/compare?slugs=${compareList.map((p) => encodeURIComponent(p.slug)).join(',')}`;
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-t border-[#E7E5E4] shadow-[0_-8px_30px_-12px_rgba(17,17,17,0.12)] px-4 py-3 animate-in slide-in-from-bottom-10 fade-in duration-200">
@@ -33,7 +45,7 @@ export function CompareBar() {
                 <button
                   type="button"
                   onClick={() => removeFromCompare(product.slug)}
-                  className="absolute -top-2 -right-2 bg-[#111111] text-white rounded-full p-0.5 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity z-10 shadow-sm cursor-pointer"
+                  className="absolute -top-2 -right-2 bg-[#111111] text-white rounded-full p-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity z-10 shadow-sm cursor-pointer"
                   aria-label={`Remove ${product.name} from comparison`}
                 >
                   <X className="w-3 h-3" />

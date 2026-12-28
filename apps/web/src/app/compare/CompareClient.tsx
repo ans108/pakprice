@@ -391,7 +391,7 @@ function VariantPricing({ product, showOutOfStock }: { product: CompareProduct; 
                             >
                               Rs. {price.price.toLocaleString('en-PK')}
                             </span>
-                            {price.product_url ? (
+                            {/^https?:\/\//i.test(String(price.product_url || '')) ? (
                               <a
                                 href={price.product_url}
                                 target="_blank"

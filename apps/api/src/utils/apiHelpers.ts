@@ -22,7 +22,7 @@ export function parsePagination(
   const rawPage = parseInt(String(query.page ?? '1'), 10);
   const rawLimit = parseInt(String(query.limit ?? String(defaultLimit)), 10);
 
-  const page = isNaN(rawPage) || rawPage < 1 ? 1 : rawPage;
+  const page = isNaN(rawPage) || rawPage < 1 ? 1 : Math.min(rawPage, 1000);
   const limit = isNaN(rawLimit) || rawLimit < 1 ? defaultLimit : Math.min(rawLimit, 100);
 
   return {
@@ -124,7 +124,7 @@ export function parseSpecFilter(val: unknown): string | undefined {
 export function parsePriceFilter(val: unknown): number | undefined {
   if (val === undefined || val === null || val === '') return undefined;
   const num = Number(val);
-  return !isNaN(num) && num >= 0 ? num : undefined;
+  return Number.isFinite(num) && num >= 0 && num <= 100_000_000 ? num : undefined;
 }
 
 /**
@@ -153,6 +153,16 @@ export function parseIntFilter(val: unknown, min = 0, max = 100): number | undef
 // ────────────────────────────────────────────────────────────────────────────
 
 const SLUG_REGEX = /^[a-z0-9][a-z0-9-]{0,199}$/;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Validate that a string is a well-formed UUID (prevents Postgres 22P02 errors).
+ */
+export function validateUuid(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return UUID_REGEX.test(trimmed) ? trimmed : undefined;
+}
 
 /**
  * Validate that a URL slug is safe to use in a database query.

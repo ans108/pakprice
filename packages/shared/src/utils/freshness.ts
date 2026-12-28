@@ -74,12 +74,15 @@ export function deriveAvailabilityStatus(
  * Format a timestamp into a compact human-friendly relative freshness string
  * (e.g., "Updated 3h ago", "Updated today", "Updated 2d ago").
  */
-export function formatRelativeFreshness(lastScrapedAt: string | null | undefined): string {
+export function formatRelativeFreshness(
+  lastScrapedAt: string | null | undefined,
+  nowMs: number = Date.now()
+): string {
   if (!lastScrapedAt) return '';
   const ts = new Date(lastScrapedAt).getTime();
   if (Number.isNaN(ts)) return '';
 
-  const diffMs = Math.max(0, Date.now() - ts);
+  const diffMs = Math.max(0, nowMs - ts);
   const mins = Math.floor(diffMs / 60000);
   if (mins < 5) return 'Updated just now';
   if (mins < 60) return `Updated ${mins}m ago`;

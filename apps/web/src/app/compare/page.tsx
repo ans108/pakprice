@@ -3,15 +3,16 @@ import CompareClient from './CompareClient';
 import { CompareResponse } from '@/types';
 
 export const metadata: Metadata = {
-  title: 'Compare Products | PakPrice',
+  title: 'Compare Products',
   description: 'Compare product specifications, features, and prices side-by-side.',
+  alternates: { canonical: '/compare' },
 };
 
 async function getCompareData(slugs: string[]): Promise<CompareResponse> {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
-  const url = `${apiUrl}/api/v1/products/compare?slugs=${slugs.join(',')}`;
+  const url = `${apiUrl}/api/v1/products/compare?slugs=${slugs.map((s) => encodeURIComponent(s)).join(',')}`;
 
-  const res = await fetch(url, { next: { revalidate: 60 } });
+  const res = await fetch(url, { next: { revalidate: 60 }, signal: AbortSignal.timeout(8000) });
 
   if (!res.ok) {
     // If the API returns 400 (e.g. >4 slugs), parse and rethrow the message
@@ -66,11 +67,11 @@ export default async function ComparePage({
   if (slugs.length > 4) {
     return (
       <div className="container mx-auto max-w-7xl px-4 py-20 text-center">
-        <h1 className="text-2xl font-bold text-foreground mb-4">Too Many Products</h1>
-        <p className="text-muted-foreground mb-2">
+        <h1 className="font-display text-2xl font-bold text-[#111111] mb-4">Too Many Products</h1>
+        <p className="text-[#57534E] mb-2">
           You can compare a maximum of 4 products at a time.
         </p>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-[#78716C]">
           You requested {slugs.length} products. Please remove some and try again.
         </p>
       </div>
@@ -83,8 +84,8 @@ export default async function ComparePage({
   } catch (error: any) {
     return (
       <div className="container mx-auto max-w-7xl px-4 py-20 text-center">
-        <h1 className="text-2xl font-bold text-foreground mb-4">Comparison Error</h1>
-        <p className="text-muted-foreground">
+        <h1 className="font-display text-2xl font-bold text-[#111111] mb-4">Comparison Error</h1>
+        <p className="text-[#57534E]">
           {error.message || 'Could not load comparison data. Please try again.'}
         </p>
       </div>

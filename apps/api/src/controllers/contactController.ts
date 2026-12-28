@@ -22,6 +22,10 @@ const contactSubmissionSchema = z.object({
     .string()
     .trim()
     .max(500, 'Product URL or store name must be 500 characters or fewer.')
+    .refine(
+      (val) => !/^(?:javascript|data|vbscript):/i.test(val),
+      'Invalid URL protocol.'
+    )
     .nullish()
     .transform((val) => (val && val.trim().length > 0 ? val.trim() : null)),
   message: z
@@ -130,6 +134,7 @@ export const contactController = {
             Authorization: `Bearer ${env.RESEND_API_KEY}`,
             'Content-Type': 'application/json',
           },
+          signal: AbortSignal.timeout(5000),
           body: JSON.stringify({
             from: env.EMAIL_FROM,
             to: [env.CONTACT_INBOX_EMAIL],

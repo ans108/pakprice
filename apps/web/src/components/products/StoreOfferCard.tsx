@@ -1,6 +1,7 @@
 import React from 'react';
 import { Clock, ExternalLink, Tag } from 'lucide-react';
 import { cn } from '@/utils/cn';
+import { safeExternalUrl } from '@/utils/url';
 
 import { formatRelativeFreshness } from '@pakprice/shared';
 
@@ -23,6 +24,8 @@ interface StoreOfferCardProps {
   lowestInStockPrice?: number | null;
   /** True when updated client-side during the current page session. */
   isLiveJustNow?: boolean;
+  /** Hydrated client clock timestamp to avoid SSR vs client hydration mismatch. */
+  hydratedNowMs?: number | null;
 }
 
 /**
@@ -43,10 +46,12 @@ export function StoreOfferCard({
   isLowest = false,
   lowestInStockPrice = null,
   isLiveJustNow = false,
+  hydratedNowMs = null,
 }: StoreOfferCardProps) {
-  const isStale = lastScrapedAt
-    ? Date.now() - new Date(lastScrapedAt).getTime() > 72 * 60 * 60 * 1000
-    : true;
+  const isStale =
+    hydratedNowMs !== null && lastScrapedAt
+      ? hydratedNowMs - new Date(lastScrapedAt).getTime() > 72 * 60 * 60 * 1000
+      : false;
 
   const exactTimestamp = lastScrapedAt
     ? new Date(lastScrapedAt).toLocaleString('en-US', {
@@ -55,9 +60,12 @@ export function StoreOfferCard({
         year: 'numeric',
         hour: 'numeric',
         minute: '2-digit',
+        timeZone: 'Asia/Karachi',
       })
     : '';
-  const relativeFreshness = formatRelativeFreshness(lastScrapedAt);
+  const relativeFreshness =
+    hydratedNowMs !== null ? formatRelativeFreshness(lastScrapedAt, hydratedNowMs) : '';
+  const safeHref = safeExternalUrl(productUrl);
 
   const showLowestBadge = isLowest && inStock && !isStale;
   const priceDiff =
@@ -169,22 +177,31 @@ export function StoreOfferCard({
 
       {/* CTA Button (Full-width bottom row on mobile, inline on desktop) */}
       <div className="col-span-2 sm:col-span-1 shrink-0 sm:ml-2">
-        <a
-          href={productUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-disabled={!inStock}
-          className={cn(
-            'inline-flex items-center justify-center gap-1.5 w-full sm:w-auto rounded-xl sm:rounded-lg px-4 h-11 sm:h-9 text-xs font-semibold transition-colors whitespace-nowrap',
-            !inStock && 'pointer-events-none opacity-50',
-            showLowestBadge
-              ? 'bg-[#059669] hover:bg-[#047857] text-white'
-              : 'bg-[#F4F4F5] text-[#111111] hover:bg-[#111111] hover:text-white'
-          )}
-        >
-          <span>View at {storeName}</span>
-          <ExternalLink className="w-3 h-3" aria-hidden="true" />
-        </a>
+        {safeHref ? (
+          <a
+            href={safeHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-disabled={!inStock}
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 w-full sm:w-auto rounded-xl sm:rounded-lg px-4 h-11 sm:h-9 text-xs font-semibold transition-colors whitespace-nowrap',
+              !inStock && 'pointer-events-none opacity-50',
+              showLowestBadge
+                ? 'bg-[#059669] hover:bg-[#047857] text-white'
+                : 'bg-[#F4F4F5] text-[#111111] hover:bg-[#111111] hover:text-white'
+            )}
+          >
+            <span>View at {storeName}</span>
+            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+          </a>
+        ) : (
+          <span
+            aria-disabled="true"
+            className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto rounded-xl sm:rounded-lg px-4 h-11 sm:h-9 text-xs font-semibold whitespace-nowrap bg-[#F4F4F5] text-[#78716C] opacity-60"
+          >
+            <span>Link unavailable</span>
+          </span>
+        )}
       </div>
     </div>
   );

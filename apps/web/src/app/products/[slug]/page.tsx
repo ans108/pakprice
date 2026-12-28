@@ -49,6 +49,12 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
         url: `/products/${slug}`,
         images: product.image_url ? [{ url: product.image_url }] : [],
       },
+      twitter: {
+        card: 'summary_large_image',
+        title,
+        description,
+        images: product.image_url ? [product.image_url] : undefined,
+      },
     };
   } catch {
     return {
@@ -136,7 +142,34 @@ export default async function ProductPage({ params }: ProductPageProps) {
     url: productUrl,
   };
 
-  if (product.lowest_price && product.lowest_price > 0) {
+  // Derive AggregateOffer strictly from real verified database offers & stock status
+  const allOffers = (variants ?? []).flatMap((v: any) =>
+    Array.isArray(v?.prices) ? v.prices : []
+  );
+  const pricedOffers = allOffers.filter(
+    (p: any) => typeof p?.price === 'number' && p.price > 0
+  );
+  const inStockOffers = pricedOffers.filter((p: any) => Boolean(p?.in_stock));
+  const offerPool = inStockOffers.length > 0 ? inStockOffers : pricedOffers;
+
+  if (offerPool.length > 0) {
+    const offerPrices = offerPool.map((p: any) => Number(p.price));
+    const uniqueStoreCount = new Set(
+      offerPool.map((p: any) => p.store_id || p.store?.id || p.store?.slug || p.product_url)
+    ).size;
+    jsonLd.offers = {
+      '@type': 'AggregateOffer',
+      priceCurrency: 'PKR',
+      lowPrice: Math.min(...offerPrices),
+      highPrice: Math.max(...offerPrices),
+      offerCount: uniqueStoreCount || offerPool.length,
+      url: productUrl,
+      availability:
+        inStockOffers.length > 0
+          ? 'https://schema.org/InStock'
+          : 'https://schema.org/OutOfStock',
+    };
+  } else if (product.lowest_price && product.lowest_price > 0) {
     jsonLd.offers = {
       '@type': 'AggregateOffer',
       priceCurrency: 'PKR',
@@ -144,7 +177,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
       highPrice: product.highest_price || product.lowest_price,
       offerCount: product.store_count || 1,
       url: productUrl,
-      availability: 'https://schema.org/InStock',
+      availability: 'https://schema.org/OutOfStock',
     };
   }
 
@@ -152,7 +185,9 @@ export default async function ProductPage({ params }: ProductPageProps) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+        }}
       />
       <div className="container-section py-5 sm:py-8 lg:py-12">
       {/* ── Breadcrumb ──────────────────────────────────────── */}

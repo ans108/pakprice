@@ -82,9 +82,14 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
   const [copied, setCopied] = useState(false);
   const [isCheckingLive, setIsCheckingLive] = useState(false);
   const [liveUpdatedPriceIds, setLiveUpdatedPriceIds] = useState<Set<string>>(() => new Set());
+  const [hydratedNowMs, setHydratedNowMs] = useState<number | null>(null);
   const attemptedRefreshKeysRef = React.useRef<Set<string>>(new Set());
   const activeCheckKeyRef = React.useRef<string | null>(null);
   const variantsStateRef = React.useRef<ProductVariantWithPrices[]>(variants);
+
+  React.useEffect(() => {
+    setHydratedNowMs(Date.now());
+  }, []);
 
   React.useEffect(() => {
     variantsStateRef.current = variantsState;
@@ -215,9 +220,10 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
   // Best Price selection: strictly fresh eligible in-stock offers with valid product URLs.
   const freshInStockPrices = selected?.prices?.filter((p: any) => {
     if (!p.in_stock || !p.price || p.price <= 0 || !p.product_url) return false;
-    const isStale = p.last_scraped_at
-      ? Date.now() - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
-      : false;
+    const isStale =
+      hydratedNowMs !== null && p.last_scraped_at
+        ? hydratedNowMs - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
+        : false;
     return !isStale;
   }) ?? [];
 
@@ -228,9 +234,10 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
   // Stale in-stock prices for informational display only
   const staleInStockPrices = selected?.prices?.filter((p: any) => {
     if (!p.in_stock || !p.price || p.price <= 0 || !p.product_url) return false;
-    const isStale = p.last_scraped_at
-      ? Date.now() - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
-      : false;
+    const isStale =
+      hydratedNowMs !== null && p.last_scraped_at
+        ? hydratedNowMs - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
+        : false;
     return isStale;
   }) ?? [];
 
@@ -531,9 +538,10 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
           {(() => {
             const verifiedOffers = selected?.prices?.filter((p: any) => {
               if (!p.in_stock || !p.price || p.price <= 0 || !p.product_url) return false;
-              const isStale = p.last_scraped_at
-                ? Date.now() - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
-                : false;
+              const isStale =
+                hydratedNowMs !== null && p.last_scraped_at
+                  ? hydratedNowMs - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
+                  : false;
               return !isStale;
             }) ?? [];
             const verifiedStoreCount = new Set(verifiedOffers.map((p: any) => p.store_id || p.store?.id || p.store?.slug)).size;
@@ -541,9 +549,10 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
 
             const staleOffers = selected?.prices?.filter((p: any) => {
               if (!p.in_stock || !p.price || p.price <= 0) return false;
-              const isStale = p.last_scraped_at
-                ? Date.now() - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
-                : false;
+              const isStale =
+                hydratedNowMs !== null && p.last_scraped_at
+                  ? hydratedNowMs - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
+                  : false;
               return isStale;
             }) ?? [];
             const staleStoreCount = new Set(staleOffers.map((p: any) => p.store_id || p.store?.id || p.store?.slug)).size;
@@ -678,6 +687,7 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
               lowestPrice={lowestPrice}
               isCheckingLive={isCheckingLive}
               liveUpdatedPriceIds={liveUpdatedPriceIds}
+              hydratedNowMs={hydratedNowMs}
             />
           )}
         </div>
@@ -691,6 +701,7 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
             productName={product.name}
             productSlug={product.slug}
             variantId={selected.id}
+            hydratedNowMs={hydratedNowMs}
           />
         </div>
       )}

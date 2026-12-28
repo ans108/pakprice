@@ -23,8 +23,8 @@ export async function generateMetadata({
 
   return {
     title: q
-      ? `Search results for "${q}" | PakPrice`
-      : 'Browse Products | PakPrice',
+      ? `Search results for "${q}"`
+      : 'Browse Products',
     description: q
       ? `Compare prices for "${q}" across Pakistan's top online stores.`
       : "Browse and compare prices on electronics, appliances, and more across Pakistan's top stores.",

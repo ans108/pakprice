@@ -39,13 +39,17 @@ export default function SearchPageClient({
   const storage = searchParams.get('storage') ?? '';
   const minPriceRaw = searchParams.get('minPrice');
   const maxPriceRaw = searchParams.get('maxPrice');
-  const minPrice = minPriceRaw ? parseInt(minPriceRaw, 10) : undefined;
-  const maxPrice = maxPriceRaw ? parseInt(maxPriceRaw, 10) : undefined;
+  const minPriceParsed = minPriceRaw ? parseInt(minPriceRaw, 10) : NaN;
+  const maxPriceParsed = maxPriceRaw ? parseInt(maxPriceRaw, 10) : NaN;
+  const minPrice = Number.isFinite(minPriceParsed) && minPriceParsed >= 0 ? minPriceParsed : undefined;
+  const maxPrice = Number.isFinite(maxPriceParsed) && maxPriceParsed >= 0 ? maxPriceParsed : undefined;
   const inStockOnly = searchParams.get('inStock') === 'true';
   const minStoresRaw = searchParams.get('minStores');
-  const minStores = minStoresRaw ? parseInt(minStoresRaw, 10) : undefined;
+  const minStoresParsed = minStoresRaw ? parseInt(minStoresRaw, 10) : NaN;
+  const minStores = Number.isFinite(minStoresParsed) && minStoresParsed >= 1 ? minStoresParsed : undefined;
   const sort = (searchParams.get('sort') ?? 'relevance') as SearchSortOption;
-  const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10));
+  const rawPage = parseInt(searchParams.get('page') ?? '1', 10);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
 
   // ── Debounced Search Input state ─────────────────────────────
   const [searchInput, setSearchInput] = useState(q);

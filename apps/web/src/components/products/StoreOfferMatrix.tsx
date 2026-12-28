@@ -1,6 +1,7 @@
 import React from 'react';
 import { ExternalLink } from 'lucide-react';
 import { StoreOfferCard } from './StoreOfferCard';
+import { safeExternalUrl } from '@/utils/url';
 import {
   CONFIGURED_STORES,
   ConfiguredStoreDefinition,
@@ -16,6 +17,7 @@ interface StoreOfferMatrixProps {
   lowestPrice: number | null;
   isCheckingLive?: boolean;
   liveUpdatedPriceIds?: Set<string>;
+  hydratedNowMs?: number | null;
 }
 
 /**
@@ -53,6 +55,7 @@ export function StoreOfferMatrix({
   lowestPrice,
   isCheckingLive = false,
   liveUpdatedPriceIds,
+  hydratedNowMs = null,
 }: StoreOfferMatrixProps) {
   const prices: any[] = selectedVariant?.prices || [];
 
@@ -75,9 +78,10 @@ export function StoreOfferMatrix({
         };
       }
 
-      const isStale = priceRow.last_scraped_at
-        ? Date.now() - new Date(priceRow.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
-        : false;
+      const isStale =
+        hydratedNowMs !== null && priceRow.last_scraped_at
+          ? hydratedNowMs - new Date(priceRow.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
+          : false;
 
       return {
         store,
@@ -165,6 +169,7 @@ export function StoreOfferMatrix({
                 isLowest={isLowest}
                 lowestInStockPrice={lowestPrice}
                 isLiveJustNow={Boolean(priceRow.id && liveUpdatedPriceIds?.has(priceRow.id))}
+                hydratedNowMs={hydratedNowMs}
               />
             );
           })}
@@ -185,18 +190,21 @@ export function StoreOfferMatrix({
             Not listed at remaining tracked stores:
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
-            {unavailableStores.map(({ store, searchUrl }) => (
-              <a
-                key={store.slug}
-                href={searchUrl}
-                target="_blank"
-                rel="noopener noreferrer nofollow"
-                className="inline-flex items-center gap-1 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-full border border-[#E7E5E4] bg-white text-[11px] font-medium text-[#57534E] hover:text-[#111111] hover:border-[#111111]/40 transition-colors"
-              >
-                <span>{store.name}</span>
-                <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
-              </a>
-            ))}
+            {unavailableStores.map(({ store, searchUrl }) => {
+              const safeSearchHref = safeExternalUrl(searchUrl) || '#';
+              return (
+                <a
+                  key={store.slug}
+                  href={safeSearchHref}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-full border border-[#E7E5E4] bg-white text-[11px] font-medium text-[#57534E] hover:text-[#111111] hover:border-[#111111]/40 transition-colors"
+                >
+                  <span>{store.name}</span>
+                  <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+                </a>
+              );
+            })}
           </div>
         </div>
       )}

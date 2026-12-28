@@ -11,7 +11,7 @@ export const corsMiddleware = cors({
     if (!origin) return callback(null, true);
     const normalizedOrigin = origin.replace(/\/+$/, '');
     if (allowedOrigins.includes(normalizedOrigin)) return callback(null, true);
-    callback(new Error(`CORS: origin '${origin}' is not allowed`));
+    return callback(null, false);
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-ID'],

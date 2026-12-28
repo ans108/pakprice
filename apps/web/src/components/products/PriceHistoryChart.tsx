@@ -5,12 +5,14 @@ import { Store, ExternalLink } from 'lucide-react';
 import { productService } from '@/services/productService';
 import type { PriceHistoryPoint } from '@/types';
 import { cn } from '@/utils/cn';
+import { safeExternalUrl } from '@/utils/url';
 
 export interface PriceHistoryChartProps {
   productSlug?: string;
   variantId?: string;
   prices?: any[];
   productName?: string;
+  hydratedNowMs?: number | null;
 }
 
 interface ChartPoint {
@@ -30,6 +32,7 @@ export function PriceHistoryChart({
   variantId,
   prices = [],
   productName = 'Product',
+  hydratedNowMs = null,
 }: PriceHistoryChartProps) {
   const [historyPoints, setHistoryPoints] = useState<PriceHistoryPoint[]>([]);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -70,21 +73,22 @@ export function PriceHistoryChart({
       .filter((p) => p && p.in_stock && typeof p.price === 'number' && p.price > 0)
       .map((p) => {
         const storeName = p.store?.name || p.store_name || p.store?.slug || 'Verified Store';
-        const isStale = p.last_scraped_at
-          ? Date.now() - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
-          : false;
+        const isStale =
+          hydratedNowMs !== null && p.last_scraped_at
+            ? hydratedNowMs - new Date(p.last_scraped_at).getTime() > 72 * 60 * 60 * 1000
+            : false;
 
         return {
           id: p.id,
           storeName,
           price: p.price as number,
-          productUrl: p.product_url || '',
+          productUrl: safeExternalUrl(p.product_url) || '',
           lastScrapedAt: p.last_scraped_at || '',
           isStale,
         };
       })
       .sort((a, b) => a.price - b.price);
-  }, [prices]);
+  }, [prices, hydratedNowMs]);
 
   // Consistent High / Avg / Low directly from activeOffers
   const offerStats = useMemo(() => {
@@ -126,6 +130,7 @@ export function PriceHistoryChart({
       const formattedDate = new Date(pt.date).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
+        timeZone: 'Asia/Karachi',
       });
       const existing = byDay.get(dayKey);
       if (!existing || pt.price < existing.price) {
@@ -398,6 +403,7 @@ export function PriceHistoryChart({
                   ? new Date(offer.lastScrapedAt).toLocaleDateString('en-US', {
                       month: 'short',
                       day: 'numeric',
+                      timeZone: 'Asia/Karachi',
                     })
                   : 'Today';
 

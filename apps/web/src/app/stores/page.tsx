@@ -2,12 +2,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRight, ExternalLink, ShieldCheck, Store as StoreIcon } from 'lucide-react';
 import { storeService } from '@/services/storeService';
+import { safeExternalUrl } from '@/utils/url';
 import type { Store } from '@/types';
 
 export const revalidate = 300;
 
 export const metadata: Metadata = {
-  title: 'Verified Pakistani Stores | PakPrice',
+  title: 'Verified Pakistani Stores',
   description:
     'Browse all 5 core verified Pakistani retailers tracked continuously on PakPrice: PriceOye, Telemart, Shophive, Naheed, and Al-Fatah.',
   alternates: { canonical: '/stores' },
@@ -142,7 +143,7 @@ export default async function StoresPage() {
                 </Link>
 
                 <a
-                  href={store.base_url}
+                  href={safeExternalUrl(store.base_url) || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 px-2 h-11 sm:h-9 text-xs font-medium text-[#57534E] hover:text-[#111111] transition-colors"

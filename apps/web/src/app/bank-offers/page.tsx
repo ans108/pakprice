@@ -7,6 +7,7 @@ import { formatRelativeFreshness } from '@pakprice/shared';
 import { Button } from '@/components/ui/button';
 import apiClient from '@/lib/axios';
 import { cn } from '@/utils/cn';
+import { safeExternalUrl } from '@/utils/url';
 
 interface BankOfferItem {
   id: string;
@@ -178,7 +179,7 @@ export default function BankOffersPage() {
             const verifiedLabel = offer.last_verified_at
               ? formatRelativeFreshness(offer.last_verified_at)
               : '';
-            const sourceHref = offer.source_url || offer.store?.base_url || '#';
+            const sourceHref = safeExternalUrl(offer.source_url) || safeExternalUrl(offer.store?.base_url);
 
             return (
               <div
@@ -229,12 +230,14 @@ export default function BankOffersPage() {
                     <span>Live Verified</span>
                   </div>
 
-                  <Button asChild variant="outline" size="sm" className="h-8 gap-1 text-xs rounded-full">
-                    <a href={sourceHref} target="_blank" rel="noopener noreferrer nofollow">
-                      Verify on Store
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </Button>
+                  {sourceHref && (
+                    <Button asChild variant="outline" size="sm" className="h-8 gap-1 text-xs rounded-full">
+                      <a href={sourceHref} target="_blank" rel="noopener noreferrer nofollow">
+                        Verify on Store
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </Button>
+                  )}
                 </div>
               </div>
             );

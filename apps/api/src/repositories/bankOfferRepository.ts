@@ -18,9 +18,10 @@ export class BankOfferRepository {
       let query = this.db.from('bank_offers').select(cols).eq('is_active', true);
       const now = new Date().toISOString();
       query = query.or(`valid_until.is.null,valid_until.gte.${now}`);
+      const escapeLike = (v: string) => v.replace(/[\\%_]/g, (ch) => `\\${ch}`);
       if (filters?.storeId) query = query.eq('store_id', filters.storeId);
-      if (filters?.bankName) query = query.ilike('bank_name', `%${filters.bankName}%`);
-      if (filters?.cardType) query = query.ilike('card_type', `%${filters.cardType}%`);
+      if (filters?.bankName) query = query.ilike('bank_name', `%${escapeLike(filters.bankName)}%`);
+      if (filters?.cardType) query = query.ilike('card_type', `%${escapeLike(filters.cardType)}%`);
       return query
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })

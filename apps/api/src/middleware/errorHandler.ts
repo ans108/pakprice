@@ -33,7 +33,7 @@ export const errorHandler = (
   const requestId = req.id || 'unknown';
 
   const errorCode = err.code || mapStatusToCode(statusCode);
-  const clientMessage = isProduction && statusCode === 500
+  const clientMessage = isProduction && statusCode >= 500
     ? 'An unexpected error occurred. Please try again later.'
     : err.message || 'An unexpected error occurred.';
 

@@ -74,7 +74,7 @@ export default function AboutPage() {
             We solved that problem by bringing exact matching products together across Pakistan&apos;s 5 leading retailers — PriceOye, Telemart, Shophive, Naheed, and Al-Fatah — in one crisp, distraction-free interface.
           </p>
           <p className="text-[#57534E] leading-relaxed">
-            Today, PakPrice tracks over 67,800 verified products and live in-stock store offers across those 5 leading online retailers — complete with fast search, exact configuration matching, price comparison analytics, and instant price-drop alerts.
+            Today, PakPrice tracks 56,000+ unified products and 60,000+ live store offers across those 5 leading online retailers — complete with fast search, exact configuration matching, price comparison analytics, and instant price-drop alerts.
           </p>
         </div>
       </div>

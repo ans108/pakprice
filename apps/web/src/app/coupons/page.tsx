@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import ProductImage from '@/components/products/ProductImage';
 import apiClient from '@/lib/axios';
 import { cn } from '@/utils/cn';
+import { safeExternalUrl } from '@/utils/url';
 import type { ProductWithRelations } from '@/types';
 
 interface CouponItem {
@@ -133,10 +134,14 @@ export default function CouponsPage() {
     };
   }, [selectedStoreSlug, stores]);
 
-  const copyToClipboard = (code: string) => {
-    navigator.clipboard.writeText(code);
-    setCopiedCode(code);
-    setTimeout(() => setCopiedCode(null), 2000);
+  const copyToClipboard = async (code: string) => {
+    try {
+      await navigator.clipboard?.writeText(code);
+      setCopiedCode(code);
+      setTimeout(() => setCopiedCode(null), 2000);
+    } catch {
+      // Clipboard API unavailable or permission denied
+    }
   };
 
   const activeCoupons = coupons.filter((c) => {
@@ -252,7 +257,10 @@ export default function CouponsPage() {
               const verifiedLabel = coupon.last_verified_at
                 ? formatRelativeFreshness(coupon.last_verified_at)
                 : '';
-              const verifyUrl = coupon.source_url || coupon.url || coupon.store?.base_url || '#';
+              const verifyUrl =
+                safeExternalUrl(coupon.source_url) ||
+                safeExternalUrl(coupon.url) ||
+                safeExternalUrl(coupon.store?.base_url);
 
               return (
                 <div
@@ -316,15 +324,17 @@ export default function CouponsPage() {
                       )}
                     </button>
 
-                    <a
-                      href={verifyUrl}
-                      target="_blank"
-                      rel="noopener noreferrer nofollow"
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-full border border-[#E7E5E4] text-[11px] font-semibold text-[#111111] hover:bg-[#111111] hover:text-white transition-colors shrink-0"
-                    >
-                      <span>Verify on Store</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
+                    {verifyUrl && (
+                      <a
+                        href={verifyUrl}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-full border border-[#E7E5E4] text-[11px] font-semibold text-[#111111] hover:bg-[#111111] hover:text-white transition-colors shrink-0"
+                      >
+                        <span>Verify on Store</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                   </div>
                 </div>
               );

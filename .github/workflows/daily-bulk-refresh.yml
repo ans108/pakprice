@@ -13,7 +13,7 @@ on:
 
 concurrency:
   group: pakprice-daily-bulk-refresh
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   bulk-apis:
@@ -126,7 +126,7 @@ jobs:
     needs: [bulk-apis, bulk-categories, discover-new-products]
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -143,14 +143,6 @@ jobs:
 
       - name: Build shared workspace
         run: npm run build:shared
-
-      - name: Log catalog freshness, storage quota & refresh search summary
-        env:
-          NODE_ENV: production
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          API_BASE_URL: ${{ secrets.API_BASE_URL }}
-        run: npx tsx apps/scraper/src/scripts/log-freshness-summary.ts
 
       - name: Refresh real live coupons & bank offers across 5 stores (Increment 13)
         env:
@@ -181,3 +173,11 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: npx tsx apps/scraper/src/scripts/backfill-missing-images.ts --apply
+
+      - name: Log catalog freshness, storage quota & refresh search summary
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL }}
+        run: npx tsx apps/scraper/src/scripts/log-freshness-summary.ts

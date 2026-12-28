@@ -8,6 +8,7 @@ import {
   parseSort,
   parseSearchQuery,
   validateSlug,
+  validateUuid,
   parseBrandSlugs,
   parseSpecFilter,
   parsePriceFilter,
@@ -195,16 +196,19 @@ export const productsController = {
         return;
       }
 
-      // Deduplicate slugs
-      const slugs = Array.from(new Set(slugsParam.split(',').map(s => s.trim()).filter(Boolean)));
-
-      if (slugs.length === 0) {
-        res.status(400).json({ success: false, error: 'BAD_REQUEST', message: 'No valid slugs provided', statusCode: 400 });
+      // Deduplicate and strictly validate slugs
+      const rawSlugs = Array.from(new Set(slugsParam.split(',').map((s) => s.trim()).filter(Boolean)));
+      if (rawSlugs.length > 4) {
+        res.status(400).json({ success: false, error: 'BAD_REQUEST', message: 'Maximum 4 products allowed for comparison', statusCode: 400 });
         return;
       }
 
-      if (slugs.length > 4) {
-        res.status(400).json({ success: false, error: 'BAD_REQUEST', message: 'Maximum 4 products allowed for comparison', statusCode: 400 });
+      const slugs = rawSlugs
+        .map((s) => validateSlug(s))
+        .filter((s): s is string => s !== null);
+
+      if (slugs.length === 0) {
+        res.status(400).json({ success: false, error: 'BAD_REQUEST', message: 'No valid slugs provided', statusCode: 400 });
         return;
       }
 
@@ -244,7 +248,12 @@ export const productsController = {
     }
 
     try {
-      const variantId = typeof req.query.variant_id === 'string' ? req.query.variant_id.trim() : undefined;
+      const rawVariantId = typeof req.query.variant_id === 'string' ? req.query.variant_id.trim() : undefined;
+      if (rawVariantId && !validateUuid(rawVariantId)) {
+        res.status(400).json({ success: false, error: 'BAD_REQUEST', message: 'Invalid variant_id parameter', statusCode: 400 });
+        return;
+      }
+      const variantId = rawVariantId ? validateUuid(rawVariantId) : undefined;
       const service = getService();
       const result = await service.getMultiStoreOffers(slug, variantId);
 
@@ -285,8 +294,7 @@ export const productsController = {
         : typeof req.query?.variantId === 'string'
           ? req.query.variantId.trim()
           : '';
-    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const variantId = rawVariantId && UUID_RE.test(rawVariantId) ? rawVariantId : undefined;
+    const variantId = rawVariantId ? validateUuid(rawVariantId) : undefined;
 
     try {
       const refreshService = new OnDemandRefreshService(supabase);
