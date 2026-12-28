@@ -1,6 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { TrendingDown, Github, Mail } from 'lucide-react';
+import ClearHomeSearchLink from '@/components/layout/ClearHomeSearchLink';
 
 const storeLinks = [
   { label: 'PriceOye', href: '/search?store=priceoye' },
@@ -35,14 +36,14 @@ export default function Footer() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-8 sm:gap-10 lg:gap-12">
           {/* Brand column */}
           <div className="col-span-2 md:col-span-1">
-            <Link href="/" className="flex items-center gap-2 mb-4 group w-fit">
+            <ClearHomeSearchLink href="/" className="flex items-center gap-2 mb-4 group w-fit">
               <span className="font-display text-xl font-extrabold tracking-tight text-[#111111]">
                 PakPrice
               </span>
               <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#F0FDF4] text-[#16A34A] border border-[#16A34A]/15">
                 <TrendingDown className="w-3 h-3" aria-hidden="true" />
               </span>
-            </Link>
+            </ClearHomeSearchLink>
             <p className="text-sm text-[#57534E] leading-relaxed max-w-xs">
               Pakistan&apos;s unbiased price comparison engine across 5 trusted national retailers — built for speed and transparency.
             </p>

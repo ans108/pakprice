@@ -1,12 +1,21 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useRouter, usePathname } from 'next/navigation';
 import { Search, Loader2, ArrowRight, X, Tag, FolderOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { productService } from '@/services/productService';
-import { recordRecentQuery } from '@/lib/recentActivity';
+import {
+  recordRecentQuery,
+  saveHomeSearchQuery,
+  getHomeSearchQuery,
+  markHomeSearchFromDropdown,
+  clearHomeSearchFromDropdown,
+  consumeHomeSearchFromDropdown,
+  clearHomeSearchState,
+  HOME_SEARCH_CLEARED_EVENT,
+} from '@/lib/recentActivity';
 import type { RichSearchSuggestResponse } from '@/types';
 import { cn } from '@/utils/cn';
 import ProductImage from '@/components/products/ProductImage';
@@ -46,15 +55,124 @@ export default function SearchBox({
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
 
   const router = useRouter();
+  const pathname = usePathname();
+  const isHomePage = pathname === '/';
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef<number>(0);
+  const hasRestoredRef = useRef<boolean>(false);
+  /** Controls whether changing `query` triggers a debounced autocomplete fetch + dropdown open */
+  const shouldFetchOnQueryChangeRef = useRef<boolean>(false);
+  /** Set true when restoring after a direct dropdown click so suggestions re-open immediately */
+  const immediateOpenRef = useRef<boolean>(false);
 
   const suggestions = suggestData?.products ?? [];
   const suggestCategories = suggestData?.categories ?? [];
   const suggestBrands = suggestData?.brands ?? [];
+
+  const fetchSuggestions = useCallback(async (rawQuery: string, openDropdown: boolean) => {
+    const trimmed = rawQuery.trim();
+    if (trimmed.length < 2) {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+      setSuggestData(null);
+      setIsOpen(false);
+      setIsLoading(false);
+      return;
+    }
+
+    if (abortControllerRef.current) abortControllerRef.current.abort();
+    const currentReqId = ++requestIdRef.current;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setIsLoading(true);
+    try {
+      const res = await productService.getRichSuggestions(trimmed, controller.signal);
+      if (!controller.signal.aborted && currentReqId === requestIdRef.current) {
+        setSuggestData(res);
+        if (openDropdown) setIsOpen(true);
+        setSelectedIndex(-1);
+      }
+    } catch (err: any) {
+      if (controller.signal.aborted || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
+        return;
+      }
+      if (currentReqId === requestIdRef.current) {
+        setSuggestData({ success: true, products: [], categories: [], brands: [] });
+        if (openDropdown) setIsOpen(true);
+      }
+    } finally {
+      if (!controller.signal.aborted && currentReqId === requestIdRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  // Restore saved homepage query on mount (URL ?q= / initialQuery always take priority)
+  useEffect(() => {
+    if (hasRestoredRef.current) return;
+    hasRestoredRef.current = true;
+
+    const urlQuery = new URLSearchParams(window.location.search).get('q')?.trim() ?? '';
+    if (initialQuery.trim() || urlQuery) {
+      if (urlQuery && !initialQuery.trim()) {
+        shouldFetchOnQueryChangeRef.current = false;
+        setQuery(urlQuery);
+      }
+      return;
+    }
+
+    if (!isHomePage) return;
+
+    const saved = getHomeSearchQuery();
+    const fromDropdown = consumeHomeSearchFromDropdown();
+    if (saved.trim().length > 0) {
+      if (fromDropdown && saved.trim().length >= 2) {
+        immediateOpenRef.current = true;
+        shouldFetchOnQueryChangeRef.current = true;
+      } else {
+        shouldFetchOnQueryChangeRef.current = false;
+      }
+      setQuery(saved);
+    }
+  }, [initialQuery, isHomePage]);
+
+  // Handle bfcache Back navigation + explicit Home / logo clear clicks while on "/"
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted || !isHomePage) return;
+      const urlQuery = new URLSearchParams(window.location.search).get('q')?.trim() ?? '';
+      if (initialQuery.trim() || urlQuery) return;
+      const saved = getHomeSearchQuery();
+      const fromDropdown = consumeHomeSearchFromDropdown();
+      if (saved.trim().length > 0) {
+        setQuery(saved);
+        if (fromDropdown && saved.trim().length >= 2) {
+          void fetchSuggestions(saved, true);
+        }
+      }
+    };
+
+    const handleCleared = () => {
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      shouldFetchOnQueryChangeRef.current = false;
+      immediateOpenRef.current = false;
+      setQuery('');
+      setSuggestData(null);
+      setIsOpen(false);
+      setIsLoading(false);
+      setSelectedIndex(-1);
+    };
+
+    window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener(HOME_SEARCH_CLEARED_EVENT, handleCleared);
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener(HOME_SEARCH_CLEARED_EVENT, handleCleared);
+    };
+  }, [fetchSuggestions, initialQuery, isHomePage]);
 
   // Close suggestions when clicking outside
   useEffect(() => {
@@ -70,7 +188,7 @@ export default function SearchBox({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Fetch rich suggestions when query changes (debounced ~220ms, AbortController + latest-wins)
+  // Fetch rich suggestions when query changes (debounced ~220ms, immediate on dropdown-back restore)
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2) {
@@ -78,53 +196,46 @@ export default function SearchBox({
       setSuggestData(null);
       setIsOpen(false);
       setIsLoading(false);
+      immediateOpenRef.current = false;
       return;
     }
 
+    if (!shouldFetchOnQueryChangeRef.current) return;
+
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
 
-    const currentReqId = ++requestIdRef.current;
+    if (immediateOpenRef.current) {
+      immediateOpenRef.current = false;
+      void fetchSuggestions(trimmed, true);
+      return;
+    }
 
-    debounceTimerRef.current = setTimeout(async () => {
-      if (abortControllerRef.current) abortControllerRef.current.abort();
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
-      setIsLoading(true);
-      try {
-        const res = await productService.getRichSuggestions(trimmed, controller.signal);
-        if (!controller.signal.aborted && currentReqId === requestIdRef.current) {
-          setSuggestData(res);
-          setIsOpen(true);
-          setSelectedIndex(-1);
-        }
-      } catch (err: any) {
-        if (controller.signal.aborted || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
-          return;
-        }
-        if (currentReqId === requestIdRef.current) {
-          setSuggestData({ success: true, products: [], categories: [], brands: [] });
-        }
-      } finally {
-        if (!controller.signal.aborted && currentReqId === requestIdRef.current) {
-          setIsLoading(false);
-        }
-      }
+    debounceTimerRef.current = setTimeout(() => {
+      void fetchSuggestions(trimmed, true);
     }, 220);
 
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     };
-  }, [query]);
+  }, [query, fetchSuggestions]);
 
   const navigateToSearch = (term: string) => {
     const q = term.trim();
     if (!q) return;
+    if (isHomePage) {
+      saveHomeSearchQuery(q);
+      clearHomeSearchFromDropdown();
+    }
     recordRecentQuery(q);
     setIsOpen(false);
     router.push(`/search?q=${encodeURIComponent(q)}`);
   };
 
   const navigateToProduct = (slug: string) => {
+    if (isHomePage && query.trim().length > 0) {
+      saveHomeSearchQuery(query);
+      markHomeSearchFromDropdown();
+    }
     setIsOpen(false);
     router.push(`/products/${slug}`);
   };
@@ -154,18 +265,28 @@ export default function SearchBox({
 
   const handleClear = () => {
     if (abortControllerRef.current) abortControllerRef.current.abort();
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    shouldFetchOnQueryChangeRef.current = false;
+    immediateOpenRef.current = false;
+    if (isHomePage) clearHomeSearchState();
     setQuery('');
     setSuggestData(null);
     setIsOpen(false);
+    setIsLoading(false);
     inputRef.current?.focus();
   };
 
   const navigateToFilter = (params: string) => {
+    if (isHomePage && query.trim().length > 0) {
+      saveHomeSearchQuery(query);
+      clearHomeSearchFromDropdown();
+    }
     setIsOpen(false);
     router.push(`/search?${params}`);
   };
 
   const handlePopularClick = (term: string) => {
+    shouldFetchOnQueryChangeRef.current = false;
     setQuery(term);
     navigateToSearch(term);
   };
@@ -206,9 +327,22 @@ export default function SearchBox({
               id="product-search-input"
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                const nextValue = e.target.value;
+                shouldFetchOnQueryChangeRef.current = true;
+                immediateOpenRef.current = false;
+                setQuery(nextValue);
+                if (isHomePage) {
+                  saveHomeSearchQuery(nextValue);
+                  clearHomeSearchFromDropdown();
+                }
+              }}
               onFocus={() => {
-                if (suggestions.length > 0 || query.trim().length >= 2) setIsOpen(true);
+                if (suggestions.length > 0) {
+                  setIsOpen(true);
+                } else if (query.trim().length >= 2) {
+                  void fetchSuggestions(query, true);
+                }
               }}
               onKeyDown={handleKeyDown}
               placeholder={placeholder}

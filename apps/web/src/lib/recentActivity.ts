@@ -118,3 +118,74 @@ export function clearRecentActivity(): void {
     // Ignore storage removal errors
   }
 }
+
+export const HOME_SEARCH_QUERY_KEY = 'pakprice:home_search_query';
+export const HOME_SEARCH_FROM_DROPDOWN_KEY = 'pakprice:home_search_from_dropdown';
+export const HOME_SEARCH_CLEARED_EVENT = 'pakprice:home-search-cleared';
+
+export function saveHomeSearchQuery(query: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (query.trim().length > 0) {
+      window.sessionStorage.setItem(HOME_SEARCH_QUERY_KEY, query);
+    } else {
+      window.sessionStorage.removeItem(HOME_SEARCH_QUERY_KEY);
+      window.sessionStorage.removeItem(HOME_SEARCH_FROM_DROPDOWN_KEY);
+    }
+  } catch {
+    // Ignore sessionStorage errors in restricted environments
+  }
+}
+
+export function getHomeSearchQuery(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.sessionStorage.getItem(HOME_SEARCH_QUERY_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function markHomeSearchFromDropdown(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(HOME_SEARCH_FROM_DROPDOWN_KEY, '1');
+  } catch {
+    // Ignore sessionStorage errors
+  }
+}
+
+export function clearHomeSearchFromDropdown(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(HOME_SEARCH_FROM_DROPDOWN_KEY);
+  } catch {
+    // Ignore sessionStorage errors
+  }
+}
+
+export function consumeHomeSearchFromDropdown(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const flag = window.sessionStorage.getItem(HOME_SEARCH_FROM_DROPDOWN_KEY);
+    window.sessionStorage.removeItem(HOME_SEARCH_FROM_DROPDOWN_KEY);
+    return flag === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function clearHomeSearchState(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(HOME_SEARCH_QUERY_KEY);
+    window.sessionStorage.removeItem(HOME_SEARCH_FROM_DROPDOWN_KEY);
+  } catch {
+    // Ignore sessionStorage errors
+  }
+  try {
+    window.dispatchEvent(new CustomEvent(HOME_SEARCH_CLEARED_EVENT));
+  } catch {
+    // Ignore event errors
+  }
+}

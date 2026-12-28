@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/utils/cn';
 import { useAuth } from '@/contexts/AuthContext';
 import { UserMenu } from '@/components/auth/UserMenu';
+import { clearHomeSearchState } from '@/lib/recentActivity';
 
 const navLinks = [
   { href: '/', label: 'Home' },
@@ -40,7 +41,12 @@ export default function Navbar() {
         aria-label="Main navigation"
       >
         {/* Wordmark */}
-        <Link href="/" className="flex items-center gap-2 group shrink-0" aria-label="PakPrice home">
+        <Link
+          href="/"
+          onClick={() => clearHomeSearchState()}
+          className="flex items-center gap-2 group shrink-0"
+          aria-label="PakPrice home"
+        >
           <span className="font-display text-[22px] font-extrabold tracking-tight text-[#111111]">
             PakPrice
           </span>
@@ -57,6 +63,7 @@ export default function Navbar() {
               <Link
                 key={link.href}
                 href={link.href}
+                onClick={link.href === '/' ? () => clearHomeSearchState() : undefined}
                 className={cn(
                   'px-4 py-1.5 rounded-full text-sm font-medium transition-all whitespace-nowrap',
                   active
@@ -140,7 +147,10 @@ export default function Navbar() {
                       ? 'bg-[#111111] text-white'
                       : 'text-[#57534E] hover:text-[#111111] hover:bg-[#F5F5F4]'
                   )}
-                  onClick={() => setMobileOpen(false)}
+                  onClick={() => {
+                    if (link.href === '/') clearHomeSearchState();
+                    setMobileOpen(false);
+                  }}
                 >
                   {link.label}
                 </Link>
