@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured } from '../database/supabase';
 import { env } from '../config/env';
 import { apiMetrics } from '../utils/metrics';
 import { memoryCache } from '../utils/memoryCache';
+import { getRedisHealth } from '../lib/redis';
 
 export const healthController = {
   /**
@@ -122,15 +123,18 @@ export const healthController = {
   /**
    * GET /health
    * GET /api/v1/health
-   * General backward-compatible health check.
+   * General backward-compatible health check (includes Redis status without exposing secrets).
    */
-  health(req: Request, res: Response): void {
+  async health(req: Request, res: Response): Promise<void> {
+    const redis = await getRedisHealth();
+
     res.status(200).json({
       success: true,
       data: {
         status: 'healthy',
         environment: env.NODE_ENV,
         timestamp: new Date().toISOString(),
+        redis,
         database: {
           configured: isSupabaseConfigured,
           status: isSupabaseConfigured ? 'configured' : 'not_configured',

@@ -33,6 +33,11 @@ const envSchema = z.object({
   ALERT_FROM_EMAIL: z.string().optional(),
   SITE_URL: z.string().default('https://pakprice-lime.vercel.app'),
   CONTACT_INBOX_EMAIL: z.string().optional(),
+
+  // Upstash Redis (HTTP/REST — optional; graceful in-memory fallback when unset)
+  UPSTASH_REDIS_REST_URL: z.string().url().optional().or(z.literal('')),
+  UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
+  REDIS_CACHE_ENABLED: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

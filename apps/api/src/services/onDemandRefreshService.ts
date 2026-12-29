@@ -17,6 +17,7 @@ import {
 export { ON_DEMAND_COOLDOWN_MS, ON_DEMAND_STALE_MS, ON_DEMAND_TIMEOUT_MS };
 import { ProductRepository } from '../repositories/productRepository';
 import { memoryCache } from '../utils/memoryCache';
+import { buildCacheKey, cacheDelByPrefix } from '../lib/redis';
 import logger from '../utils/logger';
 
 const DB_HISTORY_ABORT_MB = 440;
@@ -806,6 +807,7 @@ export class OnDemandRefreshService {
 
     if (anyPriceOrStockChanged) {
       memoryCache.invalidateNamespace('search_results');
+      void cacheDelByPrefix(buildCacheKey('product-detail', slug));
     }
 
     return {

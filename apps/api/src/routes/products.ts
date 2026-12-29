@@ -7,18 +7,43 @@ import {
   onDemandRefreshRateLimitMiddleware,
 } from '../middleware/rateLimit';
 import { publicEdgeCache } from '../middleware/cacheControl';
+import { cacheResponse } from '../middleware/cache';
 
 const router = Router();
 const catalogCache = publicEdgeCache(300, 600);
 
+const shouldCacheProductList = (req: { query: Record<string, unknown> }) => {
+  const rawQ = req.query.q;
+  if (rawQ !== undefined && String(rawQ).trim().length > 0 && String(rawQ).trim().length < 2) {
+    return false;
+  }
+  const page = parseInt(String(req.query.page ?? '1'), 10);
+  if (Number.isFinite(page) && page > 5) return false;
+  return true;
+};
+
 // GET /api/v1/products
-router.get('/', catalogCache, productsController.list);
+router.get(
+  '/',
+  catalogCache,
+  cacheResponse({ ttlSeconds: 600, keyPrefix: 'products', shouldCache: shouldCacheProductList }),
+  productsController.list
+);
 
 // GET /api/v1/products/compare
 router.get('/compare', catalogCache, compareRateLimitMiddleware, productsController.compare);
 
 // GET /api/v1/products/:slug
-router.get('/:slug', catalogCache, productsController.detail);
+router.get(
+  '/:slug',
+  catalogCache,
+  cacheResponse({
+    ttlSeconds: 300,
+    keyPrefix: 'product-detail',
+    keyParams: (req) => String(req.params.slug || '').trim().toLowerCase(),
+  }),
+  productsController.detail
+);
 
 // GET /api/v1/products/:slug/variants
 router.get('/:slug/variants', catalogCache, productsController.variants);
