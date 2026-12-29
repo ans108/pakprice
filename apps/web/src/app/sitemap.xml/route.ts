@@ -1,30 +1,39 @@
 import { NextResponse } from 'next/server';
-import { generateSitemaps } from '../sitemap';
+import {
+  fetchSitemapChunkIds,
+  getSiteUrl,
+  renderSitemapIndexXml,
+  SitemapUnavailableError,
+} from '@/lib/sitemapData';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://pakprice.pk').replace(/\/+$/, '');
-  const chunks = await generateSitemaps();
+  try {
+    const siteUrl = getSiteUrl();
+    const chunkIds = await fetchSitemapChunkIds();
 
-  const entries = chunks
-    .map(
-      ({ id }) => `  <sitemap>
-    <loc>${siteUrl}/sitemap/${id}.xml</loc>
-  </sitemap>`
-    )
-    .join('\n');
+    if (chunkIds.length === 0) {
+      throw new SitemapUnavailableError('Sitemap index resolved to 0 shards');
+    }
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${entries}
-</sitemapindex>
-`;
-
-  return new NextResponse(xml, {
-    headers: {
-      'Content-Type': 'application/xml; charset=utf-8',
-      'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
-    },
-  });
+    const xml = renderSitemapIndexXml(siteUrl, chunkIds);
+    return new NextResponse(xml, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+      },
+    });
+  } catch (err) {
+    console.error('[sitemap.xml] Failed to build sitemap index:', err);
+    return new NextResponse('Sitemap temporarily unavailable', {
+      status: 503,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Retry-After': '60',
+      },
+    });
+  }
 }
