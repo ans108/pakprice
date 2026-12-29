@@ -239,6 +239,8 @@ export interface ProductWithRelations extends Product {
   highest_price?: number | null;
   store_count?: number;
   relevance_score?: number;
+  /** Deduplicated alternate live variant image URLs for resilient card fallback */
+  fallback_images?: string[];
 }
 
 // ── Category with child categories ───────────────────────────

@@ -68,6 +68,10 @@ export function FavoritesList() {
                     <img
                       src={product.image_url}
                       alt={product.name}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
                       className="object-contain w-full h-full mix-blend-multiply"
                     />
                   ) : (

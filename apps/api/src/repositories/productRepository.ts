@@ -84,7 +84,7 @@ const PRODUCT_LIST_SELECT = `
   updated_at,
   brand:brands ( id, name, slug, logo_url ),
   category:categories ( id, name, slug, parent_id ),
-  variants:product_variants ( id, name, ram_gb, storage_gb, color, model_number, created_at, prices ( price, store_id, in_stock, last_scraped_at, store:stores ( id, name, slug ) ) )
+  variants:product_variants ( id, name, ram_gb, storage_gb, color, model_number, image_url, created_at, prices ( price, store_id, in_stock, last_scraped_at, store:stores ( id, name, slug ) ) )
 `.trim();
 
 const PRODUCT_DETAIL_SELECT = `

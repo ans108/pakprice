@@ -245,13 +245,13 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
     ? Math.min(...staleInStockPrices.map((p: any) => p.price))
     : null;
 
-  // Extract all distinct valid image URLs across product and variants
-  const galleryImages = React.useMemo(() => {
+  // Extract all distinct valid HTTP(S) image URLs across product and variants
+  const allGalleryImages = React.useMemo(() => {
     const urls = new Set<string>();
     const isValid = (u?: string | null) => {
       if (!u) return false;
       const t = u.trim();
-      return t.startsWith('https://') && t.length > 12;
+      return /^https?:\/\//i.test(t) && t.length > 12;
     };
     if (isValid(product.image_url)) urls.add(product.image_url!.trim());
     for (const v of variantsState) {
@@ -260,18 +260,42 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
     return Array.from(urls);
   }, [product.image_url, variantsState]);
 
+  const [failedUrls, setFailedUrls] = useState<Set<string>>(() => new Set());
+  const validGalleryImages = React.useMemo(
+    () => allGalleryImages.filter((u) => !failedUrls.has(u)),
+    [allGalleryImages, failedUrls]
+  );
+
+  const markImageFailed = React.useCallback((badUrl: string) => {
+    if (!badUrl) return;
+    setFailedUrls((prev) => {
+      if (prev.has(badUrl)) return prev;
+      const next = new Set(prev);
+      next.add(badUrl);
+      return next;
+    });
+  }, []);
+
   const [activeImageUrl, setActiveImageUrl] = useState<string | null>(null);
 
-  // When selected variant changes, reset active image if variant has its own image
+  // When selected variant changes, reset active image if variant has a non-failed image
   React.useEffect(() => {
-    if (selected?.image_url) {
+    if (selected?.image_url && !failedUrls.has(selected.image_url)) {
       setActiveImageUrl(selected.image_url);
     } else {
       setActiveImageUrl(null);
     }
-  }, [selectedId, selected?.image_url]);
+  }, [selectedId, selected?.image_url, failedUrls]);
 
-  const currentDisplayUrl = activeImageUrl || selected?.image_url || product.image_url;
+  // Ensure the active displayed image automatically switches to the next valid URL if it fails
+  const currentDisplayUrl =
+    activeImageUrl && !failedUrls.has(activeImageUrl)
+      ? activeImageUrl
+      : selected?.image_url && !failedUrls.has(selected.image_url)
+        ? selected.image_url
+        : product.image_url && !failedUrls.has(product.image_url)
+          ? product.image_url
+          : validGalleryImages[0] ?? null;
 
   // Cross-store savings strictly from listed active offer prices (matches Price Intelligence)
   const dealSavings = React.useMemo(() => {
@@ -388,19 +412,21 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
               <ProductImage
                 product={{ ...product, image_url: currentDisplayUrl }}
                 variant={selected ? { ...selected, image_url: currentDisplayUrl } : null}
+                fallbackImages={validGalleryImages}
+                onImageError={markImageFailed}
                 fill
                 priority
                 className="object-contain p-4 mix-blend-multiply"
               />
             </div>
 
-            {galleryImages.length > 1 && (
+            {validGalleryImages.length > 1 && (
               <div className="flex items-center gap-2.5 overflow-x-auto pt-3 px-0.5 no-scrollbar">
-                {galleryImages.map((imgUrl, idx) => {
+                {validGalleryImages.map((imgUrl, idx) => {
                   const isSelected = currentDisplayUrl === imgUrl;
                   return (
                     <button
-                      key={idx}
+                      key={imgUrl}
                       type="button"
                       onClick={() => setActiveImageUrl(imgUrl)}
                       className={cn(
@@ -415,6 +441,8 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
                       <img
                         src={imgUrl}
                         alt={`${product.name} thumbnail ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        onError={() => markImageFailed(imgUrl)}
                         className="w-full h-full object-contain mix-blend-multiply"
                       />
                     </button>

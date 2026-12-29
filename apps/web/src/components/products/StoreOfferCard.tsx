@@ -87,7 +87,7 @@ export function StoreOfferCard({
       <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 sm:flex-1">
         <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-[#E7E5E4] bg-[#F5F5F4] flex items-center justify-center p-1.5 shrink-0">
           {storeLogo ? (
-            <img src={storeLogo} alt={storeName} className="max-w-full max-h-full object-contain" />
+            <img src={storeLogo} alt={storeName} referrerPolicy="no-referrer" className="max-w-full max-h-full object-contain" />
           ) : (
             <span className="font-display text-xs font-bold uppercase text-[#111111]">
               {storeName.slice(0, 2)}

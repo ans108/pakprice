@@ -42,6 +42,7 @@ export default function ProductCard({ product, variantCount = 0, className }: Pr
         <ProductImage
           product={product}
           variant={null}
+          fallbackImages={product.fallback_images}
           fill
           className="object-contain p-2 sm:p-3 mix-blend-multiply group-hover:scale-[1.03] transition-transform duration-300"
         />

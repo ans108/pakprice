@@ -193,7 +193,7 @@ export default function CouponsPage() {
             )}
           >
             {store.logo_url && (
-              <img src={store.logo_url} alt="" className="w-3.5 h-3.5 object-contain rounded" />
+              <img src={store.logo_url} alt="" referrerPolicy="no-referrer" className="w-3.5 h-3.5 object-contain rounded" />
             )}
             {store.name}
           </button>
@@ -272,7 +272,7 @@ export default function CouponsPage() {
                       <div className="flex items-center gap-2.5">
                         <div className="w-10 h-10 rounded-xl bg-[#F5F5F4] border border-[#E7E5E4] flex items-center justify-center p-1 shrink-0 overflow-hidden">
                           {coupon.store?.logo_url ? (
-                            <img src={coupon.store.logo_url} alt={coupon.store.name} className="object-contain max-w-full max-h-full" />
+                            <img src={coupon.store.logo_url} alt={coupon.store.name} referrerPolicy="no-referrer" className="object-contain max-w-full max-h-full" />
                           ) : (
                             <Store className="w-5 h-5 text-[#57534E]" />
                           )}

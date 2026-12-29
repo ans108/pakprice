@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Image from 'next/image';
 import type { ProductWithRelations, ProductVariant } from '@/types';
 
@@ -35,17 +35,16 @@ function ImagePlaceholder({ className }: { className?: string }) {
 // ── URL validation ────────────────────────────────────────────
 
 /**
- * Returns true only if `url` is a parseable HTTPS URL pointing to an actual asset path.
- * Rejects root domains (e.g. "https://images.priceoye.pk/") and non-HTTPS schemes.
+ * Returns true only if `url` is a parseable HTTP(S) URL pointing to an actual asset path.
+ * Rejects root domains (e.g. "https://images.priceoye.pk/") and non-HTTP(S) schemes.
  */
-function isValidHttpsUrl(url: string | null | undefined): url is string {
+function isValidHttpUrl(url: string | null | undefined): url is string {
   if (!url) return false;
   const trimmed = url.trim();
   if (!trimmed) return false;
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:') return false;
-    // Must have a real pathname beyond just '/' or empty
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
     if (!parsed.pathname || parsed.pathname === '/' || parsed.pathname.length <= 1) return false;
     return true;
   } catch {
@@ -53,11 +52,20 @@ function isValidHttpsUrl(url: string | null | undefined): url is string {
   }
 }
 
+function shouldBypassOptimizer(url: string): boolean {
+  // Shophive hotlink-protects server/referer requests; direct browser load with no-referrer succeeds reliably
+  return /shophive\.com/i.test(url) || url.startsWith('http://');
+}
+
 // ── Props ─────────────────────────────────────────────────────
 
 interface ProductImageProps {
-  product: Pick<ProductWithRelations, 'name' | 'image_url'>;
+  product: Pick<ProductWithRelations, 'name' | 'image_url'> & { fallback_images?: string[] };
   variant?: Pick<ProductVariant, 'image_url' | 'color'> | null;
+  /** Optional ordered fallback URLs tried automatically on onError */
+  fallbackImages?: Array<string | null | undefined>;
+  /** Optional callback fired when a candidate URL fails to load */
+  onImageError?: (failedUrl: string) => void;
   className?: string;
   /** Image fill mode — use "fill" inside a positioned container */
   fill?: boolean;
@@ -67,55 +75,68 @@ interface ProductImageProps {
 }
 
 /**
- * ProductImage — safe image component with three-level fallback:
- *   1. variant.image_url  (variant-specific photo, e.g. exact color)
- *   2. product.image_url  (product family hero image)
- *   3. SVG placeholder    (inline — no external URL, never broken)
+ * ProductImage — safe image component with ordered multi-URL fallback:
+ *   1. variant.image_url
+ *   2. product.image_url
+ *   3. fallbackImages / product.fallback_images
+ *   4. SVG placeholder (inline — never broken)
  *
- * Uses next/image for optimised loading. Handles onError to switch
- * to the next fallback level when a URL loads but returns a broken image.
+ * Always sets referrerPolicy="no-referrer" so external retailer CDNs do not
+ * return HTTP 403 due to hotlink Referer blocking.
  */
 export default function ProductImage({
   product,
   variant,
+  fallbackImages,
+  onImageError,
   className = '',
   fill = false,
   width = 400,
   height = 400,
   priority = false,
 }: ProductImageProps) {
-  // Determine the initial src based on fallback chain
-  const variantUrl = isValidHttpsUrl(variant?.image_url) ? variant!.image_url! : null;
-  const productUrl = isValidHttpsUrl(product.image_url) ? product.image_url! : null;
-  const initialSrc = variantUrl ?? productUrl;
+  const candidates = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const add = (u?: string | null) => {
+      if (!isValidHttpUrl(u)) return;
+      const trimmed = u.trim();
+      if (!seen.has(trimmed)) {
+        seen.add(trimmed);
+        list.push(trimmed);
+      }
+    };
+    add(variant?.image_url);
+    add(product.image_url);
+    for (const u of fallbackImages ?? []) add(u);
+    for (const u of product.fallback_images ?? []) add(u);
+    return list;
+  }, [variant?.image_url, product.image_url, product.fallback_images, fallbackImages]);
 
-  const [currentSrc, setCurrentSrc] = useState<string | null>(initialSrc);
-  const [useVariantSrc, setUseVariantSrc] = useState<boolean>(Boolean(variantUrl));
+  const candidatesKey = candidates.join('|');
+  const [candidateIndex, setCandidateIndex] = useState(0);
 
-  // When variant changes (user clicks a different variant), reset fallback state
-  React.useEffect(() => {
-    const newVariantUrl = isValidHttpsUrl(variant?.image_url) ? variant!.image_url! : null;
-    const newProductUrl = isValidHttpsUrl(product.image_url) ? product.image_url! : null;
-    const newInitial = newVariantUrl ?? newProductUrl;
-    setCurrentSrc(newInitial);
-    setUseVariantSrc(Boolean(newVariantUrl));
-  }, [variant?.image_url, product.image_url]);
+  useEffect(() => {
+    setCandidateIndex(0);
+  }, [candidatesKey]);
+
+  const currentSrc = candidateIndex < candidates.length ? candidates[candidateIndex] : null;
 
   const handleError = () => {
-    if (useVariantSrc && productUrl) {
-      // Variant image failed — try product image
-      setCurrentSrc(productUrl);
-      setUseVariantSrc(false);
-    } else {
-      // Both failed — show placeholder
-      setCurrentSrc(null);
+    if (currentSrc) {
+      onImageError?.(currentSrc);
     }
+    setCandidateIndex((prev) => prev + 1);
   };
 
   if (!currentSrc) {
     return (
       <ImagePlaceholder
-        className={fill ? `absolute inset-0 w-full h-full ${className}` : `w-[${width}px] h-[${height}px] rounded-lg ${className}`}
+        className={
+          fill
+            ? `absolute inset-0 w-full h-full ${className}`
+            : `rounded-lg ${className}`
+        }
       />
     );
   }
@@ -123,6 +144,7 @@ export default function ProductImage({
   const altText = variant?.color
     ? `${product.name} — ${variant.color}`
     : product.name;
+  const unoptimized = shouldBypassOptimizer(currentSrc);
 
   if (fill) {
     return (
@@ -130,6 +152,8 @@ export default function ProductImage({
         src={currentSrc}
         alt={altText}
         fill
+        unoptimized={unoptimized}
+        referrerPolicy="no-referrer"
         className={`object-contain ${className}`}
         onError={handleError}
         priority={priority}
@@ -144,6 +168,8 @@ export default function ProductImage({
       alt={altText}
       width={width}
       height={height}
+      unoptimized={unoptimized}
+      referrerPolicy="no-referrer"
       className={`object-contain ${className}`}
       onError={handleError}
       priority={priority}

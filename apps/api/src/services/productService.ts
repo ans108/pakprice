@@ -771,6 +771,29 @@ function mapProduct(raw: any): ProductWithRelations {
     }
   }
 
+  // Coalesce primary product image with live variant images & build ordered fallback list
+  const isCandidateImgUrl = (u: unknown): u is string => {
+    if (typeof u !== 'string') return false;
+    const t = u.trim();
+    if (!t || !/^https?:\/\//i.test(t) || t.length <= 12) return false;
+    if (/\/wp-content\/uploads\//i.test(t) || /^data:/i.test(t) || /\.svg(?:[?#]|$)/i.test(t)) return false;
+    return true;
+  };
+  const variantImageCandidates: string[] = [];
+  if (raw.variants && Array.isArray(raw.variants)) {
+    for (const v of raw.variants) {
+      if (isCandidateImgUrl(v?.image_url)) {
+        variantImageCandidates.push(v.image_url.trim());
+      }
+    }
+  }
+  const primaryImage = isCandidateImgUrl(raw.image_url)
+    ? raw.image_url.trim()
+    : variantImageCandidates[0] ?? (typeof raw.image_url === 'string' && raw.image_url.trim() ? raw.image_url.trim() : null);
+  const fallback_images = Array.from(
+    new Set(variantImageCandidates.filter((u) => u !== primaryImage))
+  ).slice(0, 4);
+
   return {
     id: raw.id,
     name: raw.name,
@@ -778,7 +801,8 @@ function mapProduct(raw: any): ProductWithRelations {
     brand_id: raw.brand_id,
     category_id: raw.category_id,
     description: raw.description,
-    image_url: raw.image_url,
+    image_url: primaryImage,
+    ...(fallback_images.length > 0 ? { fallback_images } : {}),
     is_active: raw.is_active,
     normalized_name: raw.normalized_name,
     created_at: raw.created_at,
