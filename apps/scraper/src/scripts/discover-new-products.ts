@@ -857,6 +857,7 @@ async function main() {
   const ingestion = new PriceIngestionService();
   const createdProductIds = new Set<string>();
   const summaryByStore: Record<string, StoreDiscoveryStats> = {};
+  const failedStores: Array<{ store: string; error: string }> = [];
   let totalIngested = 0;
   let totalNewProducts = 0;
   let totalNewVariants = 0;
@@ -865,56 +866,62 @@ async function main() {
     const storeId = storeIdBySlug.get(storeSlug);
     if (!storeId) continue;
 
-    // Re-check DB storage guardrail between stores
-    const midStorage = await measureDbStorage(supabase);
-    if (midStorage.databaseMb >= NEW_PRODUCT_STORAGE_ABORT_MB) {
-      console.warn(
-        `[Discover New Products] Stopping before ${storeSlug}: DB size ${midStorage.databaseMb} MB >= ${NEW_PRODUCT_STORAGE_ABORT_MB} MB guardrail.`
-      );
-      break;
+    try {
+      // Re-check DB storage guardrail between stores
+      const midStorage = await measureDbStorage(supabase);
+      if (midStorage.databaseMb >= NEW_PRODUCT_STORAGE_ABORT_MB) {
+        console.warn(
+          `[Discover New Products] Stopping before ${storeSlug}: DB size ${midStorage.databaseMb} MB >= ${NEW_PRODUCT_STORAGE_ABORT_MB} MB guardrail.`
+        );
+        break;
+      }
+
+      console.log(`\n[Discover ${storeSlug}] Preloading existing prices index...`);
+      const index = await preloadStorePrices(supabase, [storeSlug], { minimal: true });
+
+      let stats: StoreDiscoveryStats;
+      if (storeSlug === 'priceoye') {
+        stats = await discoverPriceOye({ storeId, index, ingestion, maxPerStore, dryRun, createdProductIds });
+      } else if (storeSlug === 'telemart') {
+        stats = await discoverShopifyStore({
+          storeSlug: 'telemart',
+          storeId,
+          startOrigin: 'https://www.telemart.pk',
+          index,
+          ingestion,
+          maxPerStore,
+          maxPages: shopifyMaxPages,
+          dryRun,
+          createdProductIds,
+        });
+      } else if (storeSlug === 'al-fatah') {
+        stats = await discoverShopifyStore({
+          storeSlug: 'al-fatah',
+          storeId,
+          startOrigin: 'https://alfatah.com.pk',
+          index,
+          ingestion,
+          maxPerStore,
+          maxPages: shopifyMaxPages,
+          dryRun,
+          createdProductIds,
+        });
+      } else if (storeSlug === 'shophive') {
+        stats = await discoverShophive({ storeId, index, ingestion, maxPerStore, shophiveMaxPages, dryRun, createdProductIds });
+      } else {
+        stats = await discoverNaheed({ storeId, index, ingestion, maxPerStore, dryRun, createdProductIds });
+      }
+
+      summaryByStore[storeSlug] = stats;
+      totalIngested += stats.ingestedOffers;
+      totalNewProducts += stats.newProducts;
+      totalNewVariants += stats.newVariants;
+      console.log(`[Discover ${storeSlug} Done]`, JSON.stringify(stats));
+    } catch (err: any) {
+      const msg = err?.message || String(err);
+      failedStores.push({ store: storeSlug, error: msg });
+      console.error(`[Discover ${storeSlug}] Store failed — continuing with remaining stores:`, msg);
     }
-
-    console.log(`\n[Discover ${storeSlug}] Preloading existing prices index...`);
-    const index = await preloadStorePrices(supabase, [storeSlug]);
-
-    let stats: StoreDiscoveryStats;
-    if (storeSlug === 'priceoye') {
-      stats = await discoverPriceOye({ storeId, index, ingestion, maxPerStore, dryRun, createdProductIds });
-    } else if (storeSlug === 'telemart') {
-      stats = await discoverShopifyStore({
-        storeSlug: 'telemart',
-        storeId,
-        startOrigin: 'https://www.telemart.pk',
-        index,
-        ingestion,
-        maxPerStore,
-        maxPages: shopifyMaxPages,
-        dryRun,
-        createdProductIds,
-      });
-    } else if (storeSlug === 'al-fatah') {
-      stats = await discoverShopifyStore({
-        storeSlug: 'al-fatah',
-        storeId,
-        startOrigin: 'https://alfatah.com.pk',
-        index,
-        ingestion,
-        maxPerStore,
-        maxPages: shopifyMaxPages,
-        dryRun,
-        createdProductIds,
-      });
-    } else if (storeSlug === 'shophive') {
-      stats = await discoverShophive({ storeId, index, ingestion, maxPerStore, shophiveMaxPages, dryRun, createdProductIds });
-    } else {
-      stats = await discoverNaheed({ storeId, index, ingestion, maxPerStore, dryRun, createdProductIds });
-    }
-
-    summaryByStore[storeSlug] = stats;
-    totalIngested += stats.ingestedOffers;
-    totalNewProducts += stats.newProducts;
-    totalNewVariants += stats.newVariants;
-    console.log(`[Discover ${storeSlug} Done]`, JSON.stringify(stats));
   }
 
   let uncategorizedFixed = 0;
@@ -937,10 +944,15 @@ async function main() {
       totalNewProducts,
       totalNewVariants,
       uncategorizedFixed,
+      failedStores,
       stores: summaryByStore,
       databaseMb: postStorage?.databaseMb ?? null,
     }, null, 2)
   );
+
+  if (failedStores.length === stores.length && stores.length > 0) {
+    throw new Error(`All requested stores failed discovery: ${failedStores.map((f) => `${f.store} (${f.error})`).join('; ')}`);
+  }
 }
 
 if (require.main === module) {

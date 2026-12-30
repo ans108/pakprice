@@ -141,19 +141,19 @@ export class ProductRepository {
   async findVariantBySpecs(productId: string, ramGb: number | null, storageGb: number | null, color: string | null, modelNumber: string | null): Promise<ProductVariant | null> {
     let query = supabase.from('product_variants').select('*').eq('product_id', productId);
     
-    if (ramGb !== null) query = query.eq('ram_gb', ramGb);
+    if (ramGb !== null && ramGb !== undefined) query = query.eq('ram_gb', ramGb);
     else query = query.is('ram_gb', null);
     
-    if (storageGb !== null) query = query.eq('storage_gb', storageGb);
+    if (storageGb !== null && storageGb !== undefined) query = query.eq('storage_gb', storageGb);
     else query = query.is('storage_gb', null);
     
-    if (color !== null) query = query.eq('color', color);
+    if (color !== null && color !== undefined) query = query.eq('color', color);
     else query = query.is('color', null);
     
-    if (modelNumber !== null) query = query.eq('model_number', modelNumber);
+    if (modelNumber !== null && modelNumber !== undefined) query = query.eq('model_number', modelNumber);
     else query = query.is('model_number', null);
     
-    const { data } = await query.single();
+    const { data } = await query.maybeSingle();
     return data || null;
   }
 
@@ -177,6 +177,24 @@ export class ProductRepository {
   async createVariant(variant: Partial<ProductVariant>): Promise<ProductVariant | null> {
     const { data, error } = await supabase.from('product_variants').insert(variant).select().single();
     if (error) {
+      const isUniqueConflict =
+        error.code === '23505' ||
+        /duplicate key|product_variants_product_id_ram_gb_storage_gb_color_model_n_key/i.test(error.message || '');
+      if (isUniqueConflict && variant.product_id) {
+        const existing = await this.findVariantBySpecs(
+          variant.product_id,
+          variant.ram_gb ?? null,
+          variant.storage_gb ?? null,
+          variant.color ?? null,
+          variant.model_number ?? null
+        );
+        if (existing) {
+          console.warn(
+            `Variant already exists (23505) for product ${variant.product_id}; reusing variant ${existing.id}`
+          );
+          return existing;
+        }
+      }
       console.error('Failed to create variant:', error);
       return null;
     }

@@ -162,13 +162,53 @@ function pushToIndex(map: Map<string, PreloadedPriceRow[]>, key: string, row: Pr
   }
 }
 
+export interface PreloadStorePricesOptions {
+  /** Fetch only id, variant_id, store_id, product_url (no product_variants/products join) for fast discovery indexing. */
+  minimal?: boolean;
+  /** Rows per keyset cursor page (default 1000). */
+  pageSize?: number;
+}
+
+const PRELOAD_RETRY_BACKOFFS_MS = [500, 1500] as const;
+
+function isTransientPreloadError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '').toUpperCase();
+  const msg = String(err.message || err).toLowerCase();
+  if (code === '42501') return false; // permission denied
+  if (
+    code === '57014' || // query_canceled / statement_timeout
+    code === '08000' ||
+    code === '08003' ||
+    code === '08006' ||
+    code === '53300' ||
+    code.startsWith('PGRST0') ||
+    msg.includes('statement timeout') ||
+    msg.includes('canceling statement') ||
+    msg.includes('timeout') ||
+    msg.includes('fetch failed') ||
+    msg.includes('econnreset') ||
+    msg.includes('socket hang up') ||
+    msg.includes('502') ||
+    msg.includes('503') ||
+    msg.includes('504') ||
+    msg.includes('429') ||
+    msg.includes('too many requests')
+  ) {
+    return true;
+  }
+  return true; // Default retry on transient PostgREST errors for a fixed read-only query
+}
+
 /**
- * Paginate through `prices` in 1,000-row pages and preload fast O(1) lookup Maps
- * keyed by canonical URL and store-specific handle/slug/url_key.
+ * Paginate through `prices` using keyset (cursor) pagination ordered by `id` ASC
+ * (eliminating slow deep-OFFSET scans on large stores like Naheed) with 3-attempt
+ * retry (500ms / 1500ms backoff) per cursor page.
  */
 export async function preloadStorePrices(
   supabase: SupabaseClient,
-  storeSlugs: string[]
+  storeSlugs: string[],
+  options: PreloadStorePricesOptions = {}
 ): Promise<PreloadedStoreIndex> {
   const { data: stores, error: storeErr } = await supabase
     .from('stores')
@@ -188,60 +228,88 @@ export async function preloadStorePrices(
   const rowsByCanonicalUrl = new Map<string, PreloadedPriceRow[]>();
   const rowsByHandleOrSlug = new Map<string, PreloadedPriceRow[]>();
 
-  const PAGE_SIZE = 1000;
+  const minimal = Boolean(options.minimal);
+  const PAGE_SIZE = options.pageSize && options.pageSize > 0 ? options.pageSize : 1000;
+  const selectCols = minimal
+    ? 'id, variant_id, store_id, product_url'
+    : 'id, variant_id, store_id, price, original_price, discount_percent, shipping_fee, in_stock, product_url, last_scraped_at, product_variants(product_id, products(id, image_url))';
+
   let totalRowsLoaded = 0;
+  let lastId: string | null = null;
+  let pageNum = 0;
 
-  const { count: estimatedCount, error: countErr } = await supabase
-    .from('prices')
-    .select('id', { count: 'exact', head: true })
-    .in('store_id', storeIds)
-    .not('product_url', 'is', null);
+  while (true) {
+    let pageData: any[] = [];
+    let lastError: any = null;
+    let succeeded = false;
 
-  if (countErr) {
-    throw new Error(`Failed counting preloaded prices: ${countErr.message}`);
-  }
-
-  const totalToFetch = estimatedCount ?? 0;
-  const offsets: number[] = [];
-  for (let o = 0; o < totalToFetch; o += PAGE_SIZE) {
-    offsets.push(o);
-  }
-
-  const allRawRows: any[] = [];
-  const WAVE_SIZE = 8;
-  for (let i = 0; i < offsets.length; i += WAVE_SIZE) {
-    const wave = offsets.slice(i, i + WAVE_SIZE);
-    const waveResults = await Promise.all(
-      wave.map((off) =>
-        supabase
+    for (let attempt = 0; attempt <= PRELOAD_RETRY_BACKOFFS_MS.length; attempt++) {
+      try {
+        let query = supabase
           .from('prices')
-          .select(
-            'id, variant_id, store_id, price, original_price, discount_percent, shipping_fee, in_stock, product_url, last_scraped_at, product_variants(product_id, products(id, image_url))'
-          )
-          .in('store_id', storeIds)
+          .select(selectCols);
+
+        if (storeIds.length === 1) {
+          query = query.eq('store_id', storeIds[0]);
+        } else {
+          query = query.in('store_id', storeIds);
+        }
+
+        query = query
           .not('product_url', 'is', null)
           .order('id', { ascending: true })
-          .range(off, off + PAGE_SIZE - 1)
-      )
-    );
+          .limit(PAGE_SIZE);
 
-    for (const res of waveResults) {
-      if (res.error) {
-        throw new Error(`Failed preloading prices wave: ${res.error.message}`);
-      }
-      if (res.data && res.data.length > 0) {
-        allRawRows.push(...res.data);
+        if (lastId !== null) {
+          query = query.gt('id', lastId);
+        }
+
+        const { data, error } = await query;
+        if (error) throw error;
+        pageData = data || [];
+        succeeded = true;
+        break;
+      } catch (err: any) {
+        lastError = err;
+        const canRetry = attempt < PRELOAD_RETRY_BACKOFFS_MS.length && isTransientPreloadError(err);
+        if (!canRetry) break;
+        const backoffMs = PRELOAD_RETRY_BACKOFFS_MS[attempt];
+        console.warn(
+          `[preloadStorePrices] Page ${pageNum + 1} (after id=${lastId ?? 'start'}, stores=[${storeSlugs.join(',')}]) failed (attempt ${attempt + 1}/${PRELOAD_RETRY_BACKOFFS_MS.length + 1}): ${err?.code || ''} ${err?.message || err} — retrying in ${backoffMs}ms`
+        );
+        await new Promise((resolve) => setTimeout(resolve, backoffMs));
       }
     }
-  }
 
-  for (const raw of allRawRows) {
+    if (!succeeded) {
+      throw new Error(
+        `Failed preloading prices page ${pageNum + 1} (after id=${lastId ?? 'start'}): ${lastError?.message || lastError}`
+      );
+    }
+
+    if (pageData.length === 0) break;
+    pageNum++;
+    const nextLastId = pageData[pageData.length - 1]?.id;
+    if (!nextLastId || nextLastId === lastId) {
+      throw new Error(`Cursor did not advance while preloading prices (lastId=${lastId})`);
+    }
+    lastId = String(nextLastId);
+
+    for (const raw of pageData) {
       const storeSlug = storeSlugById.get(raw.store_id) || '';
       const productUrl = String(raw.product_url || '').trim();
       if (!storeSlug || !productUrl) continue;
 
-      const pv = Array.isArray(raw.product_variants) ? raw.product_variants[0] : raw.product_variants;
-      const pr = Array.isArray(pv?.products) ? pv.products[0] : pv?.products;
+      const pv = minimal
+        ? undefined
+        : Array.isArray(raw.product_variants)
+          ? raw.product_variants[0]
+          : raw.product_variants;
+      const pr = minimal
+        ? undefined
+        : Array.isArray(pv?.products)
+          ? pv.products[0]
+          : pv?.products;
       const row: PreloadedPriceRow = {
         id: raw.id,
         variant_id: raw.variant_id,
@@ -250,13 +318,21 @@ export async function preloadStorePrices(
         store_id: raw.store_id,
         store_slug: storeSlug,
         product_url: productUrl,
-        price: Number(raw.price),
-        original_price: raw.original_price !== null && raw.original_price !== undefined ? Number(raw.original_price) : null,
+        price: minimal ? 0 : Number(raw.price),
+        original_price:
+          !minimal && raw.original_price !== null && raw.original_price !== undefined
+            ? Number(raw.original_price)
+            : null,
         discount_percent:
-          raw.discount_percent !== null && raw.discount_percent !== undefined ? Number(raw.discount_percent) : null,
-        shipping_fee: raw.shipping_fee !== null && raw.shipping_fee !== undefined ? Number(raw.shipping_fee) : 0,
-        in_stock: Boolean(raw.in_stock),
-        last_scraped_at: raw.last_scraped_at || null,
+          !minimal && raw.discount_percent !== null && raw.discount_percent !== undefined
+            ? Number(raw.discount_percent)
+            : null,
+        shipping_fee:
+          !minimal && raw.shipping_fee !== null && raw.shipping_fee !== undefined
+            ? Number(raw.shipping_fee)
+            : 0,
+        in_stock: minimal ? false : Boolean(raw.in_stock),
+        last_scraped_at: minimal ? null : raw.last_scraped_at || null,
       };
 
       rowsById.set(row.id, row);
@@ -283,6 +359,9 @@ export async function preloadStorePrices(
         const uk = extractNaheedUrlKey(productUrl);
         if (uk) pushToIndex(rowsByHandleOrSlug, `naheed:${uk}`, row);
       }
+    }
+
+    if (pageData.length < PAGE_SIZE) break;
   }
 
   return {
