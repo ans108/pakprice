@@ -437,7 +437,7 @@ async function createProductAndVariantForSplit(
 ): Promise<{ productId: string; variantId: string; newName: string }> {
   const newName = deriveTitleFromOfferUrl(offer.product_url, sourceProd.brand_name);
   const newNorm = normalizeProductName(newName);
-  const baseSlug = generateProductSlug(sourceProd.brand_name || 'item', newName);
+  const baseSlug = generateProductSlug(sourceProd.brand_name || '', newName);
   const urlSig = extractIdentitySignature(newName, offer.product_url, sourceProd.category_slug);
   const liveImageUrl = await fetchLiveOfferImage(offer.product_url, offer.store_slug);
 

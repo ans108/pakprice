@@ -427,7 +427,7 @@ async function main() {
       .from('products')
       .insert({
         name: splitTitle,
-        slug: `${generateProductSlug(d.item.prod.brand_name || 'item', splitTitle)}-${Math.random().toString(36).slice(2, 6)}`,
+        slug: `${generateProductSlug(d.item.prod.brand_name || '', splitTitle)}-${Math.random().toString(36).slice(2, 6)}`,
         brand_id: d.item.prod.brand_id,
         category_id: d.item.prod.category_id,
         image_url: liveImageUrl,

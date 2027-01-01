@@ -4,6 +4,14 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import { ChevronRight, Sparkles, ArrowRight } from 'lucide-react';
 import { productService } from '@/services/productService';
+import {
+  buildBreadcrumbJsonLd,
+  buildProductDisplayTitle,
+  buildProductJsonLd,
+  cleanProductDisplayName,
+  extractProductOfferSummary,
+  getCanonicalSiteUrl,
+} from '@/lib/seo';
 import ProductDetailClient from './ProductDetailClient';
 import ProductCard from '@/components/products/ProductCard';
 
@@ -31,29 +39,48 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
     if (result.redirectSlug) {
       return { title: 'Redirecting...' };
     }
-    const { product } = result.data;
-    const brandName = product.brand?.name?.trim() ?? '';
-    const shouldPrependBrand = brandName && !product.name.toLowerCase().startsWith(brandName.toLowerCase());
-    const title = `${shouldPrependBrand ? `${brandName} ` : ''}${product.name} Price in Pakistan`;
-    const description = product.description
-      ? product.description.slice(0, 160)
-      : `Compare prices for ${product.name} across Pakistan's top stores including PriceOye, Telemart, Shophive, Naheed, and Al-Fatah.`;
+    const { product, variants } = result.data;
+    const siteUrl = getCanonicalSiteUrl();
+    const canonicalSlug = product.slug || slug;
+    const productUrl = `${siteUrl}/products/${canonicalSlug}`;
+    const displayTitle = buildProductDisplayTitle(product.name, product.brand?.name);
+    const { lowestPrice, uniqueStoreCount } = extractProductOfferSummary(product, variants ?? []);
+
+    // Root layout applies `template: '%s | PakPrice'`, so omit trailing `| PakPrice` here.
+    const title = lowestPrice
+      ? `${displayTitle} Price in Pakistan (Rs. ${lowestPrice.toLocaleString('en-PK')})`
+      : `${displayTitle} Price in Pakistan`;
+    const fullTitle = `${title} | PakPrice`;
+
+    const rawDesc = typeof product.description === 'string' ? product.description.trim() : '';
+    const description = rawDesc
+      ? cleanProductDisplayName(rawDesc).slice(0, 160)
+      : lowestPrice
+        ? `Compare ${displayTitle} prices in Pakistan starting from Rs. ${lowestPrice.toLocaleString('en-PK')}${uniqueStoreCount > 1 ? ` across ${uniqueStoreCount} stores` : ''} on PriceOye, Telemart, Shophive, Naheed, and Al-Fatah.`
+        : `Compare ${displayTitle} prices across Pakistan's top stores including PriceOye, Telemart, Shophive, Naheed, and Al-Fatah.`;
+
+    const validImage =
+      product.image_url && /^https?:\/\//i.test(product.image_url) && !/\/wp-content\/uploads\//i.test(product.image_url)
+        ? product.image_url
+        : undefined;
 
     return {
       title,
       description,
-      alternates: { canonical: `/products/${slug}` },
+      alternates: { canonical: productUrl },
       openGraph: {
-        title,
+        type: 'website',
+        title: fullTitle,
         description,
-        url: `/products/${slug}`,
-        images: product.image_url ? [{ url: product.image_url }] : [],
+        url: productUrl,
+        siteName: 'PakPrice',
+        images: validImage ? [{ url: validImage }] : [],
       },
       twitter: {
         card: 'summary_large_image',
-        title,
+        title: fullTitle,
         description,
-        images: product.image_url ? [product.image_url] : undefined,
+        images: validImage ? [validImage] : undefined,
       },
     };
   } catch {
@@ -122,64 +149,9 @@ export default async function ProductPage({ params }: ProductPageProps) {
     similarProducts = [];
   }
 
-  // schema.org/Product + AggregateOffer JSON-LD structured data for Google Search rich snippets
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://pakprice.pk';
-  const productUrl = `${siteUrl}/products/${product.slug}`;
-
-  const jsonLd: Record<string, any> = {
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: product.name,
-    image: product.image_url ? [product.image_url] : [],
-    description: product.description || `Compare prices for ${product.name} across Pakistan's top online stores.`,
-    brand: product.brand?.name
-      ? {
-          '@type': 'Brand',
-          name: product.brand.name,
-        }
-      : undefined,
-    category: product.category?.name,
-    url: productUrl,
-  };
-
-  // Derive AggregateOffer strictly from real verified database offers & stock status
-  const allOffers = (variants ?? []).flatMap((v: any) =>
-    Array.isArray(v?.prices) ? v.prices : []
-  );
-  const pricedOffers = allOffers.filter(
-    (p: any) => typeof p?.price === 'number' && p.price > 0
-  );
-  const inStockOffers = pricedOffers.filter((p: any) => Boolean(p?.in_stock));
-  const offerPool = inStockOffers.length > 0 ? inStockOffers : pricedOffers;
-
-  if (offerPool.length > 0) {
-    const offerPrices = offerPool.map((p: any) => Number(p.price));
-    const uniqueStoreCount = new Set(
-      offerPool.map((p: any) => p.store_id || p.store?.id || p.store?.slug || p.product_url)
-    ).size;
-    jsonLd.offers = {
-      '@type': 'AggregateOffer',
-      priceCurrency: 'PKR',
-      lowPrice: Math.min(...offerPrices),
-      highPrice: Math.max(...offerPrices),
-      offerCount: uniqueStoreCount || offerPool.length,
-      url: productUrl,
-      availability:
-        inStockOffers.length > 0
-          ? 'https://schema.org/InStock'
-          : 'https://schema.org/OutOfStock',
-    };
-  } else if (product.lowest_price && product.lowest_price > 0) {
-    jsonLd.offers = {
-      '@type': 'AggregateOffer',
-      priceCurrency: 'PKR',
-      lowPrice: product.lowest_price,
-      highPrice: product.highest_price || product.lowest_price,
-      offerCount: product.store_count || 1,
-      url: productUrl,
-      availability: 'https://schema.org/OutOfStock',
-    };
-  }
+  // schema.org/Product + Offer/AggregateOffer + BreadcrumbList JSON-LD structured data
+  const jsonLd = buildProductJsonLd(product, variants ?? []);
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(product);
 
   return (
     <>
@@ -187,6 +159,12 @@ export default async function ProductPage({ params }: ProductPageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{
           __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+        }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(breadcrumbJsonLd).replace(/</g, '\\u003c'),
         }}
       />
       <div className="container-section py-5 sm:py-8 lg:py-12">

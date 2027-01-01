@@ -249,14 +249,45 @@ export function normalizeColor(color: string): string {
  *   ('Apple', 'iPhone 16 Pro') → "apple-iphone-16-pro"
  *   ('HP', 'Spectre x360 14')  → "hp-spectre-x360-14"
  */
-export function generateProductSlug(brand: string, productName: string): string {
-  const combined = `${brand.trim()} ${productName.trim()}`;
-  return combined
+const PLACEHOLDER_BRAND_SLUG_RE = /^(?:unknown|generic|n-?a|none|unbranded|no-?brand|other|default|misc|item)$/i;
+
+function slugifyPart(value: string): string {
+  return value
+    .trim()
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, '')   // strip non-alphanumeric except hyphens
     .replace(/\s+/g, '-')           // spaces → hyphens
     .replace(/-{2,}/g, '-')         // collapse consecutive hyphens
-    .replace(/^-|-$/g, '');         // strip leading/trailing hyphens
+    .replace(/^-+|-+$/g, '');       // strip leading/trailing hyphens
+}
+
+/**
+ * Generate a URL-safe slug for a product.
+ * - Omits placeholder/missing brands ("Unknown", "Generic", "N/A", etc.) instead of generating "unknown-...".
+ * - Avoids duplicating the brand prefix when productName already starts with the brand
+ *   (supports multi-word brands like "Skin Deep" → "skin-deep-clinical-gel" and "Red N Bed").
+ *
+ * Examples:
+ *   ('Samsung', 'Galaxy A56')               → "samsung-galaxy-a56"
+ *   ('Apple', 'iPhone 16e')                 → "apple-iphone-16e"
+ *   ('Xiaomi', 'Xiaomi 33W Power Bank')     → "xiaomi-33w-power-bank"
+ *   ('Skin Deep', 'Skin Deep Clinical Gel') → "skin-deep-clinical-gel"
+ *   ('Unknown', 'Naviforce NF-6119')        → "naviforce-nf-6119"
+ */
+export function generateProductSlug(brand: string | null | undefined, productName: string): string {
+  const brandSlug = slugifyPart(brand || '');
+  const nameSlug = slugifyPart(productName || '');
+
+  if (!brandSlug || PLACEHOLDER_BRAND_SLUG_RE.test(brandSlug)) {
+    return nameSlug;
+  }
+  if (!nameSlug) {
+    return brandSlug;
+  }
+  if (nameSlug === brandSlug || nameSlug.startsWith(`${brandSlug}-`)) {
+    return nameSlug;
+  }
+  return `${brandSlug}-${nameSlug}`;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
