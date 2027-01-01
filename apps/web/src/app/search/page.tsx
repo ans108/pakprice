@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { productService } from '@/services/productService';
 import SearchPageClient from './SearchPageClient';
+import { SearchPageSkeleton } from '@/components/skeletons';
 import type { Category, Brand } from '@/types';
 
 /**
@@ -61,18 +62,7 @@ export default async function SearchPage() {
   const { categories, brands } = await getFilterData();
 
   return (
-    <Suspense
-      fallback={
-        <div className="container-section py-10 space-y-6">
-          <div className="h-10 w-64 bg-[#F5F5F4] animate-pulse rounded-xl" />
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-5">
-            <div className="h-72 bg-[#F5F5F4] animate-pulse rounded-2xl" />
-            <div className="h-72 bg-[#F5F5F4] animate-pulse rounded-2xl" />
-            <div className="h-72 bg-[#F5F5F4] animate-pulse rounded-2xl hidden lg:block" />
-          </div>
-        </div>
-      }
-    >
+    <Suspense fallback={<SearchPageSkeleton count={12} />}>
       <SearchPageClient initialCategories={categories} initialBrands={brands} />
     </Suspense>
   );

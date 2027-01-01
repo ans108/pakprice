@@ -7,6 +7,7 @@ import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { AuthCardShell } from '@/components/auth/AuthCardShell';
+import { Skeleton } from '@/components/skeletons';
 import { PasswordField } from '@/components/auth/PasswordField';
 
 function safeRedirectPath(raw: string | null): string {
@@ -166,8 +167,24 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-[calc(100svh-64px)] bg-[#FAFAF9] flex items-center justify-center">
-          <Loader2 className="w-6 h-6 animate-spin text-[#111111]" />
+        <div
+          className="min-h-[calc(100svh-64px)] bg-[#FAFAF9] flex items-center justify-center px-4 py-10"
+          role="status"
+          aria-busy="true"
+          aria-label="Loading sign in"
+        >
+          <div className="w-full max-w-[440px] rounded-2xl border border-[#E7E5E4] bg-white p-7 sm:p-8 space-y-5">
+            <div className="space-y-2 flex flex-col items-center">
+              <Skeleton className="h-6 w-28 rounded" />
+              <Skeleton className="h-7 w-44 rounded-lg" />
+              <Skeleton className="h-4 w-64 rounded" />
+            </div>
+            <div className="space-y-3.5">
+              <Skeleton className="h-11 w-full rounded-xl" />
+              <Skeleton className="h-11 w-full rounded-xl" />
+              <Skeleton className="h-11 w-full rounded-xl" />
+            </div>
+          </div>
         </div>
       }
     >

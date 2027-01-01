@@ -10,7 +10,7 @@ import ProductCard from '@/components/products/ProductCard';
 import FilterSidebar from '@/components/search/FilterSidebar';
 import SortSelect from '@/components/search/SortSelect';
 import ActiveFilters from '@/components/search/ActiveFilters';
-import { ProductCardSkeleton } from '@/components/ui/skeleton';
+import { ProductGridSkeleton } from '@/components/skeletons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -502,27 +502,7 @@ export default function SearchPageClient({
           )}
 
           {/* Loading state */}
-          {loading && (
-            <div>
-              <div
-                className="flex items-center gap-2.5 mb-5 px-4 py-3 rounded-2xl bg-[#F5F5F4] border border-[#E7E5E4] text-[#111111] text-sm font-medium"
-                role="status"
-                aria-live="polite"
-              >
-                <Loader2 className="w-4 h-4 animate-spin text-[#111111] flex-shrink-0" aria-hidden="true" />
-                <span>Searching{q ? ` for "${q}"` : ' products'} across Pakistan&apos;s verified stores...</span>
-              </div>
-              <div
-                className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-5"
-                aria-busy="true"
-                aria-label="Loading products"
-              >
-                {Array.from({ length: 12 }).map((_, i) => (
-                  <ProductCardSkeleton key={i} />
-                ))}
-              </div>
-            </div>
-          )}
+          {loading && <ProductGridSkeleton count={12} variant="search" />}
 
           {/* Empty state with Did you mean + relaxed matches */}
           {!loading && !error && products.length === 0 && (
@@ -633,7 +613,7 @@ export default function SearchPageClient({
           {/* Product grid */}
           {!loading && !error && products.length > 0 && (
             <>
-              <div className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-5">
+              <div className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-5 fade-in-content">
                 {products.map((product) => (
                   <ProductCard
                     key={product.id}

@@ -201,7 +201,7 @@ function AccountDashboardContent() {
           </nav>
 
           {/* Active Tab Content */}
-          <div className="min-w-0">
+          <div key={activeTab} className="min-w-0 fade-in-content">
             {activeTab === 'profile' && (
               <ProfileSection
                 displayNameOverride={localNameOverride}

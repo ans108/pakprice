@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { CreditCard, ExternalLink, Loader2, Clock, ShieldCheck } from 'lucide-react';
+import { CreditCard, ExternalLink, Clock, ShieldCheck } from 'lucide-react';
 import { formatRelativeFreshness } from '@pakprice/shared';
 import { Button } from '@/components/ui/button';
+import { BankOfferCardGridSkeleton } from '@/components/skeletons';
 import apiClient from '@/lib/axios';
 import { cn } from '@/utils/cn';
 import { safeExternalUrl } from '@/utils/url';
@@ -165,11 +166,9 @@ export default function BankOffersPage() {
 
       {/* Live Verified Cards */}
       {loading ? (
-        <div className="py-16 flex justify-center">
-          <Loader2 className="w-8 h-8 animate-spin text-[#111111]" />
-        </div>
+        <BankOfferCardGridSkeleton count={6} />
       ) : activeOffers.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 mb-12">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 mb-12 fade-in-content">
           {activeOffers.map((offer) => {
             const discountLabel = offer.discount_percent
               ? `${offer.discount_percent}% OFF`

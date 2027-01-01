@@ -3,8 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import apiClient from '@/lib/axios';
-import { Loader2, Trash2, Search, Clock } from 'lucide-react';
+import { Trash2, Search, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AccountListSkeleton } from '@/components/skeletons';
 
 interface SearchHistoryListProps {
   onCountChange?: (count: number) => void;
@@ -55,11 +56,7 @@ export function SearchHistoryList({ onCountChange }: SearchHistoryListProps) {
   };
 
   if (loading) {
-    return (
-      <div className="bg-white border border-[#E7E5E4] rounded-2xl p-12 flex justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-[#111111]" />
-      </div>
-    );
+    return <AccountListSkeleton rows={4} />;
   }
 
   if (history.length === 0) {
@@ -83,7 +80,7 @@ export function SearchHistoryList({ onCountChange }: SearchHistoryListProps) {
   }
 
   return (
-    <div className="bg-white border border-[#E7E5E4] rounded-2xl overflow-hidden">
+    <div className="bg-white border border-[#E7E5E4] rounded-2xl overflow-hidden fade-in-content">
       <div className="px-6 py-4 border-b border-[#F5F5F4] flex items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-base font-bold text-[#111111]">Search History</h2>

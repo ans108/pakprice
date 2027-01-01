@@ -12,7 +12,7 @@ import {
   type RecentActivityState,
 } from '@/lib/recentActivity';
 import ProductCard from '@/components/products/ProductCard';
-import { ProductCardSkeleton } from '@/components/ui/skeleton';
+import { ProductGridSkeleton } from '@/components/skeletons';
 import { cn } from '@/utils/cn';
 
 interface CategoryTab {
@@ -386,13 +386,9 @@ export default function PersonalizedDealsSection({
 
         {/* 4-Col Desktop / 2-Col Mobile Unified ProductCard Grid */}
         {loading ? (
-          <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <ProductCardSkeleton key={i} />
-            ))}
-          </div>
+          <ProductGridSkeleton count={8} variant="home" />
         ) : products.length > 0 ? (
-          <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4 fade-in-content">
             {products.slice(0, 8).map((product) => (
               <ProductCard
                 key={product.id}

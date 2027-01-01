@@ -2,8 +2,9 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Loader2, Trash2, Heart, Store } from 'lucide-react';
+import { Trash2, Heart, Store } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AccountListSkeleton } from '@/components/skeletons';
 import { useFavorites } from '@/contexts/FavoritesContext';
 import { cn } from '@/utils/cn';
 
@@ -11,11 +12,7 @@ export function FavoritesList() {
   const { favorites, loading, removeFavorite } = useFavorites();
 
   if (loading) {
-    return (
-      <div className="bg-white border border-[#E7E5E4] rounded-2xl p-12 flex justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-[#111111]" />
-      </div>
-    );
+    return <AccountListSkeleton rows={4} />;
   }
 
   if (favorites.length === 0) {
@@ -39,7 +36,7 @@ export function FavoritesList() {
   }
 
   return (
-    <div className="bg-white border border-[#E7E5E4] rounded-2xl overflow-hidden">
+    <div className="bg-white border border-[#E7E5E4] rounded-2xl overflow-hidden fade-in-content">
       <div className="px-6 py-4 border-b border-[#F5F5F4] flex items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-base font-bold text-[#111111]">Saved Favorites</h2>

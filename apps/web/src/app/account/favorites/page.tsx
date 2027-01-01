@@ -5,10 +5,17 @@ import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { FavoritesList } from '@/components/account/FavoritesList';
+import { AccountListSkeleton } from '@/components/skeletons';
 
 export default function AccountFavoritesPage() {
   return (
-    <AuthGuard>
+    <AuthGuard
+      fallback={
+        <div className="container-section py-8 sm:py-12 max-w-4xl">
+          <AccountListSkeleton rows={4} />
+        </div>
+      }
+    >
       <div className="container-section py-8 sm:py-12 max-w-4xl">
         <div className="mb-8">
           <Link

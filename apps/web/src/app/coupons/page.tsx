@@ -7,7 +7,6 @@ import {
   Copy,
   Check,
   ExternalLink,
-  Loader2,
   Store,
   Clock,
   ArrowRight,
@@ -17,6 +16,7 @@ import {
 import { formatRelativeFreshness } from '@pakprice/shared';
 import { Button } from '@/components/ui/button';
 import ProductImage from '@/components/products/ProductImage';
+import { PromoCardGridSkeleton, ProductGridSkeleton } from '@/components/skeletons';
 import apiClient from '@/lib/axios';
 import { cn } from '@/utils/cn';
 import { safeExternalUrl } from '@/utils/url';
@@ -212,9 +212,7 @@ export default function CouponsPage() {
         </div>
 
         {loadingCoupons ? (
-          <div className="py-12 flex justify-center rounded-2xl border border-[#E7E5E4] bg-[#FAFAFA]">
-            <Loader2 className="w-6 h-6 animate-spin text-[#111111]" />
-          </div>
+          <PromoCardGridSkeleton count={3} />
         ) : activeCoupons.length === 0 ? (
           <div className="rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/40 p-6 sm:p-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -247,7 +245,7 @@ export default function CouponsPage() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 fade-in-content">
             {activeCoupons.map((coupon) => {
               const isCopied = copiedCode === coupon.code;
               const discountLabel =
@@ -370,15 +368,13 @@ export default function CouponsPage() {
         </div>
 
         {loadingDeals ? (
-          <div className="py-16 flex justify-center">
-            <Loader2 className="w-7 h-7 animate-spin text-[#111111]" />
-          </div>
+          <ProductGridSkeleton count={8} variant="home" />
         ) : liveDeals.length === 0 ? (
-          <div className="rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/40 p-10 text-center">
+          <div className="rounded-2xl border border-[#E7E5E4] bg-[#F5F5F4]/40 p-10 text-center fade-in-content">
             <p className="text-sm text-[#57534E]">No live discounted products found for this filter right now.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 fade-in-content">
             {liveDeals.map((product) => {
               const lowest = product.lowest_price ?? null;
               const highest = product.highest_price ?? null;

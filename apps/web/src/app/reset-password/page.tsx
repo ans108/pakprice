@@ -12,6 +12,7 @@ import {
   PasswordStrengthMeter,
   evaluatePasswordStrength,
 } from '@/components/auth/PasswordStrengthMeter';
+import { Skeleton } from '@/components/skeletons';
 
 export default function ResetPasswordPage() {
   const [password, setPassword] = useState('');
@@ -142,9 +143,22 @@ export default function ResetPasswordPage() {
       }
     >
       {checkingSession ? (
-        <div className="py-10 flex flex-col items-center gap-3 text-sm text-[#57534E]">
-          <Loader2 className="w-5 h-5 animate-spin text-[#111111]" />
-          <span>Verifying reset link...</span>
+        <div
+          className="space-y-4 py-1"
+          role="status"
+          aria-busy="true"
+          aria-label="Verifying reset link"
+        >
+          <span className="sr-only">Verifying reset link...</span>
+          <div className="space-y-1.5">
+            <Skeleton className="h-3.5 w-24 rounded" />
+            <Skeleton className="h-11 w-full rounded-xl" />
+          </div>
+          <div className="space-y-1.5">
+            <Skeleton className="h-3.5 w-32 rounded" />
+            <Skeleton className="h-11 w-full rounded-xl" />
+          </div>
+          <Skeleton className="h-11 w-full rounded-xl mt-2" />
         </div>
       ) : (
         <>
