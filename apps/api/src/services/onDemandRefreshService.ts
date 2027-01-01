@@ -503,6 +503,70 @@ async function fetchPriceOyeLive(
   return { price, originalPrice, inStock: pageStatus.inStock, verifiedUrl: finalUrl };
 }
 
+export function parseShophiveLiveHtml(html: string, finalUrl: string): LiveFetchOutcome {
+  if (isSoft404Html(html, finalUrl)) {
+    return { kind: 'purge', reason: 'http_404_410' };
+  }
+  const ldNodes = extractJsonLdProductNodes(html);
+  const ldOffers = ldNodes[0]?.offers;
+  const offerObj = Array.isArray(ldOffers) ? ldOffers[0] : ldOffers;
+
+  const candidatePrices: Array<string | number | undefined> = [offerObj?.price, offerObj?.lowPrice];
+  for (const m of html.matchAll(/data-price-type=["']finalPrice["'][^>]*data-price-amount=["']([0-9.]+)["']/gi)) {
+    candidatePrices.push(m[1]);
+  }
+  for (const m of html.matchAll(/data-price-amount=["']([0-9.]+)["'][^>]*data-price-type=["']finalPrice["']/gi)) {
+    candidatePrices.push(m[1]);
+  }
+  const metaPrice =
+    html.match(/property=["']product:price:amount["'][^>]*content=["']([^"']+)["']/i)?.[1] ||
+    html.match(/content=["']([^"']+)["'][^>]*property=["']product:price:amount["']/i)?.[1];
+  if (metaPrice) candidatePrices.push(metaPrice);
+
+  let price: number | null = null;
+  for (const cand of candidatePrices) {
+    const parsed = parsePkrPrice(cand);
+    if (parsed !== null && parsed > 0) {
+      price = parsed;
+      break;
+    }
+  }
+
+  // Fallback for Magento 2 JS-only priceBox/spConfig JSON (e.g., Shophive OOS iPhone 16e PDPs with data-price-amount="0")
+  if (!price) {
+    const jsonPrices = [...html.matchAll(/"finalPrice"\s*:\s*\{\s*"amount"\s*:\s*([0-9]+(?:\.[0-9]+)?)/gi)]
+      .map((m) => parsePkrPrice(m[1]))
+      .filter((v): v is number => v !== null && v > 0);
+    if (jsonPrices.length > 0) {
+      price = Math.min(...jsonPrices);
+    }
+  }
+  if (!price) return null;
+
+  const oldMatch =
+    html.match(/data-price-type=["']oldPrice["'][^>]*data-price-amount=["']([0-9.]+)["']/i) ||
+    html.match(/data-price-amount=["']([0-9.]+)["'][^>]*data-price-type=["']oldPrice["']/i);
+  const parsedOld = oldMatch ? parsePkrPrice(oldMatch[1]) : null;
+  const originalPrice = parsedOld && parsedOld > price ? parsedOld : null;
+
+  const htmlNoScripts = html.replace(/<script\b[\s\S]*?<\/script>/gi, ' ');
+  const ldAvail = String(offerObj?.availability || '').toLowerCase();
+  const hasMagentoMain = /class=["'][^"']*(?:product-info-main|product-add-form)["']/i.test(htmlNoScripts);
+  const hasStockAvailable = /class=["'][^"']*stock\s+available["']/i.test(htmlNoScripts);
+  const hasAddToCartBtn = /(?:id=["']product-addtocart-button["']|class=["'][^"']*\btocart\b)/i.test(htmlNoScripts);
+  const addToCartDisabled = /id=["']product-addtocart-button["'][^>]*\bdisabled\b/i.test(htmlNoScripts);
+
+  const inStock =
+    !ldAvail.includes('outofstock') &&
+    !ldAvail.includes('soldout') &&
+    !ldAvail.includes('discontinued') &&
+    !/class=["'][^"']*(?:stock\s+unavailable|out-of-stock)["']/i.test(htmlNoScripts) &&
+    !addToCartDisabled &&
+    !(hasMagentoMain && !hasAddToCartBtn && !hasStockAvailable);
+
+  return { price, originalPrice, inStock, verifiedUrl: finalUrl };
+}
+
 async function fetchShophiveLive(productUrl: string, signal: AbortSignal): Promise<LiveFetchOutcome> {
   const res = await fetch(productUrl, {
     headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml' },
@@ -517,35 +581,7 @@ async function fetchShophiveLive(productUrl: string, signal: AbortSignal): Promi
   if (!isAllowedStoreUrl('shophive', finalUrl)) return null;
 
   const html = await res.text();
-  if (isSoft404Html(html, finalUrl)) {
-    return { kind: 'purge', reason: 'http_404_410' };
-  }
-  const ldNodes = extractJsonLdProductNodes(html);
-  const ldOffers = ldNodes[0]?.offers;
-  const offerObj = Array.isArray(ldOffers) ? ldOffers[0] : ldOffers;
-
-  let price = parsePkrPrice(offerObj?.price ?? offerObj?.lowPrice);
-  if (!price) {
-    const attrMatch = html.match(/data-price-type=["']finalPrice["'][^>]*data-price-amount=["']([0-9.]+)["']/i)
-      || html.match(/data-price-amount=["']([0-9.]+)["'][^>]*data-price-type=["']finalPrice["']/i);
-    if (attrMatch) price = parsePkrPrice(attrMatch[1]);
-  }
-  if (!price) return null;
-
-  const oldMatch = html.match(/data-price-type=["']oldPrice["'][^>]*data-price-amount=["']([0-9.]+)["']/i);
-  const parsedOld = oldMatch ? parsePkrPrice(oldMatch[1]) : null;
-  const originalPrice = parsedOld && parsedOld > price ? parsedOld : null;
-
-  const htmlNoScripts = html.replace(/<script\b[\s\S]*?<\/script>/gi, ' ');
-  const ldAvail = String(offerObj?.availability || '').toLowerCase();
-  const inStock =
-    !ldAvail.includes('outofstock') &&
-    !ldAvail.includes('soldout') &&
-    !ldAvail.includes('discontinued') &&
-    !/class=["'][^"']*(?:stock\s+unavailable|out-of-stock)["']/i.test(htmlNoScripts) &&
-    !/id=["']product-addtocart-button["'][^>]*\bdisabled\b/i.test(htmlNoScripts);
-
-  return { price, originalPrice, inStock, verifiedUrl: finalUrl };
+  return parseShophiveLiveHtml(html, finalUrl);
 }
 
 async function fetchStoreOfferLive(
@@ -807,6 +843,11 @@ export class OnDemandRefreshService {
 
     if (anyPriceOrStockChanged) {
       memoryCache.invalidateNamespace('search_results');
+    }
+
+    // Always bust PDP cache when any offer row was updated/purged so refreshed last_scraped_at
+    // immediately clears "Stale >72h" badges even when price and stock did not change.
+    if (updatedOffers.length > 0 || purgedCount > 0) {
       void cacheDelByPrefix(buildCacheKey('product-detail', slug));
     }
 

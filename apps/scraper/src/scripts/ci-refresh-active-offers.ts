@@ -41,9 +41,21 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 dotenv.config({ path: path.resolve(process.cwd(), 'apps/api/.env') });
 
 const CORE_STORES = ['priceoye', 'telemart', 'shophive', 'naheed', 'al-fatah'] as const;
-const DEFAULT_BATCH_LIMIT = 200;
+const DEFAULT_BATCH_LIMIT = 400;
 const PER_STORE_CONCURRENCY = 4;
 const STALE_THRESHOLD_MS = 24 * 60 * 60 * 1000;
+const PRIORITY_STALE_MS = 48 * 60 * 60 * 1000;
+const HIGH_VALUE_CATEGORY_SLUGS = new Set([
+  'mobiles',
+  'laptops',
+  'gaming-laptops',
+  'tablets',
+  'tvs',
+  'air-conditioners',
+  'refrigerators',
+  'smart-watches',
+  'headphones-audio',
+]);
 
 interface StaleOfferRow {
   id: string;
@@ -61,7 +73,9 @@ interface StaleOfferRow {
   ram_gb?: number | null;
   storage_gb?: number | null;
   store_count: number;
-  queue_tier: 'priority_multistore' | 'stale_tail';
+  category_slug?: string | null;
+  in_stock?: boolean;
+  queue_tier: 'priority_multistore' | 'stale_high_value' | 'stale_tail';
 }
 
 async function fetchShopifyViaSuggest(
@@ -279,6 +293,7 @@ const PRICE_SELECT = `
   price,
   original_price,
   shipping_fee,
+  in_stock,
   last_scraped_at,
   product_variants!inner (
     id,
@@ -288,7 +303,10 @@ const PRICE_SELECT = `
     products!inner (
       id,
       name,
-      image_url
+      image_url,
+      categories (
+        slug
+      )
     )
   )
 `.trim();
@@ -297,12 +315,14 @@ function toOfferRow(
   raw: any,
   storeSlugById: Map<string, string>,
   storeCount: number,
-  tier: 'priority_multistore' | 'stale_tail'
+  tier: 'priority_multistore' | 'stale_high_value' | 'stale_tail'
 ): StaleOfferRow | null {
   const slug = storeSlugById.get(raw.store_id) || '';
   const url = String(raw.product_url || '').trim();
   const prod = raw.product_variants?.products;
   if (!slug || !url || !prod?.id) return null;
+
+  const catObj = Array.isArray(prod.categories) ? prod.categories[0] : prod.categories;
 
   return {
     id: raw.id,
@@ -320,6 +340,8 @@ function toOfferRow(
     ram_gb: raw.product_variants?.ram_gb ?? null,
     storage_gb: raw.product_variants?.storage_gb ?? null,
     store_count: storeCount,
+    category_slug: catObj?.slug || null,
+    in_stock: Boolean(raw.in_stock),
     queue_tier: tier,
   };
 }
@@ -397,7 +419,53 @@ async function buildPriorityAndTailQueue(
     }
   }
 
-  // Phase 3 Step 2: Fill remaining capacity with oldest stale tail offers (> 24h)
+  // Phase 3 Step 2: Catch-up queue prioritizing stale in-stock offers (>48h) in high-value categories
+  // and high-stale stores (Shophive / PriceOye) so permanently-500 rows cannot starve active phones/laptops.
+  if (selectedById.size < batchLimit) {
+    const remaining = batchLimit - selectedById.size;
+    const priorityStaleCutoffIso = new Date(Date.now() - PRIORITY_STALE_MS).toISOString();
+    const highValueQuota = Math.max(1, Math.floor(remaining * 0.8));
+
+    const { data: inStockStaleRows } = await supabase
+      .from('prices')
+      .select(PRICE_SELECT)
+      .in('store_id', storeIds)
+      .eq('in_stock', true)
+      .not('product_url', 'is', null)
+      .lt('last_scraped_at', priorityStaleCutoffIso)
+      .order('last_scraped_at', { ascending: false })
+      .limit(Math.min(Math.max(highValueQuota * 4, 400), 1500));
+
+    if (Array.isArray(inStockStaleRows)) {
+      const scored = inStockStaleRows
+        .map((raw: any) => {
+          const pid = raw.product_variants?.product_id;
+          const sc = (pid && multiStoreCounts.get(pid)) || 1;
+          return toOfferRow(raw, storeSlugById, sc, 'stale_high_value');
+        })
+        .filter((r): r is StaleOfferRow => Boolean(r && !selectedById.has(r.id)))
+        .sort((a, b) => {
+          const aHighCat = a.category_slug && HIGH_VALUE_CATEGORY_SLUGS.has(a.category_slug) ? 1 : 0;
+          const bHighCat = b.category_slug && HIGH_VALUE_CATEGORY_SLUGS.has(b.category_slug) ? 1 : 0;
+          if (aHighCat !== bHighCat) return bHighCat - aHighCat;
+
+          const aStoreBoost = a.store_slug === 'shophive' || a.store_slug === 'priceoye' ? 1 : 0;
+          const bStoreBoost = b.store_slug === 'shophive' || b.store_slug === 'priceoye' ? 1 : 0;
+          if (aStoreBoost !== bStoreBoost) return bStoreBoost - aStoreBoost;
+
+          const tA = a.last_scraped_at ? new Date(a.last_scraped_at).getTime() : 0;
+          const tB = b.last_scraped_at ? new Date(b.last_scraped_at).getTime() : 0;
+          return tA - tB;
+        });
+
+      for (const row of scored) {
+        if (selectedById.size >= batchLimit - (remaining - highValueQuota)) break;
+        if (!selectedById.has(row.id)) selectedById.set(row.id, row);
+      }
+    }
+  }
+
+  // Phase 3 Step 3: Fill remaining capacity with oldest stale tail offers (> 24h) across all stores
   if (selectedById.size < batchLimit) {
     const remaining = batchLimit - selectedById.size;
     const fetchLimit = Math.min(Math.max(remaining * 2 + selectedById.size, 250), 1000);
@@ -485,7 +553,8 @@ export async function runCiRefresh(): Promise<void> {
   }
 
   const priorityCount = queue.filter((r) => r.queue_tier === 'priority_multistore').length;
-  const tailCount = queue.length - priorityCount;
+  const highValueCount = queue.filter((r) => r.queue_tier === 'stale_high_value').length;
+  const tailCount = queue.length - priorityCount - highValueCount;
 
   // Check DB storage up front before inserting change-only price_history rows
   let allowHistoryInserts = true;
@@ -504,6 +573,7 @@ export async function runCiRefresh(): Promise<void> {
   const summary = {
     batchSelected: queue.length,
     priorityMultiStoreSelected: priorityCount,
+    staleHighValueSelected: highValueCount,
     staleTailSelected: tailCount,
     refreshed: 0,
     telemartBulkMatched: 0,

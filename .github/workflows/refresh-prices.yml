@@ -14,7 +14,7 @@ jobs:
   refresh-prices:
     name: Refresh Bounded Priority & Tail Offers + Keep-Alive
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -39,10 +39,10 @@ jobs:
           API_URL="${API_BASE_URL:-https://pakprice-api.vercel.app}"
           curl -fsS "${API_URL%/}/health/ready" || true
 
-      - name: Refresh up to 200 priority multi-store & stale tail offers
+      - name: Refresh up to 400 priority multi-store, high-value & stale tail offers
         env:
           NODE_ENV: production
-          REFRESH_BATCH_LIMIT: '200'
+          REFRESH_BATCH_LIMIT: '400'
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
