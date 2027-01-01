@@ -18,6 +18,7 @@ import {
   canOffersMatch,
   buildCanonicalVariantKey,
   hasNoiseOnlyInAcousticContext,
+  parseTvIdentity,
 } from '@pakprice/shared';
 
 export interface IngestionOptions {
@@ -235,6 +236,18 @@ export class PriceIngestionService {
         }
 
         const baseModel = extractBaseModelKey(cleanedTitle, brand?.name || scraped.brand, categorySlug);
+        const tvId =
+          categorySlug === 'tvs'
+            ? parseTvIdentity(scraped.name, brand?.name || scraped.brand, scraped.sourceUrl)
+            : null;
+        const useTvParentGrouping = Boolean(
+          tvId &&
+          !tvId.isAccessory &&
+          tvId.seriesCode &&
+          tvId.screenSizeInches !== null &&
+          tvId.parentTitle
+        );
+
         const effectiveRamGb = scraped.ramGb ?? baseModel.extractedRamGb ?? null;
         const effectiveStorageGb = scraped.storageGb ?? baseModel.extractedStorageGb ?? null;
         const effectiveColor = scraped.color ?? baseModel.extractedColor ?? null;
@@ -244,43 +257,60 @@ export class PriceIngestionService {
           (await this.productRepo.getCategoryBySlug('electronics'));
         
         // Check if canonical parent product family already exists (exact name or base parent display name)
-        // Guarded by Layer 1 hard-veto identity gate so different models/capacities never merge.
-        let product = await this.productRepo.fuzzySearchProduct(normalizedName, brand ? brand.id : null);
-        if (
-          product &&
-          !canOffersMatch(
-            { title: scraped.name, url: scraped.sourceUrl, categorySlug, ramGb: effectiveRamGb, storageGb: effectiveStorageGb },
-            { title: product.name, categorySlug },
-            { skipPriceOutlier: true }
-          ).allowed
-        ) {
-          product = null;
-        }
-        if (!product && baseModel.baseKey && baseModel.parentDisplayName) {
-          const parentNorm = normalizeProductName(baseModel.parentDisplayName);
-          if (parentNorm && parentNorm !== normalizedName) {
-            const candidate = await this.productRepo.fuzzySearchProduct(parentNorm, brand ? brand.id : null);
-            if (
-              candidate &&
-              canOffersMatch(
-                { title: scraped.name, url: scraped.sourceUrl, categorySlug, ramGb: effectiveRamGb, storageGb: effectiveStorageGb },
-                { title: candidate.name, categorySlug },
-                { skipPriceOutlier: true }
-              ).allowed
-            ) {
+        // For TVs with valid (brand, seriesCode, screenSizeInches), parent product = (brand, seriesCode)
+        // and child product_variant strictly isolates screenSizeInches (32" != 40" != 43").
+        let product: any = null;
+        if (useTvParentGrouping && tvId?.parentTitle) {
+          const tvParentNorm = normalizeProductName(tvId.parentTitle);
+          const candidate = await this.productRepo.fuzzySearchProduct(tvParentNorm, brand ? brand.id : null);
+          if (candidate) {
+            const candTv = parseTvIdentity(candidate.name, brand?.name || scraped.brand);
+            if (candTv.parentGroupKey && candTv.parentGroupKey === tvId.parentGroupKey) {
               product = candidate;
+            }
+          }
+        } else {
+          product = await this.productRepo.fuzzySearchProduct(normalizedName, brand ? brand.id : null);
+          if (
+            product &&
+            !canOffersMatch(
+              { title: scraped.name, url: scraped.sourceUrl, categorySlug, ramGb: effectiveRamGb, storageGb: effectiveStorageGb },
+              { title: product.name, categorySlug },
+              { skipPriceOutlier: true }
+            ).allowed
+          ) {
+            product = null;
+          }
+          if (!product && baseModel.baseKey && baseModel.parentDisplayName) {
+            const parentNorm = normalizeProductName(baseModel.parentDisplayName);
+            if (parentNorm && parentNorm !== normalizedName) {
+              const candidate = await this.productRepo.fuzzySearchProduct(parentNorm, brand ? brand.id : null);
+              if (
+                candidate &&
+                canOffersMatch(
+                  { title: scraped.name, url: scraped.sourceUrl, categorySlug, ramGb: effectiveRamGb, storageGb: effectiveStorageGb },
+                  { title: candidate.name, categorySlug },
+                  { skipPriceOutlier: true }
+                ).allowed
+              ) {
+                product = candidate;
+              }
             }
           }
         }
         
         if (!product) {
           const canonicalName =
-            baseModel.baseKey && baseModel.parentDisplayName ? baseModel.parentDisplayName : cleanedTitle;
+            useTvParentGrouping && tvId?.parentTitle
+              ? tvId.parentTitle
+              : baseModel.baseKey && baseModel.parentDisplayName
+                ? baseModel.parentDisplayName
+                : cleanedTitle;
           const canonicalNorm = normalizeProductName(canonicalName);
           // Create product (plain-text description capped at 500 chars to protect Supabase Free Tier storage)
           product = await this.productRepo.createProduct({
             name: canonicalName,
-            slug: generateProductSlug(brand ? brand.name : 'unknown', canonicalName),
+            slug: generateProductSlug(brand ? brand.name : '', canonicalName),
             brand_id: brand ? brand.id : null,
             category_id: category ? category.id : null,
             description: sanitizePlainDescription(scraped.description, 500),
@@ -294,25 +324,29 @@ export class PriceIngestionService {
         }
 
         // Layer 2: Resolve incoming variant via deterministic canonicalVariantKey BEFORE creating a row
-        // (prevents duplicate "256GB" pills when SKUs/colors differ across retailers).
+        // (prevents duplicate "256GB" pills or duplicate '43"' TV pills across retailers).
         const rawVariantName =
-          baseModel.variantLabel ||
-          buildVariantName(effectiveRamGb, effectiveStorageGb, effectiveColor);
+          useTvParentGrouping && tvId
+            ? tvId.variantLabel
+            : baseModel.variantLabel || buildVariantName(effectiveRamGb, effectiveStorageGb, effectiveColor);
         const variantName =
-          baseModel.applianceSubCode && baseModel.variantLabel
+          baseModel.applianceSubCode && baseModel.variantLabel && !useTvParentGrouping
             ? baseModel.variantLabel
             : rawVariantName;
         const incomingCanonVar = buildCanonicalVariantKey(
           {
             name: variantName,
-            ram_gb: effectiveRamGb,
-            storage_gb: effectiveStorageGb,
-            color: effectiveColor,
-            pta_status: baseModel.extractedPtaStatus,
+            ram_gb: useTvParentGrouping ? null : effectiveRamGb,
+            storage_gb: useTvParentGrouping ? null : effectiveStorageGb,
+            color: useTvParentGrouping ? null : effectiveColor,
+            model_number: useTvParentGrouping ? tvId?.canonicalModelCode ?? null : scraped.modelNumber ?? null,
+            pta_status: useTvParentGrouping ? null : baseModel.extractedPtaStatus,
           },
           categorySlug
         );
-        const normalizedVariantName = buildNormalizedVariantName(effectiveRamGb, effectiveStorageGb, effectiveColor);
+        const normalizedVariantName = useTvParentGrouping && tvId?.screenSizeInches
+          ? `${tvId.screenSizeInches}-inch`
+          : buildNormalizedVariantName(effectiveRamGb, effectiveStorageGb, effectiveColor);
 
         let variant: any = null;
         if (!isNewProduct && typeof (this.productRepo as any).getAllVariants === 'function') {
@@ -327,10 +361,14 @@ export class PriceIngestionService {
           variant = await this.productRepo.createVariant({
             product_id: product.id,
             name: incomingCanonVar.displayLabel || variantName,
-            ram_gb: effectiveRamGb,
-            storage_gb: effectiveStorageGb,
-            color: effectiveColor,
-            model_number: scraped.modelNumber ? normalizeModelNumber(scraped.modelNumber) : null,
+            ram_gb: useTvParentGrouping ? null : effectiveRamGb,
+            storage_gb: useTvParentGrouping ? null : effectiveStorageGb,
+            color: useTvParentGrouping ? null : effectiveColor,
+            model_number: useTvParentGrouping
+              ? tvId?.canonicalModelCode ?? null
+              : scraped.modelNumber
+                ? normalizeModelNumber(scraped.modelNumber)
+                : null,
             image_url: scraped.imageUrl || null,
             sku: scraped.sku || null,
             gtin: scraped.gtin || null,

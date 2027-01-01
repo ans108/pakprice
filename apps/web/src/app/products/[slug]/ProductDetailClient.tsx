@@ -22,7 +22,7 @@ import type { ProductVariantWithPrices, ProductWithRelations, ProductPriceStats3
 import { productService } from '@/services/productService';
 import { recordRecentProduct } from '@/lib/recentActivity';
 import ProductImage from '@/components/products/ProductImage';
-import VariantSelector, { formatVariantConfigLabel, getVariantStoreCount } from '@/components/products/VariantSelector';
+import VariantSelector, { formatVariantConfigLabel, getVariantStoreCount, isTvSizeVariantList } from '@/components/products/VariantSelector';
 import { StoreOfferMatrix } from '@/components/products/StoreOfferMatrix';
 import { PriceHistoryChart } from '@/components/products/PriceHistoryChart';
 import { FavoriteButton } from '@/components/products/FavoriteButton';
@@ -694,14 +694,17 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
           {variantsState.length > 1 && (
             <div>
               <h2 className="font-display text-sm font-bold text-[#111111] mb-3">
-                {variantsState.some((v) => v.ram_gb || v.storage_gb)
-                  ? 'Select Storage / Configuration'
-                  : 'Select Finish / Color'}
+                {isTvSizeVariantList(variantsState, (product.category as any)?.slug || '')
+                  ? 'Select Screen Size'
+                  : variantsState.some((v) => v.ram_gb || v.storage_gb)
+                    ? 'Select Storage / Configuration'
+                    : 'Select Finish / Color'}
               </h2>
               <VariantSelector
                 variants={variantsState}
                 selectedId={selectedId}
                 onChange={setSelectedId}
+                categorySlug={(product.category as any)?.slug || ''}
               />
             </div>
           )}

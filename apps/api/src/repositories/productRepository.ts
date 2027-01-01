@@ -1210,7 +1210,11 @@ export class ProductRepository {
       .maybeSingle();
 
     if (error) throw error;
-    return data ?? null;
+    if (!data) return null;
+    if (Array.isArray((data as any).variants)) {
+      (data as any).variants = (data as any).variants.filter((v: any) => v?.is_active !== false);
+    }
+    return data;
   }
 
   /**

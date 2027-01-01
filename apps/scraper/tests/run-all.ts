@@ -35,6 +35,10 @@ const suites = [
   { name: 'brand-and-semantic', file: 'src/__tests__/brandAndSemantic.test.ts' },
   // Increment 16 test suites
   { name: 'taxonomy-global', file: 'src/__tests__/taxonomyAndGlobalBlocking.test.ts' },
+  // SEO slug generation unit tests
+  { name: 'product-slug', file: 'src/__tests__/productSlug.test.ts' },
+  // TV parent-series & screen-size normalizer unit tests
+  { name: 'tv-identity', file: 'src/__tests__/tvIdentity.test.ts' },
 ];
 
 console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');

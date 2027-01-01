@@ -9,6 +9,7 @@
 
 import { extractRamFromTitle, extractStorageFromTitle, extractPackAndSizeSpec } from './normalize';
 import { PtaStatus } from './canonicalTitle';
+import { extractTvSizeInchesFromVariant } from './tvIdentity';
 
 export interface VariantKeyInput {
   name?: string | null;
@@ -61,7 +62,6 @@ function extractCpuTier(name: string): string | null {
 const APPLIANCE_CATEGORIES = new Set([
   'refrigerators',
   'air-conditioners',
-  'tvs',
   'washing-machines',
   'water-dispensers',
   'home-appliances',
@@ -190,6 +190,31 @@ export function buildCanonicalVariantKey(
       displayLabel: labelParts.join(' / '),
       ramGb,
       storageGb,
+      ptaStatus: null,
+    };
+  }
+
+  // ── 2B. TVs (strict screen size variant key: 32in, 40in, 43in, 50in...) ──
+  if (cat === 'tvs') {
+    const inches = extractTvSizeInchesFromVariant({
+      name: rawName,
+      model_number: variant.model_number,
+      normalized_name: rawName,
+    });
+    if (inches !== null) {
+      return {
+        key: `${inches}in`,
+        displayLabel: `${inches}"`,
+        ramGb: null,
+        storageGb: null,
+        ptaStatus: null,
+      };
+    }
+    return {
+      key: 'unspecified',
+      displayLabel: nameIsDefault ? 'Unspecified Size' : rawName,
+      ramGb: null,
+      storageGb: null,
       ptaStatus: null,
     };
   }

@@ -9,6 +9,7 @@ export * from './utils/taxonomyClassifier';
 export * from './utils/canonicalTitle';
 export * from './utils/identityGate';
 export * from './utils/canonicalVariantKey';
+export * from './utils/tvIdentity';
 export * from './utils/searchHelpers';
 export * from './utils/priceoyeVariants';
 export * from './utils/purgeDiscontinuedOffers';
