@@ -29,7 +29,7 @@ export default function ProductCard({ product, variantCount = 0, className }: Pr
   const isTvCategory =
     product.category?.slug === 'tvs' ||
     product.category?.name?.toLowerCase() === 'tvs';
-  const variantUnitLabel = isTvCategory ? 'sizes' : 'configs';
+  const variantUnitLabel = isTvCategory ? 'sizes' : 'options';
 
   return (
     <Link
@@ -96,7 +96,7 @@ export default function ProductCard({ product, variantCount = 0, className }: Pr
           {product.name}
         </h3>
 
-        {/* Row 3: Price & savings / configs cue */}
+        {/* Row 3: Price & savings / options cue */}
         <div className="mt-auto pt-2 sm:pt-3 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 border-t border-[#F5F5F4] min-w-0">
           {lowestPrice ? (
             <span className="font-price font-bold text-sm sm:text-base lg:text-lg text-[#111111] tracking-tight tabular-nums whitespace-nowrap">
