@@ -572,6 +572,7 @@ export async function flushBulkUpdates(
       );
       for (const r of resList) {
         if (!r.error) stats.tvVariantSizesEnriched++;
+        else console.warn(`[${logPrefix}] TV variant size update error: ${r.error.message}`);
       }
     }
     console.log(`[${logPrefix}] Enriched ${stats.tvVariantSizesEnriched} sizeless TV variant(s) with authoritative Shopify screen sizes.`);

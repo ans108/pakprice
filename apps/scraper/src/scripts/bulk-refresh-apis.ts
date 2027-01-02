@@ -236,6 +236,7 @@ export async function sweepTelemart(
   let completedFullSweep = false;
   let page = 1;
   let activeOrigin = 'https://www.telemart.pk';
+  let tvSizeMissLogs = 0;
 
   console.log('[Bulk APIs] Starting Telemart Shopify /products.json sweep (1,500ms polite pacing)...');
   while (maxPages === null || pagesFetched < maxPages) {
@@ -296,6 +297,18 @@ export async function sweepTelemart(
           if (variantId && variantById.has(variantId)) {
             const matchedVar = variantById.get(variantId);
             const tvSize = extractShopifyTvVariantScreenSize(raw, matchedVar);
+            if (
+              tvSize === null &&
+              tvSizeMissLogs < 15 &&
+              /\b(?:tv|television|qled|oled)\b/i.test(`${raw?.title || ''} ${raw?.product_type || ''}`) &&
+              (!existing.variant_name || /^(?:default|standard|null|unspecified)$/i.test(existing.variant_name.trim()))
+            ) {
+              tvSizeMissLogs++;
+              console.log(
+                `  [Telemart TV Size Miss] handle=${rawHandle} variantId=${variantId} type=${JSON.stringify(raw?.product_type)} ` +
+                  `options=${JSON.stringify(raw?.options)} opt1=${JSON.stringify(matchedVar?.option1)} title=${JSON.stringify(matchedVar?.title)} sku=${JSON.stringify(matchedVar?.sku)}`
+              );
+            }
             if (isMultiTier) {
               // Collapse colors in the same canonical RAM/storage tier:
               // inStock = anyVariantInTierAvailable, picking the lowest in-stock price (or lowest OOS price).

@@ -90,5 +90,21 @@ const haierVar = {
 };
 eq('Embedded model code H50S800UX extracts 50', extractShopifyTvVariantScreenSize(haierVar, haierVar.variants[0]), 50);
 
+// TV with "voice remote" / "free wall mount" must NOT be excluded, and curly quote 43” / 43inch must match
+const tvWithRemote = {
+  title: 'TCL S51K FHD Google TV with Voice Remote and Free Wall Mount',
+  product_type: 'LED TV',
+  options: [{ name: 'Size' }],
+  variants: [{ id: 9001, option1: '43\u201d', title: '43\u201d' }],
+};
+eq('TV with voice remote & free wall mount extracts curly-quote 43”', extractShopifyTvVariantScreenSize(tvWithRemote, tvWithRemote.variants[0]), 43);
+
+const tvGluedInch = {
+  title: 'EcoStar Q964 4K QLED Google TV',
+  product_type: 'TV',
+  variants: [{ id: 9002, option1: '55inch', title: '55inch' }],
+};
+eq('Glued 55inch extracted cleanly', extractShopifyTvVariantScreenSize(tvGluedInch, tvGluedInch.variants[0]), 55);
+
 console.log(`Summary: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

@@ -182,6 +182,14 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: npx tsx apps/scraper/src/scripts/repair-broken-images.ts --multi-store --limit 500
 
+      - name: Consolidate TV parent series & screen-size variants
+        continue-on-error: true
+        env:
+          NODE_ENV: production
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: npx tsx apps/scraper/src/scripts/consolidate-tv-variants.ts --apply
+
       - name: Log catalog freshness, storage quota & refresh search summary
         env:
           NODE_ENV: production

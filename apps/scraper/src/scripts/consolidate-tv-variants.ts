@@ -48,6 +48,7 @@ export interface VariantRow {
   id: string;
   product_id: string;
   name: string;
+  normalized_name?: string | null;
   model_number: string | null;
   sizeInches: number | null;
   prices: PriceOffer[];
@@ -142,7 +143,7 @@ export async function loadActiveTvProducts(supabase: any): Promise<TvProductRow[
     let q = supabase
       .from('products')
       .select(
-        'id, name, slug, brand_id, category_id, image_url, brands(name), product_variants(id, product_id, name, model_number, is_active, prices(id, variant_id, store_id, price, in_stock, product_url, last_scraped_at, stores(slug)))'
+        'id, name, slug, brand_id, category_id, image_url, brands(name), product_variants(id, product_id, name, normalized_name, model_number, is_active, prices(id, variant_id, store_id, price, in_stock, product_url, last_scraped_at, stores(slug)))'
       )
       .eq('category_id', cat.id)
       .eq('is_active', true)
@@ -163,10 +164,13 @@ export async function loadActiveTvProducts(supabase: any): Promise<TvProductRow[
           id: v.id,
           product_id: v.product_id,
           name: v.name || 'Default',
+          normalized_name: v.normalized_name || null,
           model_number: v.model_number || null,
+          // Never treat Telemart's stale default-variant TM-* SKU as an authoritative screen size
           sizeInches: extractTvSizeInchesFromVariant({
             name: v.name,
-            model_number: v.model_number,
+            normalized_name: v.normalized_name,
+            model_number: /^TM-/i.test(String(v.model_number || '').trim()) ? null : v.model_number,
           }),
           prices: (v.prices || []).map((pr: any) => ({
             id: pr.id,
@@ -188,9 +192,18 @@ export async function loadActiveTvProducts(supabase: any): Promise<TvProductRow[
       // Per-offer URL mismatch quarantine comparing against each variant's own size & parent series
       const quarantinedOffers: PriceOffer[] = [];
       const cleanVariants: VariantRow[] = rawVariants.map((v) => {
-        const expectedSize = v.sizeInches ?? tvId.screenSizeInches;
+        const singleVarConflict =
+          !isAlreadyMultiVariant &&
+          v.sizeInches !== null &&
+          tvId.screenSizeInches !== null &&
+          v.sizeInches !== tvId.screenSizeInches;
+        const expectedSize = singleVarConflict ? null : (v.sizeInches ?? tvId.screenSizeInches);
         const keptPrices: PriceOffer[] = [];
         for (const pr of v.prices) {
+          if (singleVarConflict) {
+            quarantinedOffers.push(pr);
+            continue;
+          }
           if (pr.product_url && tvId.seriesCode) {
             const uId = parseTvIdentity('', brandName, pr.product_url);
             const sizeMismatch =

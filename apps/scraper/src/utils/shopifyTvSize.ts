@@ -1,7 +1,7 @@
 import { VALID_TV_SIZES, parseTvIdentity } from '@pakprice/shared';
 
 const NON_TV_SHOPIFY_RE =
-  /\b(?:monitor|projector|remote(?:\s*control)?|presenter|extension|power\s*strip|power\s*socket|socket\s*box|cord\s*organizer|cable|laptop|omnibook|lamp|laser\s*pen|projector\s*screen|wall\s*mount|bracket|soundbar)\b/i;
+  /(?<!with\s)(?<!free\s)(?<!includes?\s)(?<!voice\s)(?<!smart\s)\b(?:monitor|projector|remote(?:\s*control)?|presenter|extension|power\s*strip|power\s*socket|socket\s*box|cord\s*organizer|cable|laptop|omnibook|lamp|laser\s*pen|projector\s*screen|wall\s*mount|bracket|soundbar)\b/i;
 
 const TV_SHOPIFY_RE =
   /\b(?:tv|television|qled|oled|google\s+tv|smart\s+tv|led\s+tv|android\s+tv)\b/i;
@@ -49,9 +49,9 @@ export function extractShopifyTvVariantScreenSize(
     const clean = f.val.replace(/&nbsp;|&#160;/gi, ' ').trim();
     if (!clean || /^default\s*title$/i.test(clean)) continue;
 
-    // 1. Explicit inch syntax: 32", 43 inch, 50-inch, 55″, 65''
+    // 1. Explicit inch syntax: 32", 43”, 43 inch, 43inch, 50-inch, 55″, 65'', 65′′, 43in
     let matchedExplicit = false;
-    for (const m of clean.matchAll(/\b(\d{2,3})\s*(?:-?\s*inch(?:es)?\b|\s*in\b|["″]{1,2}|''\b)/gi)) {
+    for (const m of clean.matchAll(/\b(\d{2,3})\s*(?:-?\s*inch(?:es)?\b|\s*in\b|["\u201d\u2033]{1,2}|''|\u2019\u2019|\u2032\u2032)/gi)) {
       const n = parseInt(m[1], 10);
       if (VALID_TV_SIZES.has(n)) {
         foundSizes.add(n);
@@ -77,7 +77,7 @@ export function extractShopifyTvVariantScreenSize(
     }
   }
 
-  // 4. Matched variant's own SKU trailing size (e.g. TM-TCL-S51K-43 -> 43, NEVER -1 / -2)
+    // 4. Matched variant's own SKU trailing size (e.g. TM-TCL-S51K-43 -> 43, NEVER -1 / -2)
   if (foundSizes.size === 0 && typeof target.sku === 'string' && target.sku.trim()) {
     const sku = target.sku.trim();
     const skuParsed = parseTvIdentity(sku);
