@@ -1,18 +1,17 @@
 /**
- * Safe TV Parent-Series & Screen-Size Variant Consolidation Script.
+ * Safe TV Parent-Series & Screen-Size Consolidation Script.
  *
  * Defaults strictly to --dry-run (zero DB writes!). Pass --apply ONLY after reviewing
  * the dry-run report.
  *
- * Rules:
- *   - Groups active TV products by deterministic (brand, subBrand?, seriesCode) using parseTvIdentity()
- *   - Creates/selects one child product_variant per exact screenSizeInches (32", 40", 43", 50"...)
- *   - HARD GUARDRAIL: Never merges different screen sizes into the same variant.
- *   - Sizeless / ambiguous / accessory listings stay completely untouched in their own safe buckets.
- *   - When --apply is run: safely migrates prices, price_history, price_alerts,
- *     store_product_identifiers, and favorites, resolves duplicate (variant_id, store_id)
- *     rows cleanly (keeping fresher/in-stock/lower price), logs 301 slug redirects,
- *     deactivates emptied legacy products, and refreshes product_search_summary().
+ * Upgrades:
+ *   - Uses Haier resolution-suffix normalization (FX/FUX/FFX/UX -> S80E, K85, S800) with
+ *     strict tier isolation (S80E != S80G != S800 != S800 PRO).
+ *   - Evaluates URL size/series mismatches PER OFFER (quarantining only the mismatched offer,
+ *     never blocking legitimate sibling offers like PriceOye's H75S80EUX from joining Haier S80E!).
+ *   - Chooses canonical parent title panel type via majority vote (pickMajorityPanelType)
+ *     across all child products + offer URLs so a single "OLED" typo never renames a QLED series.
+ *   - Exports reusable loader, planner, and transaction applier for classify-tv-series-ai.ts.
  *
  * Usage:
  *   npx tsx apps/scraper/src/scripts/consolidate-tv-variants.ts --dry-run
@@ -22,8 +21,11 @@
 import dotenv from 'dotenv';
 import path from 'path';
 import {
+  detectTvPanelType,
+  extractTvSizeInchesFromVariant,
   normalizeProductName,
   parseTvIdentity,
+  pickMajorityPanelType,
   type TvIdentity,
 } from '@pakprice/shared';
 import { createBulkSupabaseClient, finalizeBulkRun } from '../utils/bulkRefreshHelpers';
@@ -31,7 +33,7 @@ import { createBulkSupabaseClient, finalizeBulkRun } from '../utils/bulkRefreshH
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 dotenv.config({ path: path.resolve(process.cwd(), 'apps/api/.env') });
 
-interface PriceOffer {
+export interface PriceOffer {
   id: string;
   variant_id: string;
   store_id: string;
@@ -42,15 +44,16 @@ interface PriceOffer {
   last_scraped_at: string | null;
 }
 
-interface VariantRow {
+export interface VariantRow {
   id: string;
   product_id: string;
   name: string;
   model_number: string | null;
+  sizeInches: number | null;
   prices: PriceOffer[];
 }
 
-interface TvProductRow {
+export interface TvProductRow {
   id: string;
   name: string;
   slug: string;
@@ -61,27 +64,27 @@ interface TvProductRow {
   variants: VariantRow[];
   tvId: TvIdentity;
   totalOffers: number;
+  quarantinedOffers: PriceOffer[];
 }
 
-interface ConsolidationBucket {
+export interface SizeBucket {
+  screenSizeInches: number;
+  variantLabel: string;
+  canonicalModelCode: string;
+  offers: Array<{ offer: PriceOffer; sourceProductName: string; sourceProductSlug: string }>;
+  duplicateStoreConflicts: number;
+}
+
+export interface ConsolidationBucket {
   parentGroupKey: string;
   parentTitle: string;
+  panelType: string | null;
   canonicalProduct: TvProductRow;
   sourceProducts: TvProductRow[];
-  bySize: Map<
-    number,
-    {
-      screenSizeInches: number;
-      variantLabel: string;
-      canonicalModelCode: string;
-      offers: Array<{ offer: PriceOffer; sourceProductName: string; sourceProductSlug: string }>;
-      duplicateStoreConflicts: number;
-    }
-  >;
+  bySize: Map<number, SizeBucket>;
 }
 
 function scoreCanonicalOffer(a: PriceOffer, b: PriceOffer): PriceOffer {
-  // Prefer in-stock, then fresher last_scraped_at, then lower valid price
   if (a.in_stock !== b.in_stock) return a.in_stock ? a : b;
   const tA = a.last_scraped_at ? new Date(a.last_scraped_at).getTime() : 0;
   const tB = b.last_scraped_at ? new Date(b.last_scraped_at).getTime() : 0;
@@ -89,7 +92,39 @@ function scoreCanonicalOffer(a: PriceOffer, b: PriceOffer): PriceOffer {
   return a.price <= b.price ? a : b;
 }
 
-async function loadActiveTvProducts(supabase: any): Promise<TvProductRow[]> {
+export function computeMajorityParentTitle(
+  group: TvProductRow[],
+  detectedBrand: string | null,
+  seriesCode: string | null,
+  subBrand: string | null,
+  fallbackTitle: string
+): { parentTitle: string; panelType: string | null } {
+  const panelVotes: Array<string | null> = [];
+  for (const prod of group) {
+    // Vote once per product title
+    panelVotes.push(detectTvPanelType(prod.name));
+    // Vote once per clean matching offer URL (gives weight to actual retailer catalog agreement)
+    for (const v of prod.variants) {
+      for (const pr of v.prices) {
+        if (pr.product_url) {
+          panelVotes.push(detectTvPanelType(pr.product_url.replace(/[-_/]+/g, ' ')));
+        }
+      }
+    }
+  }
+  const majorityPanel = pickMajorityPanelType(panelVotes);
+  if (!detectedBrand || !seriesCode) {
+    return { parentTitle: fallbackTitle, panelType: majorityPanel };
+  }
+  const parentTitle = [detectedBrand, subBrand, seriesCode, majorityPanel, 'Smart TV']
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { parentTitle, panelType: majorityPanel };
+}
+
+export async function loadActiveTvProducts(supabase: any): Promise<TvProductRow[]> {
   const { data: cat, error: catErr } = await supabase
     .from('categories')
     .select('id, slug')
@@ -122,13 +157,17 @@ async function loadActiveTvProducts(supabase: any): Promise<TvProductRow[]> {
 
     for (const p of data as any[]) {
       const brandName = Array.isArray(p.brands) ? p.brands[0]?.name || null : p.brands?.name || null;
-      const variants: VariantRow[] = (p.product_variants || [])
+      const rawVariants: VariantRow[] = (p.product_variants || [])
         .filter((v: any) => v.is_active !== false)
         .map((v: any) => ({
           id: v.id,
           product_id: v.product_id,
           name: v.name || 'Default',
           model_number: v.model_number || null,
+          sizeInches: extractTvSizeInchesFromVariant({
+            name: v.name,
+            model_number: v.model_number,
+          }),
           prices: (v.prices || []).map((pr: any) => ({
             id: pr.id,
             variant_id: pr.variant_id,
@@ -141,25 +180,38 @@ async function loadActiveTvProducts(supabase: any): Promise<TvProductRow[]> {
           })),
         }));
 
-      const allOfferUrls = variants.flatMap((v) => v.prices).map((pr) => pr.product_url).filter((u): u is string => Boolean(u));
-      const tvId = parseTvIdentity(p.name, brandName, allOfferUrls[0] || null);
-      // Safety guard: skip products where an offer URL explicitly encodes a different TV size or series than the title
-      // (e.g., a 75" URL or QN85F URL mis-attached to a 43" or QN70F product title).
-      const hasUrlConflict = allOfferUrls.some((u) => {
-        const uId = parseTvIdentity('', brandName, u);
-        if (tvId.screenSizeInches !== null && uId.screenSizeInches !== null && tvId.screenSizeInches !== uId.screenSizeInches) {
-          return true;
+      // Derive parent identity from title (fallback URL only when title lacks series/size on single-variant rows)
+      const isAlreadyMultiVariant = rawVariants.length > 1;
+      const firstUrl = isAlreadyMultiVariant ? null : rawVariants.flatMap((v) => v.prices)[0]?.product_url || null;
+      const tvId = parseTvIdentity(p.name, brandName, firstUrl);
+
+      // Per-offer URL mismatch quarantine comparing against each variant's own size & parent series
+      const quarantinedOffers: PriceOffer[] = [];
+      const cleanVariants: VariantRow[] = rawVariants.map((v) => {
+        const expectedSize = v.sizeInches ?? tvId.screenSizeInches;
+        const keptPrices: PriceOffer[] = [];
+        for (const pr of v.prices) {
+          if (pr.product_url && tvId.seriesCode) {
+            const uId = parseTvIdentity('', brandName, pr.product_url);
+            const sizeMismatch =
+              expectedSize !== null &&
+              uId.screenSizeInches !== null &&
+              expectedSize !== uId.screenSizeInches;
+            const seriesMismatch =
+              uId.seriesCode !== null &&
+              tvId.seriesCode !== uId.seriesCode &&
+              !(tvId.tier && uId.seriesCode === tvId.seriesCode.replace(/\s+(?:PRO|PLUS|MAX|ULTRA)$/i, ''));
+            if (sizeMismatch || seriesMismatch) {
+              quarantinedOffers.push(pr);
+              continue;
+            }
+          }
+          keptPrices.push(pr);
         }
-        if (tvId.seriesCode !== null && uId.seriesCode !== null && tvId.seriesCode !== uId.seriesCode) {
-          return true;
-        }
-        return false;
+        return { ...v, sizeInches: expectedSize, prices: keptPrices };
       });
-      if (hasUrlConflict) {
-        console.warn(`  [SKIP URL MISMATCH] "${p.name}" (${p.slug}) — offer URL encodes conflicting size/series`);
-        continue;
-      }
-      const totalOffers = variants.reduce((acc, v) => acc + v.prices.length, 0);
+
+      const totalOffers = cleanVariants.reduce((acc, v) => acc + v.prices.length, 0);
 
       results.push({
         id: p.id,
@@ -169,9 +221,10 @@ async function loadActiveTvProducts(supabase: any): Promise<TvProductRow[]> {
         brand_name: brandName,
         category_id: p.category_id,
         image_url: p.image_url || null,
-        variants,
+        variants: cleanVariants,
         tvId,
         totalOffers,
+        quarantinedOffers,
       });
     }
 
@@ -181,11 +234,12 @@ async function loadActiveTvProducts(supabase: any): Promise<TvProductRow[]> {
   return results;
 }
 
-function buildPlan(tvProducts: TvProductRow[]) {
+export function buildConsolidationPlan(tvProducts: TvProductRow[]) {
   const byParentKey = new Map<string, TvProductRow[]>();
   const skippedAccessories: TvProductRow[] = [];
   const skippedSizeless: TvProductRow[] = [];
   const skippedNoSeries: TvProductRow[] = [];
+  const singletonWithSeries: TvProductRow[] = [];
 
   for (const prod of tvProducts) {
     if (prod.tvId.isAccessory) {
@@ -196,7 +250,7 @@ function buildPlan(tvProducts: TvProductRow[]) {
       skippedNoSeries.push(prod);
       continue;
     }
-    if (prod.tvId.screenSizeInches === null) {
+    if (prod.tvId.screenSizeInches === null && !prod.variants.some((v) => v.sizeInches !== null)) {
       skippedSizeless.push(prod);
       continue;
     }
@@ -207,47 +261,58 @@ function buildPlan(tvProducts: TvProductRow[]) {
   }
 
   const actionableBuckets: ConsolidationBucket[] = [];
+  const panelFixesOnly: Array<{ product: TvProductRow; oldTitle: string; newTitle: string }> = [];
   let productsMergedAway = 0;
   let totalDuplicateStoreConflicts = 0;
 
   for (const [parentGroupKey, group] of byParentKey.entries()) {
-    // Only act on series that have >= 2 product rows to consolidate
-    if (group.length < 2) continue;
-
-    // Pick canonical parent product: prefer most offers, tie-break with image_url, then shortest slug
     const sorted = [...group].sort((a, b) => {
       if (b.totalOffers !== a.totalOffers) return b.totalOffers - a.totalOffers;
       if (Boolean(b.image_url) !== Boolean(a.image_url)) return b.image_url ? 1 : -1;
       return a.slug.length - b.slug.length;
     });
     const canonicalProduct = sorted[0];
-    const parentTitle =
-      group.find((p) => p.tvId.panelType && p.tvId.panelType !== 'LED')?.tvId.parentTitle ||
-      group.find((p) => p.tvId.panelType)?.tvId.parentTitle ||
-      canonicalProduct.tvId.parentTitle ||
-      canonicalProduct.name;
+    const detectedBrand =
+      canonicalProduct.brand_name ||
+      canonicalProduct.tvId.parentTitle?.split(' ')[0] ||
+      null;
+    const { parentTitle, panelType } = computeMajorityParentTitle(
+      group,
+      detectedBrand,
+      canonicalProduct.tvId.seriesCode,
+      canonicalProduct.tvId.subBrand,
+      canonicalProduct.tvId.parentTitle || canonicalProduct.name
+    );
 
-    const bySize = new Map<
-      number,
-      {
-        screenSizeInches: number;
-        variantLabel: string;
-        canonicalModelCode: string;
-        offers: Array<{ offer: PriceOffer; sourceProductName: string; sourceProductSlug: string }>;
-        duplicateStoreConflicts: number;
+    if (group.length < 2) {
+      singletonWithSeries.push(group[0]);
+      // Flag already-consolidated multi-variant parent products whose title still carries a wrong panel typo (e.g. OLED -> QLED)
+      if (
+        group[0].variants.length > 1 &&
+        group[0].name !== parentTitle &&
+        /Smart TV$/i.test(group[0].name) &&
+        /\bOLED\b/i.test(group[0].name) &&
+        panelType &&
+        panelType !== 'OLED'
+      ) {
+        panelFixesOnly.push({ product: group[0], oldTitle: group[0].name, newTitle: parentTitle });
       }
-    >();
+      continue;
+    }
 
+    const bySize = new Map<number, SizeBucket>();
     for (const prod of group) {
-      const size = prod.tvId.screenSizeInches!;
-      const existingBucket = bySize.get(size) || {
-        screenSizeInches: size,
-        variantLabel: `${size}"`,
-        canonicalModelCode: `${size}${prod.tvId.seriesCode}`,
-        offers: [],
-        duplicateStoreConflicts: 0,
-      };
+      const baseSeries = (prod.tvId.seriesCode || '').replace(/\s+/g, '-');
       for (const v of prod.variants) {
+        const size = v.sizeInches ?? prod.tvId.screenSizeInches;
+        if (size === null) continue;
+        const existingBucket = bySize.get(size) || {
+          screenSizeInches: size,
+          variantLabel: `${size}"`,
+          canonicalModelCode: `${size}${baseSeries}`,
+          offers: [],
+          duplicateStoreConflicts: 0,
+        };
         for (const offer of v.prices) {
           existingBucket.offers.push({
             offer,
@@ -255,16 +320,14 @@ function buildPlan(tvProducts: TvProductRow[]) {
             sourceProductSlug: prod.slug,
           });
         }
+        bySize.set(size, existingBucket);
       }
-      bySize.set(size, existingBucket);
     }
 
-    // Count duplicate (store_id) collisions inside each exact size bucket
     for (const sb of bySize.values()) {
       const byStore = new Map<string, number>();
       for (const item of sb.offers) {
-        const key = item.offer.store_id;
-        byStore.set(key, (byStore.get(key) || 0) + 1);
+        byStore.set(item.offer.store_id, (byStore.get(item.offer.store_id) || 0) + 1);
       }
       for (const count of byStore.values()) {
         if (count > 1) {
@@ -274,10 +337,19 @@ function buildPlan(tvProducts: TvProductRow[]) {
       }
     }
 
-    productsMergedAway += group.length - 1;
+    // Also include existing multi-size products inside canonical if they already have sized child variants!
+    for (const prod of group) {
+      if (prod.id !== canonicalProduct.id) {
+        if (prod.quarantinedOffers.length === 0) {
+          productsMergedAway++;
+        }
+      }
+    }
+
     actionableBuckets.push({
       parentGroupKey,
       parentTitle,
+      panelType,
       canonicalProduct,
       sourceProducts: group,
       bySize,
@@ -292,21 +364,34 @@ function buildPlan(tvProducts: TvProductRow[]) {
     productsMergedAway,
     seriesConsolidated: actionableBuckets.length,
     totalDuplicateStoreConflicts,
+    panelFixesOnly,
     skippedAccessories,
     skippedSizeless,
     skippedNoSeries,
+    singletonWithSeries,
     actionableBuckets,
   };
 }
 
-function printSeriesDetail(bucket: ConsolidationBucket | undefined, label: string) {
+function printSeriesDetail(bucket: ConsolidationBucket | undefined, fallbackProducts: TvProductRow[], label: string) {
   console.log(`\n--- Detailed Plan: ${label} ---`);
   if (!bucket) {
-    console.log(`  (No multi-product consolidation bucket found for ${label})`);
+    if (fallbackProducts.length > 0) {
+      console.log(`  (Already single parent product — no multi-product merge needed)`);
+      for (const p of fallbackProducts) {
+        console.log(`  Parent: "${p.name}" | slug=${p.slug} | quarantined=${p.quarantinedOffers.length}`);
+        for (const v of p.variants) {
+          console.log(`    [${v.name}] model=${v.model_number} | offers=${v.prices.length}`);
+        }
+      }
+      return;
+    }
+    console.log(`  (No consolidation bucket found for ${label})`);
     return;
   }
+
   console.log(
-    `  ParentKey: ${bucket.parentGroupKey} -> "${bucket.parentTitle}" (canonical slug: ${bucket.canonicalProduct.slug})`
+    `  ParentKey: ${bucket.parentGroupKey} -> "${bucket.parentTitle}" (panel=${bucket.panelType}, canonical slug: ${bucket.canonicalProduct.slug})`
   );
   console.log(`  Source products merged: ${bucket.sourceProducts.length}`);
   const sizes = Array.from(bucket.bySize.keys()).sort((a, b) => a - b);
@@ -321,18 +406,44 @@ function printSeriesDetail(bucket: ConsolidationBucket | undefined, label: strin
       );
     }
   }
+  const qList = bucket.sourceProducts.flatMap((p) =>
+    p.quarantinedOffers.map((q) => ({ q, prodName: p.name }))
+  );
+  if (qList.length > 0) {
+    console.log(`  [Quarantined URL-mismatch offers kept untouched: ${qList.length}]`);
+    for (const { q, prodName } of qList) {
+      console.log(`    ! [${q.store_slug}] Rs. ${q.price.toLocaleString('en-PK')} ${q.product_url} <- "${prodName}"`);
+    }
+  }
 }
 
-async function applyConsolidationPlan(supabase: any, buckets: ConsolidationBucket[]) {
-  console.log(`\n[APPLY] Executing consolidation for ${buckets.length} TV series buckets...`);
+export async function applyConsolidationPlan(
+  supabase: any,
+  buckets: ConsolidationBucket[],
+  panelFixesOnly: Array<{ product: TvProductRow; oldTitle: string; newTitle: string }> = []
+) {
+  console.log(`\n[APPLY] Executing consolidation for ${buckets.length} TV series buckets + ${panelFixesOnly.length} panel title fixes...`);
   let movedPrices = 0;
   let dedupedPrices = 0;
   let deactivatedProducts = 0;
   let redirectsInserted = 0;
+  let titlesFixed = 0;
+  const nowIso = new Date().toISOString();
+
+  for (const fix of panelFixesOnly) {
+    const { error } = await supabase
+      .from('products')
+      .update({
+        name: fix.newTitle,
+        normalized_name: normalizeProductName(fix.newTitle),
+        updated_at: nowIso,
+      })
+      .eq('id', fix.product.id);
+    if (!error) titlesFixed++;
+  }
 
   for (const bucket of buckets) {
     const parentId = bucket.canonicalProduct.id;
-    const nowIso = new Date().toISOString();
 
     await supabase
       .from('products')
@@ -347,7 +458,6 @@ async function applyConsolidationPlan(supabase: any, buckets: ConsolidationBucke
     for (const size of sizes) {
       const sb = bucket.bySize.get(size)!;
 
-      // Ensure target size variant exists on canonical parent product
       let targetVariantId: string | null = null;
       const { data: existingVars } = await supabase
         .from('product_variants')
@@ -391,7 +501,6 @@ async function applyConsolidationPlan(supabase: any, buckets: ConsolidationBucke
         targetVariantId = created.id;
       }
 
-      // Deduplicate offers per store_id inside this size bucket
       const winnerByStore = new Map<string, PriceOffer>();
       const losers: PriceOffer[] = [];
       for (const item of sb.offers) {
@@ -410,12 +519,11 @@ async function applyConsolidationPlan(supabase: any, buckets: ConsolidationBucke
         sb.offers.map((i) => i.offer.variant_id).filter((vid) => vid !== targetVariantId)
       );
 
-      // Re-point history/alerts/identifiers/favorites from old variants to targetVariantId
       for (const oldVarId of affectedOldVariantIds) {
         await supabase.from('price_history').update({ variant_id: targetVariantId }).eq('variant_id', oldVarId);
         await supabase.from('price_alerts').update({ variant_id: targetVariantId }).eq('variant_id', oldVarId);
 
-        const { data: favs } = await supabase.from('favorites').select('id, user_id').eq('variant_id', oldVarId);
+        const { data: favs } = await supabase.from('favorites').select('id').eq('variant_id', oldVarId);
         for (const f of favs || []) {
           const { error: fErr } = await supabase.from('favorites').update({ variant_id: targetVariantId }).eq('id', f.id);
           if (fErr) await supabase.from('favorites').delete().eq('id', f.id);
@@ -423,7 +531,7 @@ async function applyConsolidationPlan(supabase: any, buckets: ConsolidationBucke
 
         const { data: idents } = await supabase
           .from('store_product_identifiers')
-          .select('id, store_id, identifier_type')
+          .select('id')
           .eq('variant_id', oldVarId);
         for (const ident of idents || []) {
           const { error: iErr } = await supabase
@@ -434,13 +542,11 @@ async function applyConsolidationPlan(supabase: any, buckets: ConsolidationBucke
         }
       }
 
-      // Delete duplicate loser price rows before moving winners onto targetVariantId
       for (const loser of losers) {
         await supabase.from('prices').delete().eq('id', loser.id);
         dedupedPrices++;
       }
 
-      // Move winning price rows to targetVariantId
       for (const winner of winnerByStore.values()) {
         if (winner.variant_id !== targetVariantId) {
           const { error: mErr } = await supabase
@@ -451,7 +557,6 @@ async function applyConsolidationPlan(supabase: any, buckets: ConsolidationBucke
         }
       }
 
-      // Deactivate emptied old variants
       for (const oldVarId of affectedOldVariantIds) {
         const { count } = await supabase
           .from('prices')
@@ -463,9 +568,11 @@ async function applyConsolidationPlan(supabase: any, buckets: ConsolidationBucke
       }
     }
 
-    // Deactivate merged source products + add 301 slug redirects
+    // Only deactivate source products that have ZERO quarantined offers remaining
     for (const src of bucket.sourceProducts) {
       if (src.id === parentId) continue;
+      if (src.quarantinedOffers.length > 0) continue;
+
       const { error: rErr } = await supabase
         .from('product_slug_redirects')
         .upsert({ old_slug: src.slug, canonical_slug: bucket.canonicalProduct.slug }, { onConflict: 'old_slug' });
@@ -485,7 +592,7 @@ async function applyConsolidationPlan(supabase: any, buckets: ConsolidationBucke
 
   console.log(
     '[APPLY DONE]',
-    JSON.stringify({ movedPrices, dedupedPrices, deactivatedProducts, redirectsInserted })
+    JSON.stringify({ titlesFixed, movedPrices, dedupedPrices, deactivatedProducts, redirectsInserted })
   );
   await finalizeBulkRun(supabase, 'Consolidate TV Variants');
 }
@@ -497,7 +604,7 @@ async function main() {
 
   console.log(`=== TV Parent-Series & Screen-Size Consolidation | mode=${dryRun ? 'DRY-RUN' : 'APPLY'} ===`);
   const tvProducts = await loadActiveTvProducts(supabase);
-  const plan = buildPlan(tvProducts);
+  const plan = buildConsolidationPlan(tvProducts);
 
   console.log(
     JSON.stringify(
@@ -507,6 +614,7 @@ async function main() {
         totalActiveTvProductsAfter: plan.totalAfter,
         productsMergedIntoParents: plan.productsMergedAway,
         seriesConsolidated: plan.seriesConsolidated,
+        panelTitleFixes: plan.panelFixesOnly.length,
         duplicateStoreConflictsResolved: plan.totalDuplicateStoreConflicts,
         skippedSizelessListings: plan.skippedSizeless.length,
         skippedNoSeriesListings: plan.skippedNoSeries.length,
@@ -517,25 +625,41 @@ async function main() {
     )
   );
 
-  // Explicit detailed dry-run verification for TCL S51K & TCL S59K
+  // Explicit detailed dry-run verification for Haier S80E, S800, S80G, S800 PRO & K85
   printSeriesDetail(
-    plan.actionableBuckets.find((b) => b.parentGroupKey === 'tcl||s51k'),
-    'TCL S51K'
+    plan.actionableBuckets.find((b) => b.parentGroupKey === 'haier||s80e'),
+    tvProducts.filter((p) => p.tvId.parentGroupKey === 'haier||s80e'),
+    'Haier S80E'
   );
   printSeriesDetail(
-    plan.actionableBuckets.find((b) => b.parentGroupKey === 'tcl||s59k'),
-    'TCL S59K'
+    plan.actionableBuckets.find((b) => b.parentGroupKey === 'haier||s800'),
+    tvProducts.filter((p) => p.tvId.parentGroupKey === 'haier||s800'),
+    'Haier S800 (S800UX)'
+  );
+  printSeriesDetail(
+    plan.actionableBuckets.find((b) => b.parentGroupKey === 'haier||s800-pro'),
+    tvProducts.filter((p) => p.tvId.parentGroupKey === 'haier||s800-pro'),
+    'Haier S800 PRO (isolated)'
+  );
+  printSeriesDetail(
+    plan.actionableBuckets.find((b) => b.parentGroupKey === 'haier||s80g'),
+    tvProducts.filter((p) => p.tvId.parentGroupKey === 'haier||s80g'),
+    'Haier S80G (isolated)'
+  );
+  printSeriesDetail(
+    plan.actionableBuckets.find((b) => b.parentGroupKey === 'haier||k85'),
+    tvProducts.filter((p) => p.tvId.parentGroupKey === 'haier||k85'),
+    'Haier K85'
   );
 
-  const sizelessS51 = plan.skippedSizeless.filter((p) => /s51k|s59k/i.test(p.name));
-  if (sizelessS51.length > 0) {
-    console.log('\n--- Sizeless S51K/S59K Kept Isolated (NOT Merged) ---');
-    for (const p of sizelessS51) {
-      console.log(`  - "${p.name}" | slug=${p.slug} | offers=${p.totalOffers}`);
+  if (plan.panelFixesOnly.length > 0) {
+    console.log('\n--- Majority-Vote Panel-Type Title Fixes ---');
+    for (const f of plan.panelFixesOnly) {
+      console.log(`  "${f.oldTitle}" -> "${f.newTitle}"`);
     }
   }
 
-  console.log('\n--- Top 10 Consolidated TV Series ---');
+  console.log('\n--- Top 10 Actionable Consolidated TV Series ---');
   for (const b of plan.actionableBuckets.slice(0, 10)) {
     const sizes = Array.from(b.bySize.keys())
       .sort((a, b) => a - b)
@@ -545,7 +669,7 @@ async function main() {
   }
 
   if (apply) {
-    await applyConsolidationPlan(supabase, plan.actionableBuckets);
+    await applyConsolidationPlan(supabase, plan.actionableBuckets, plan.panelFixesOnly);
   } else {
     console.log('\n[DRY-RUN] Zero database changes made. Re-run with --apply after reviewing.');
   }

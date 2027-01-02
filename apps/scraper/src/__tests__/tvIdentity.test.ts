@@ -1,4 +1,11 @@
-import { parseTvIdentity, extractTvSizeInchesFromVariant, buildCanonicalVariantKey } from '@pakprice/shared';
+import {
+  parseTvIdentity,
+  extractTvSizeInchesFromVariant,
+  extractTvGenerationSuffix,
+  buildCanonicalVariantKey,
+  normalizeHaierSeriesResolutionSuffix,
+  pickMajorityPanelType,
+} from '@pakprice/shared';
 
 let passed = 0;
 let failed = 0;
@@ -76,10 +83,10 @@ eq('Samsung UA55U8000FUSMM series', samRegional.seriesCode, 'U8000');
 // Haier H / LE patterns
 const haier32 = parseTvIdentity('Haier H32K800FX 32 Inch HD LED Google TV', 'Haier');
 eq('Haier H32K800FX size', haier32.screenSizeInches, 32);
-eq('Haier H32K800FX series', haier32.seriesCode, 'K800FX');
+eq('Haier H32K800FX series', haier32.seriesCode, 'K800');
 const haier50 = parseTvIdentity('Haier H50S800UX 50" 4K UHD QLED Google TV', 'Haier');
 eq('Haier H50S800UX size', haier50.screenSizeInches, 50);
-eq('Haier H50S800UX series', haier50.seriesCode, 'S800UX');
+eq('Haier H50S800UX series', haier50.seriesCode, 'S800');
 const haierLe = parseTvIdentity('Haier LE43K6600 43-inch Smart LED TV', 'Haier');
 eq('Haier LE43K6600 size', haierLe.screenSizeInches, 43);
 eq('Haier LE43K6600 series', haierLe.seriesCode, 'K6600');
@@ -132,6 +139,62 @@ eq('TCL 85P8L series', tcl85.seriesCode, 'P8L');
 eq('extractTvSizeInchesFromVariant from pill', extractTvSizeInchesFromVariant({ name: '43"' }), 43);
 eq('canonicalVariantKey for 43"', buildCanonicalVariantKey({ name: '43"' }, 'tvs').key, '43in');
 eq('canonicalVariantKey for 32S51K', buildCanonicalVariantKey({ name: 'Default', model_number: '32S51K' }, 'tvs').displayLabel, '32"');
+
+// Haier resolution-suffix normalization (FX/FUX/FFX/UX) & strict tier/generation isolation
+const h32S80e = parseTvIdentity('Haier 32 Inch QLED Google TV (H32S80EFX)', 'Haier');
+const h43S80e = parseTvIdentity('Haier 43 Inch QLED Google TV (H43S80EUX)', 'Haier');
+const h75S80e = parseTvIdentity('Haier 75 Inch QLED Google TV (H75S80EUX)', 'Haier');
+eq('H32S80EFX -> S80E', h32S80e.seriesCode, 'S80E');
+eq('H43S80EUX -> S80E', h43S80e.seriesCode, 'S80E');
+eq('H75S80EUX -> S80E', h75S80e.seriesCode, 'S80E');
+eq('S80E group keys match (32, 43, 75)', new Set([h32S80e.parentGroupKey, h43S80e.parentGroupKey, h75S80e.parentGroupKey]).size, 1);
+eq('S80E size keys distinct (32in, 43in, 75in)', new Set([h32S80e.variantKey, h43S80e.variantKey, h75S80e.variantKey]).size, 3);
+
+const k85fx = parseTvIdentity('Haier 43 Inch Google LED TV (H43K85FX)', 'Haier');
+const k85fux = parseTvIdentity('Haier 50 Inch Google LED TV (H50K85FUX)', 'Haier');
+const k85ffx = parseTvIdentity('Haier H40K85FFX 40 Inch Full HD Google TV', 'Haier');
+eq('H43K85FX -> K85', k85fx.seriesCode, 'K85');
+eq('H50K85FUX -> K85', k85fux.seriesCode, 'K85');
+eq('H40K85FFX -> K85', k85ffx.seriesCode, 'K85');
+eq('K85 direct helper', normalizeHaierSeriesResolutionSuffix('K85FUX'), 'K85');
+eq('K85FX + K85FUX + K85FFX share parentGroupKey', new Set([k85fx.parentGroupKey, k85fux.parentGroupKey, k85ffx.parentGroupKey]).size, 1);
+
+const hS80g = parseTvIdentity('Haier 40 Inch FHD Android LED TV (H40S80GFX)', 'Haier');
+const hS800 = parseTvIdentity('Haier H65S800UX 65 Inch QLED Google TV', 'Haier');
+const hS800Pro = parseTvIdentity('Haier 50 Inch QD LED Google TV (H50S800UX PRO)', 'Haier');
+eq('S80GFX -> S80G (not S80E)', hS80g.seriesCode, 'S80G');
+eq('S800UX -> S800 (not S80E)', hS800.seriesCode, 'S800');
+eq('S800UX PRO -> S800 PRO', hS800Pro.seriesCode, 'S800 PRO');
+eq('S80E != S80G', h43S80e.parentGroupKey !== hS80g.parentGroupKey, true);
+eq('S80E != S800', h43S80e.parentGroupKey !== hS800.parentGroupKey, true);
+eq('S80G != S800', hS80g.parentGroupKey !== hS800.parentGroupKey, true);
+eq('S800 != S800 PRO', hS800.parentGroupKey !== hS800Pro.parentGroupKey, true);
+
+// Majority-vote panel-type resolution (prevents 1 store OLED typo from renaming QLED series)
+eq('OLED minority typo loses to QLED majority', pickMajorityPanelType(['QLED', 'QLED', 'QLED', 'OLED', 'LED']), 'QLED');
+eq('1-vs-1 QLED vs OLED tie prefers QLED', pickMajorityPanelType(['OLED', 'QLED']), 'QLED');
+eq('Genuine OLED majority stays OLED', pickMajorityPanelType(['OLED', 'OLED', 'OLED']), 'OLED');
+
+// Generation / Mark 2 / II isolation (prevents Sony K55XR80M2 Bravia 8 II from merging into XR80)
+eq('K55XR80M2 generation suffix', extractTvGenerationSuffix('Sony Bravia 55 Inch 4K OLED Smart TV (K55XR80M2)'), 'M2');
+eq('Bravia 8 II generation suffix', extractTvGenerationSuffix('Sony Bravia 8 II 55 Inch OLED TV'), 'M2');
+eq('Mark 2 generation suffix', extractTvGenerationSuffix('Sony Bravia 8 Mark 2 65 Inch OLED TV'), 'M2');
+eq('Mark II generation suffix', extractTvGenerationSuffix('Sony Bravia 8 Mark II OLED TV'), 'M2');
+eq('Mk 2 generation suffix', extractTvGenerationSuffix('Sony XR80 Mk 2 55 Inch OLED TV'), 'M2');
+eq('XR80M2 canonical series suffix', extractTvGenerationSuffix('XR80M2'), 'M2');
+eq('XR80 base series has no generation suffix', extractTvGenerationSuffix('XR80'), null);
+eq('K55XR80E51 has no generation suffix', extractTvGenerationSuffix('Sony Bravia 55 Inch 4K OLED Smart TV (K55XR80E51)'), null);
+eq('Haier M80 is NOT flagged as M2-style generation', extractTvGenerationSuffix('Haier H65M80 65 Inch QD-Mini LED TV'), null);
+eq('Haier S80EUX is NOT flagged as generation', extractTvGenerationSuffix('Haier 43 Inch QLED Google TV (H43S80EUX)'), null);
+eq('TCL S59K is NOT flagged as generation', extractTvGenerationSuffix('TCL 43S59K 43" HDR10 FHD QLED TV'), null);
+
+const sonyXr80M2 = parseTvIdentity('Sony Bravia 55 Inch 4K OLED Smart TV (K55XR80M2)', 'Sony');
+const sonyXr80E51 = parseTvIdentity('Sony Bravia 55 Inch 4K OLED Smart TV (K55XR80E51)', 'Sony');
+const sonyXr80Mk2 = parseTvIdentity('Sony Bravia K55XR80 Mark 2 55 Inch OLED TV', 'Sony');
+eq('K55XR80M2 generation field', sonyXr80M2.generation, 'M2');
+eq('K55XR80E51 generation field', sonyXr80E51.generation, null);
+eq('K55XR80 Mark 2 gets M2 in seriesCode', sonyXr80Mk2.seriesCode, 'XR80 M2');
+eq('K55XR80M2 != K55XR80E51 parentGroupKey', sonyXr80M2.parentGroupKey !== sonyXr80E51.parentGroupKey, true);
 
 console.log(`Summary: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
