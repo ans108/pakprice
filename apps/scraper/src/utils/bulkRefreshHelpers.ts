@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { resolveProductImageUpgrade } from '@pakprice/shared';
+import { resolveProductImageUpgrade, VALID_TV_SIZES } from '@pakprice/shared';
 import { validatePrice } from '../validation/PriceValidator';
 import { STORE_BASE_DOMAINS, isValidStoreDomain } from '../validation/DomainValidator';
 import { validateStoreRedirect } from '../validation/RedirectValidator';
@@ -12,7 +12,10 @@ export const BULK_BROWSER_USER_AGENT = scraperConfig.userAgent;
 export interface PreloadedPriceRow {
   id: string;
   variant_id: string;
+  variant_name?: string | null;
+  variant_model_number?: string | null;
   product_id?: string;
+  product_name?: string | null;
   product_image_url?: string | null;
   store_id: string;
   store_slug: string;
@@ -34,12 +37,14 @@ export interface BulkRefreshCandidateUpdate {
   verifiedUrl: string;
   scrapedIdentifier?: string | null;
   candidateProductImageUrl?: string | null;
+  candidateTvSizeInches?: number | null;
 }
 
 export interface BulkRefreshStats {
   matchedRows: number;
   updatedPrices: number;
   productImagesUpdated: number;
+  tvVariantSizesEnriched: number;
   priceChanged: number;
   historyInserted: number;
   historySkippedUnchanged: number;
@@ -232,7 +237,7 @@ export async function preloadStorePrices(
   const PAGE_SIZE = options.pageSize && options.pageSize > 0 ? options.pageSize : 1000;
   const selectCols = minimal
     ? 'id, variant_id, store_id, product_url'
-    : 'id, variant_id, store_id, price, original_price, discount_percent, shipping_fee, in_stock, product_url, last_scraped_at, product_variants(product_id, products(id, image_url))';
+    : 'id, variant_id, store_id, price, original_price, discount_percent, shipping_fee, in_stock, product_url, last_scraped_at, product_variants(product_id, name, model_number, products(id, name, image_url))';
 
   let totalRowsLoaded = 0;
   let lastId: string | null = null;
@@ -313,7 +318,10 @@ export async function preloadStorePrices(
       const row: PreloadedPriceRow = {
         id: raw.id,
         variant_id: raw.variant_id,
+        variant_name: minimal ? null : pv?.name ?? null,
+        variant_model_number: minimal ? null : pv?.model_number ?? null,
         product_id: pv?.product_id || pr?.id || undefined,
+        product_name: minimal ? null : pr?.name ?? null,
         product_image_url: pr?.image_url ?? null,
         store_id: raw.store_id,
         store_slug: storeSlug,
@@ -388,6 +396,7 @@ export async function flushBulkUpdates(
     matchedRows: candidates.length,
     updatedPrices: 0,
     productImagesUpdated: 0,
+    tvVariantSizesEnriched: 0,
     priceChanged: 0,
     historyInserted: 0,
     historySkippedUnchanged: 0,
@@ -409,6 +418,7 @@ export async function flushBulkUpdates(
   const nowIso = new Date().toISOString();
   const validPriceRows: any[] = [];
   const imageUpdatesByProductId = new Map<string, string>();
+  const tvSizeUpdatesByVariantId = new Map<string, number>();
   const changedHistoryRows: Array<{
     variant_id: string;
     store_id: string;
@@ -498,6 +508,16 @@ export async function flushBulkUpdates(
         imageUpdatesByProductId.set(existing.product_id, upgradedImg);
       }
     }
+
+    // Zero-extra-request TV variant screen-size enrichment (only when currently Default/Standard/empty)
+    if (
+      cand.candidateTvSizeInches &&
+      VALID_TV_SIZES.has(cand.candidateTvSizeInches) &&
+      !tvSizeUpdatesByVariantId.has(existing.variant_id) &&
+      (!existing.variant_name || /^(?:default|standard|null|unspecified)$/i.test(existing.variant_name.trim()))
+    ) {
+      tvSizeUpdatesByVariantId.set(existing.variant_id, cand.candidateTvSizeInches);
+    }
   }
 
   // Batch update `prices`
@@ -530,6 +550,31 @@ export async function flushBulkUpdates(
         if (!r.error) stats.productImagesUpdated++;
       }
     }
+  }
+
+  // Enrich previously sizeless TV product_variants from live Shopify variant options (never overwrites sized pills)
+  if (tvSizeUpdatesByVariantId.size > 0) {
+    const entries = Array.from(tvSizeUpdatesByVariantId.entries());
+    const TV_CONCURRENCY = 10;
+    for (let i = 0; i < entries.length; i += TV_CONCURRENCY) {
+      const wave = entries.slice(i, i + TV_CONCURRENCY);
+      const resList = await Promise.all(
+        wave.map(([variantId, sizeInches]) =>
+          supabase
+            .from('product_variants')
+            .update({
+              name: `${sizeInches}"`,
+              normalized_name: `${sizeInches}-inch`,
+              updated_at: nowIso,
+            })
+            .eq('id', variantId)
+        )
+      );
+      for (const r of resList) {
+        if (!r.error) stats.tvVariantSizesEnriched++;
+      }
+    }
+    console.log(`[${logPrefix}] Enriched ${stats.tvVariantSizesEnriched} sizeless TV variant(s) with authoritative Shopify screen sizes.`);
   }
 
   // Change-only `price_history` inserts with Supabase Free Tier 440 MB guardrail

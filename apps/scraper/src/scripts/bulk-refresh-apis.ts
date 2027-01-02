@@ -41,6 +41,7 @@ import {
   preloadStorePrices,
 } from '../utils/bulkRefreshHelpers';
 import { reconcileUnseenStoreRows } from '../utils/reconcileUnseenOffers';
+import { extractShopifyTvVariantScreenSize } from '../utils/shopifyTvSize';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 dotenv.config({ path: path.resolve(process.cwd(), 'apps/api/.env') });
@@ -113,6 +114,10 @@ export async function sweepAlFatah(
           ? Math.round(((origPrice - extracted.price) / origPrice) * 100)
           : null;
         const shopifyImg = extractShopifyPrimaryImageUrl(raw) || extracted.imageUrl || null;
+        const shopifyVariants: any[] = Array.isArray(raw?.variants) ? raw.variants : [];
+        const variantById = new Map<string, any>(
+          shopifyVariants.filter((v) => v?.id !== undefined && v?.id !== null).map((v) => [String(v.id), v])
+        );
 
         // Exact handle / canonical URL matches only (no unsafe alnum collisions)
         const matchedMap = new Map<string, PreloadedPriceRow>();
@@ -124,6 +129,9 @@ export async function sweepAlFatah(
         }
 
         for (const existing of matchedMap.values()) {
+          const { variantId } = extractTelemartHandleAndVariant(existing.product_url);
+          const matchedVar = variantId ? variantById.get(variantId) : null;
+          const tvSize = extractShopifyTvVariantScreenSize(raw, matchedVar);
           candidates.push({
             existing,
             newPrice: extracted.price,
@@ -133,6 +141,7 @@ export async function sweepAlFatah(
             verifiedUrl: liveUrl || existing.product_url,
             scrapedIdentifier: extracted.sourceIdentifier,
             candidateProductImageUrl: shopifyImg,
+            candidateTvSizeInches: tvSize,
           });
         }
       }
@@ -286,6 +295,7 @@ export async function sweepTelemart(
           const { variantId } = extractTelemartHandleAndVariant(existing.product_url);
           if (variantId && variantById.has(variantId)) {
             const matchedVar = variantById.get(variantId);
+            const tvSize = extractShopifyTvVariantScreenSize(raw, matchedVar);
             if (isMultiTier) {
               // Collapse colors in the same canonical RAM/storage tier:
               // inStock = anyVariantInTierAvailable, picking the lowest in-stock price (or lowest OOS price).
@@ -310,6 +320,7 @@ export async function sweepTelemart(
                   verifiedUrl: matchedTier.sourceUrl || `${activeOrigin}/products/${rawHandle}?variant=${variantId}`,
                   scrapedIdentifier: matchedTier.sourceIdentifier,
                   candidateProductImageUrl: shopifyImg,
+                  candidateTvSizeInches: tvSize,
                 });
                 continue;
               }
@@ -334,11 +345,13 @@ export async function sweepTelemart(
               verifiedUrl,
               scrapedIdentifier: String(matchedVar.id || raw.id || rawHandle),
               candidateProductImageUrl: shopifyImg,
+              candidateTvSizeInches: tvSize,
             });
           } else if (defaultExtracted && defaultExtracted.price > 0) {
             const verifiedUrl = variantId
               ? `${activeOrigin}/products/${rawHandle}?variant=${variantId}`
               : `${activeOrigin}/products/${rawHandle}`;
+            const tvSize = extractShopifyTvVariantScreenSize(raw, null);
             candidates.push({
               existing,
               newPrice: defaultExtracted.price,
@@ -348,6 +361,7 @@ export async function sweepTelemart(
               verifiedUrl,
               scrapedIdentifier: defaultExtracted.sourceIdentifier,
               candidateProductImageUrl: shopifyImg,
+              candidateTvSizeInches: tvSize,
             });
           }
         }

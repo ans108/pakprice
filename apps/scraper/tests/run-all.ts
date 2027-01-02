@@ -39,6 +39,10 @@ const suites = [
   { name: 'product-slug', file: 'src/__tests__/productSlug.test.ts' },
   // TV parent-series & screen-size normalizer unit tests
   { name: 'tv-identity', file: 'src/__tests__/tvIdentity.test.ts' },
+  // Discovery tiered priority queue unit tests
+  { name: 'discovery-priority', file: 'src/__tests__/discoveryPriority.test.ts' },
+  // Shopify TV variant screen-size extractor unit tests
+  { name: 'shopify-tv-size', file: 'src/__tests__/shopifyTvSize.test.ts' },
 ];
 
 console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
