@@ -43,6 +43,8 @@ const suites = [
   { name: 'discovery-priority', file: 'src/__tests__/discoveryPriority.test.ts' },
   // Shopify TV variant screen-size extractor unit tests
   { name: 'shopify-tv-size', file: 'src/__tests__/shopifyTvSize.test.ts' },
+  // Price history retention & dedup unit tests
+  { name: 'price-history-retention', file: 'src/__tests__/priceHistoryRetention.test.ts' },
 ];
 
 console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
