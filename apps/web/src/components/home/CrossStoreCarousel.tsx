@@ -152,7 +152,7 @@ export default function CrossStoreCarousel({ deals }: CrossStoreCarouselProps) {
                     )}
                   </div>
 
-                  {savings > 0 && (
+                  {savings >= 100 && (
                     <p className="text-xs font-semibold text-[#16A34A] font-price tabular-nums">
                       Save up to Rs. {savings.toLocaleString('en-PK')}
                     </p>

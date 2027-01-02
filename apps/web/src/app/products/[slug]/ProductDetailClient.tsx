@@ -661,7 +661,7 @@ export default function ProductDetailClient({ product, variants, priceStats }: P
 
                 {lowestPrice && (
                   <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0">
-                    {dealSavings.savingsRs > 0 && (
+                    {dealSavings.savingsRs >= 100 && (
                       <span className="bg-white border border-[#BBF7D0] text-[#15803D] rounded-full px-3.5 py-1 text-xs font-semibold font-price tabular-nums whitespace-nowrap">
                         Save up to Rs. {dealSavings.savingsRs.toLocaleString('en-PK')}
                       </span>

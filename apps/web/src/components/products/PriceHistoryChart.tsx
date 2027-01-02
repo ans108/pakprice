@@ -153,7 +153,7 @@ export function PriceHistoryChart({
         points: chronological,
         badge: atRecordedLow ? 'At lowest recorded' : '30-day trend',
         caption: `Chronological lowest daily price across ${chronological.length} recorded snapshots`,
-        summary: offerStats.savingsRs > 0
+        summary: offerStats.savingsRs >= 100
           ? `${offerStats.winningStore} leads at Rs. ${offerStats.lowest.toLocaleString('en-PK')} — Save up to Rs. ${offerStats.savingsRs.toLocaleString('en-PK')} vs highest listed store.`
           : `Lowest verified offer for ${productName} is currently Rs. ${offerStats.lowest.toLocaleString('en-PK')} at ${offerStats.winningStore}.`,
       };

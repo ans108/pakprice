@@ -25,6 +25,11 @@ export default function ProductCard({ product, variantCount = 0, className }: Pr
     lowestPrice && highestPrice && highestPrice > lowestPrice
       ? highestPrice - lowestPrice
       : 0;
+  const hasMeaningfulSavings = savings >= 100;
+  const isTvCategory =
+    product.category?.slug === 'tvs' ||
+    product.category?.name?.toLowerCase() === 'tvs';
+  const variantUnitLabel = isTvCategory ? 'sizes' : 'configs';
 
   return (
     <Link
@@ -104,13 +109,13 @@ export default function ProductCard({ product, variantCount = 0, className }: Pr
             <span className="text-xs sm:text-sm font-medium text-[#78716C]">Out of stock</span>
           )}
 
-          {savings > 0 ? (
+          {hasMeaningfulSavings ? (
             <span className="inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-[#F0FDF4] text-[#16A34A] tabular-nums whitespace-nowrap shrink-0">
               Save Rs. {savings.toLocaleString('en-PK')}
             </span>
           ) : variantCount > 1 ? (
             <span className="inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium bg-[#F5F5F4] text-[#57534E] tabular-nums whitespace-nowrap shrink-0">
-              {variantCount} configs
+              {variantCount} {variantUnitLabel}
             </span>
           ) : (
             <span className="text-[11px] sm:text-xs font-medium text-[#78716C] group-hover:text-[#111111] transition-colors whitespace-nowrap shrink-0">

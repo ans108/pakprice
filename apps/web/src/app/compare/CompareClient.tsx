@@ -329,7 +329,7 @@ function VariantPricing({ product, showOutOfStock }: { product: CompareProduct; 
                 <span className="font-price text-base font-extrabold text-[#111111] tabular-nums">
                   Rs. {lowestPrice.toLocaleString('en-PK')}
                 </span>
-                {savings && savings > 0 && (
+                {savings != null && savings >= 100 && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-[#16A34A] font-semibold mt-0.5 font-price tabular-nums">
                     <TrendingDown className="w-3 h-3" />
                     Save up to Rs. {savings.toLocaleString('en-PK')} vs highest
